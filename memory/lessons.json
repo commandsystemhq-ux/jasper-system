@@ -1,0 +1,7 @@
+[
+  {
+    "topic": "Testing discipline",
+    "lesson": "Always write unit tests (pytest) for any code and run them in the sandbox terminal before claiming success — never report \"it works\" without verified test output.",
+    "date": "2026-12-10T19:39:40.852387"
+  }
+]

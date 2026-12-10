@@ -3,5 +3,10 @@
     "topic": "Testing discipline",
     "lesson": "Always write unit tests (pytest) for any code and run them in the sandbox terminal before claiming success — never report \"it works\" without verified test output.",
     "date": "2026-12-10T19:39:40.852387"
+  },
+  {
+    "topic": " \"Workspace paths\"",
+    "lesson": "The actual workspace root is /kaggle/working/jasper/workspace (not /kaggle/working). Memory files live in /kaggle/working/jasper/memory. Use these exact paths when reading facts/lessons or listing workspace files.",
+    "date": "2026-12-10T20:23:11.093992"
   }
 ]

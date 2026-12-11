@@ -1,48 +1,51 @@
-import asyncio, subprocess, shutil
+import os, shutil, subprocess, threading
 import numpy as np
-from concurrent.futures import ThreadPoolExecutor
-import edge_tts
-from gtts import gTTS
+import soundfile as sf
 from faster_whisper import WhisperModel
+from voicetut_tts import VoiceTutTTS
 
-VOICE_NAME = "ar-EG-ShakirNeural"
+SPEAKER_NAME = "Mohammed"
+_tts_model = None
 _whisper_model = None
+_tts_lock = threading.Lock()
+_whisper_lock = threading.Lock()
 
-def _get_whisper():
+def get_tts():
+    global _tts_model
+    if _tts_model is None:
+        print("🎙️ جاري تحميل صوت Mohammed المصري...")
+        _tts_model = VoiceTutTTS.from_pretrained("MohammedAly22/voicetut-tts")
+    return _tts_model
+
+def get_whisper():
     global _whisper_model
     if _whisper_model is None:
         print("👂 جاري تجهيز أذن JASPER (faster-whisper small)...")
         _whisper_model = WhisperModel("small", device="cpu", compute_type="int8")
     return _whisper_model
 
-def _load_audio_16k(audio_path: str) -> np.ndarray:
-    """قراءة أي ملف صوتي وتحويله إلى 16kHz float32 بدون استخدام PyAV"""
-    if shutil.which("ffmpeg"):
-        cmd = ["ffmpeg", "-nostdin", "-threads", "0", "-i", audio_path,
-               "-f", "s16le", "-ac", "1", "-acodec", "pcm_s16le", "-ar", "16000", "-"]
-        raw = subprocess.check_output(cmd, stderr=subprocess.DEVNULL)
-        return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
-    import librosa
-    y, _ = librosa.load(audio_path, sr=16000, mono=True)
-    return y.astype(np.float32)
-
-def speak_arabic(text: str, out_path: str = "/kaggle/working/jasper/workspace/jasper_reply.mp3") -> str:
-    """توليد صوت مصري طبيعي ar-EG-ShakirNeural مع بديل تلقائي"""
-    try:
-        async def _gen():
-            comm = edge_tts.Communicate(text, VOICE_NAME)
-            await comm.save(out_path)
-        with ThreadPoolExecutor(max_workers=1) as ex:
-            ex.submit(lambda: asyncio.run(_gen())).result()
-        print("🎙️ [تم توليد الصوت بصوت شاكر المصري - edge-tts]")
-    except Exception:
-        gTTS(text=text, lang="ar").save(out_path)
-        print("🎙️ [تم توليد الصوت عبر gTTS العربي]")
+def speak_egyptian(text: str, out_path: str = "/kaggle/working/jasper/workspace/jasper_reply.wav", speaker: str = SPEAKER_NAME) -> str:
+    tts_inst = get_tts()
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with _tts_lock:
+        try:
+            res = tts_inst.synthesize(text, speaker=speaker, output=out_path)
+            if not os.path.exists(out_path) and res is not None:
+                sf.write(out_path, res, getattr(tts_inst, "sampling_rate", 24000))
+        except TypeError:
+            wav = tts_inst.synthesize(text, speaker=speaker)
+            sf.write(out_path, wav, getattr(tts_inst, "sampling_rate", 24000))
     return out_path
 
 def listen_audio(audio_path: str) -> str:
-    """تحويل كلامك من ملف صوت لنص"""
-    model = _get_whisper()
-    audio_np = _load_audio_16k(audio_path)
-    segments, _ = model.transcribe(audio_np, language="ar", beam_size=3)
+    cmd = ["ffmpeg", "-nostdin", "-threads", "0", "-i", audio_path,
+           "-f", "s16le", "-ac", "1", "-acodec", "pcm_s16le", "-ar", "16000", "-"]
+    raw = subprocess.check_output(cmd, stderr=subprocess.DEVNULL)
+    audio_np = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+    model = get_whisper()
+    with _whisper_lock:
+        segments, _ = model.transcribe(
+            audio_np, language="ar", beam_size=3,
+            initial_prompt="يا جاسبر، أستاذ يوسف، طلاء ذهبي، أحمر، أزرق، فضي، لف، وقف، سلكي، هولوجرام"
+        )
     return " ".join(s.text.strip() for s in segments).strip()

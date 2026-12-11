@@ -532,3 +532,21 @@ def load_relevant_memory(prompt: str) -> str:
         f"RECENT EPISODES:\n{json.dumps(episodes, ensure_ascii=False)}\n\n"
         f"SEMANTIC VECTOR MEMORY (ChromaDB):\n{semantic_hits}"
     )
+
+
+# --- المرحلة H3: غرفة التحطيم + التصميم التطوري الجيني + وردية الليل ---
+from jasper_core.crash_lab import crash_test_stl
+from jasper_core.generative_lab import run_generative_design
+from jasper_core.night_shift import run_night_shift
+
+for _hname, _hfn, _hdesc, _hparams in [
+    ("crash_test_stl", crash_test_stl, "Run a real 3D physics drop/impact crash test on any STL file and return force, G-force, stress, and PASS/FAIL.",
+     {"type": "object", "properties": {"stl_filename": {"type": "string"}, "drop_height_m": {"type": "number"}, "impact_speed_mps": {"type": "number"}}, "required": ["stl_filename"]}),
+    ("run_generative_design", run_generative_design, "Run a Genetic Algorithm evaluating hundreds/1000 bracket shapes and build the lightest strongest winner in CadQuery.",
+     {"type": "object", "properties": {"generations": {"type": "integer"}, "pop_size": {"type": "integer"}}, "required": []}),
+    ("run_night_shift", run_night_shift, "Run autonomous multi-candidate CAD + Crash-Test optimization loop and generate morning brief report.",
+     {"type": "object", "properties": {"iterations": {"type": "integer"}, "speak_morning_brief": {"type": "boolean"}}, "required": []}),
+]:
+    if _hname not in TOOL_MAP:
+        TOOLS_SCHEMA.append({"type": "function", "function": {"name": _hname, "description": _hdesc, "parameters": _hparams}})
+    TOOL_MAP[_hname] = _hfn

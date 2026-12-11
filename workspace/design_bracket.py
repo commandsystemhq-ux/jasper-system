@@ -181,57 +181,75 @@ def compute_metrics(solid: cq.Workplane) -> dict:
 
 
 def render_preview(stl_path: str, out_png: str) -> None:
-    """Load the STL with trimesh and render two clear 3D views.
+    """Load the STL with trimesh and render three clear shaded 3D views.
 
-    View 1 (high elevation) shows the 4x M4 base holes on the top face.
-    View 2 (front-on) shows the 20 mm bore + 4x M3 holes on the wall face.
+    View 1 (top-down)   : shows the 4x M4 base holes on the top face.
+    View 2 (front-on)   : shows the 20 mm bore + 4x M3 holes on the wall face.
+    View 3 (isometric)  : shows the gusset rib + overall L-shape.
     """
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    import numpy as np
     import trimesh
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
     mesh = trimesh.load(stl_path)
     tris = mesh.vertices[mesh.faces]
 
+    # Compute per-face shading based on normals for a clean solid look
+    face_normals = mesh.face_normals
+    # Light direction (from upper-right-front)
+    light_dir = np.array([0.5, -0.5, 0.7])
+    light_dir /= np.linalg.norm(light_dir)
+    brightness = np.abs(face_normals @ light_dir)
+    # Map to a blue-grey palette
+    base_color = np.array([0.62, 0.78, 0.91])  # light steel blue
+    dark_color = np.array([0.25, 0.35, 0.50])  # dark steel blue
+    face_colors = dark_color + brightness * (base_color - dark_color)
+    face_colors = np.clip(face_colors, 0, 1)
+
     views = [
-        (60, -55, "Top view — 4× M4 base holes"),
-        (18, 180, "Front view — 20 mm bore + 4× M3"),
+        (85, -45, "Top view — 4× M4 base holes"),
+        (5, 180, "Front view — 20 mm bore + 4× M3"),
+        (30, -60, "Isometric — gusset rib + L-shape"),
     ]
-    fig = plt.figure(figsize=(14, 6))
+    fig = plt.figure(figsize=(18, 6))
     for idx, (elev, azim, title) in enumerate(views):
-        ax = fig.add_subplot(1, 2, idx + 1, projection="3d")
+        ax = fig.add_subplot(1, 3, idx + 1, projection="3d")
         ax.add_collection3d(
             Poly3DCollection(
                 tris,
-                facecolor="#9ec5e8",
-                edgecolor="#1f3a5f",
-                linewidths=0.3,
-                alpha=0.98,
+                facecolors=face_colors,
+                edgecolor="none",
+                linewidths=0,
+                alpha=1.0,
             )
         )
-        ax.set_title(title, fontsize=11)
-        ax.set_xlabel("X (mm)")
-        ax.set_ylabel("Y (mm)")
-        ax.set_zlabel("Z (mm)")
+        ax.set_title(title, fontsize=11, fontweight="bold")
+        ax.set_xlabel("X (mm)", fontsize=9)
+        ax.set_ylabel("Y (mm)", fontsize=9)
+        ax.set_zlabel("Z (mm)", fontsize=9)
         ax.view_init(elev=elev, azim=azim)
         ax.set_box_aspect((1, 0.75, 0.75))
+        ax.tick_params(labelsize=8)
     fig.suptitle(
-        "JASPER L-Bracket — Al 6061-T6 (CadQuery → STL → trimesh)", fontsize=13
+        "JASPER L-Bracket — Al 6061-T6 (CadQuery → STL → trimesh)",
+        fontsize=14,
+        fontweight="bold",
     )
     fig.tight_layout()
-    fig.savefig(out_png, dpi=150)
+    fig.savefig(out_png, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
 def main() -> None:
     solid = build_bracket()
 
-    # Export industrial files
+    # Export industrial files (fine tessellation for clean circles)
     solid.export(STEP_FILE)
-    solid.export(STL_FILE)
+    solid.export(STL_FILE, tolerance=0.05, angularTolerance=0.1)
 
     metrics = compute_metrics(solid)
     with open(METRICS_FILE, "w", encoding="utf-8") as fh:

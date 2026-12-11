@@ -5,6 +5,7 @@ import uvicorn
 import jasper_core.jasper_v3 as jv3
 import jasper_core.voice_engine as jvoice
 import jasper_core.cad_assembly as jcad
+import jasper_core.ar_pose_lab as jar
 
 ASM_DIR = jcad.ASM_DIR
 HTML_FILE = f"{jv3.WORKSPACE}/hologram_studio.html"
@@ -40,6 +41,19 @@ def launch_studio(port: int = 8099):
     def get_blueprint():
         bp = f"{ASM_DIR}/blueprint_2d.png"
         return FileResponse(bp, media_type="image/png") if os.path.exists(bp) else JSONResponse({"error": "404"}, status_code=404)
+
+    @app.get("/ar", response_class=HTMLResponse)
+    def ar_page():
+        return open(jar.HTML_AR_FILE, encoding="utf-8").read()
+
+    @app.get("/api/ar/models")
+    def ar_models():
+        return jar.list_workspace_models()
+
+    @app.get("/api/ar/stl/{rel_path:path}")
+    def ar_stl(rel_path: str):
+        p = jar.resolve_safe_stl(rel_path)
+        return FileResponse(p, media_type="application/octet-stream") if p else JSONResponse({"error": "404"}, status_code=404)
 
     @app.get("/api/versions")
     def api_versions():

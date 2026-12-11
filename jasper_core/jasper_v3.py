@@ -479,3 +479,56 @@ if "analyze_desk_frame" not in TOOL_MAP:
         }
     })
 TOOL_MAP["analyze_desk_frame"] = analyze_desk_frame
+
+
+# --- ترقية الذاكرة المتجهة + Project Graph + Self-Tooling + براءات الاختراع ---
+from jasper_core.engineering_lab import search_patents
+from jasper_core.dynamic_tools import make_create_tool_fn, list_custom_tools, load_all_custom_tools
+from jasper_core.deep_memory import rag_index_workspace, rag_search_memory, save_session_episode, get_recent_episodes, get_project_graph, index_memory_item
+
+create_and_register_tool = make_create_tool_fn(TOOLS_SCHEMA, TOOL_MAP)
+
+for _mname, _mfn, _mdesc, _mparams in [
+    ("search_patents", search_patents, "Search Google Patents for prior art and inventions.",
+     {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}),
+    ("create_and_register_tool", create_and_register_tool, "Build a brand-new Python tool, test it, and dynamically install it into JASPER's active tools immediately.",
+     {"type": "object", "properties": {"tool_name": {"type": "string"}, "python_code": {"type": "string"}, "description": {"type": "string"}, "test_code": {"type": "string"}}, "required": ["tool_name", "python_code", "description", "test_code"]}),
+    ("list_custom_tools", list_custom_tools, "List all custom tools JASPER built for itself.", {"type": "object", "properties": {}}),
+    ("rag_index_workspace", rag_index_workspace, "Index all workspace files and lessons into ChromaDB Vector DB.", {"type": "object", "properties": {}}),
+    ("rag_search_memory", rag_search_memory, "Semantic search in ChromaDB across past lessons, failure logs, episodes, and project files.",
+     {"type": "object", "properties": {"query": {"type": "string"}, "n_results": {"type": "integer"}}, "required": ["query"]}),
+    ("save_session_episode", save_session_episode, "Save a concise summary of the current session into Episodic Memory.",
+     {"type": "object", "properties": {"summary": {"type": "string"}, "outcome": {"type": "string"}}, "required": ["summary"]}),
+    ("get_project_graph", get_project_graph, "Inspect Python file dependency graph and symbols across workspace via AST.",
+     {"type": "object", "properties": {"focus_file": {"type": "string"}}}),
+]:
+    if _mname not in TOOL_MAP:
+        TOOLS_SCHEMA.append({"type": "function", "function": {"name": _mname, "description": _mdesc, "parameters": _mparams}})
+    TOOL_MAP[_mname] = _mfn
+
+# تحميل كل الأدوات المخصصة التي بناها JASPER سابقاً تلقائياً
+_custom_loaded = load_all_custom_tools(TOOLS_SCHEMA, TOOL_MAP)
+
+_orig_save_lesson = save_lesson
+def save_lesson(topic: str, lesson: str) -> str:
+    msg = _orig_save_lesson(topic, lesson)
+    try:
+        index_memory_item(f"lesson::{abs(hash(topic+lesson))}", f"{topic}: {lesson}", kind="lesson")
+    except Exception:
+        pass
+    return msg
+TOOL_MAP["save_lesson"] = save_lesson
+
+def load_relevant_memory(prompt: str) -> str:
+    facts = json.load(open(FACTS_FILE, "r", encoding="utf-8")) if os.path.exists(FACTS_FILE) else {}
+    episodes = get_recent_episodes(3)
+    try:
+        semantic_hits = rag_search_memory(prompt, n_results=4)
+    except Exception:
+        lessons = json.load(open(LESSONS_FILE, "r", encoding="utf-8")) if os.path.exists(LESSONS_FILE) else []
+        semantic_hits = json.dumps(lessons[-5:], ensure_ascii=False)
+    return (
+        f"FACTS:\n{json.dumps(facts, ensure_ascii=False)}\n\n"
+        f"RECENT EPISODES:\n{json.dumps(episodes, ensure_ascii=False)}\n\n"
+        f"SEMANTIC VECTOR MEMORY (ChromaDB):\n{semantic_hits}"
+    )

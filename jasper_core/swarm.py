@@ -87,3 +87,56 @@ def run_swarm(ceo_goal: str):
     print("👔 [التقرير التنفيذي المعتمد لـ CEO يوسف]:\n")
     print(ops_report)
     return {"research": research_report, "engineering": eng_report, "ops": ops_report}
+
+
+def run_lab_swarm(ceo_goal: str):
+    """مختبر الـ 5 وكلاء الكامل: الباحث -> الفيزيائي -> المهندس -> المحاكي -> المخترع المدقق"""
+    print(f"\n🚀 [مختبر الـ 5 وكلاء لـ أستاذ يوسف]: {ceo_goal}\n" + "="*65)
+
+    research_out = _run_role(
+        "JASPER-Researcher",
+        "Search arXiv, OpenAlex, Google Patents, and ChromaDB memory for prior art & breakthroughs. Write findings to lab_research.md.",
+        f"Goal: {ceo_goal}\nSearch scientific papers, patents, and memory. Write a crisp brief into lab_research.md.",
+        ["search_arxiv", "search_openalex", "search_patents", "web_search", "rag_search_memory", "write_file"],
+        max_steps=8
+    )
+
+    physicist_out = _run_role(
+        "JASPER-Physicist",
+        "Verify real physics, forces, energy, heat, and unit math using SymPy/Pint (solve_physics_math). Never guess numbers. Save calculations to lab_physics.md.",
+        f"Goal: {ceo_goal}\nRead lab_research.md, run exact physics calculations with solve_physics_math, and write quantitative results to lab_physics.md.",
+        ["read_file", "solve_physics_math", "rag_search_memory", "write_file"],
+        max_steps=8
+    )
+
+    eng_out = _run_role(
+        "JASPER-Engineer",
+        "Build modular CAD/code or custom tools (create_and_register_tool) respecting project architecture (get_project_graph).",
+        f"Goal: {ceo_goal}\nRead lab_physics.md and check get_project_graph. Build the code/CAD/tests cleanly in workspace/.",
+        ["get_project_graph", "read_file", "write_file", "patch_file", "create_and_register_tool", "run_shell", "get_skill"],
+        max_steps=16
+    )
+
+    sim_out = _run_role(
+        "JASPER-Simulator",
+        "Execute the simulations & pytest tests in workspace/. If any test fails, diagnose, patch, or record failure lessons in save_lesson.",
+        f"Goal: {ceo_goal}\nRun the simulation scripts and lint_and_test until passing. If failure happens, log root cause with save_lesson.",
+        ["run_shell", "lint_and_test", "read_file", "patch_file", "save_lesson"],
+        max_steps=14
+    )
+
+    inventor_out = _run_role(
+        "JASPER-Inventor-Critic",
+        "Think out-of-the-box for breakthrough improvements, save verified training data + episode memory, commit to git, and report to أستاذ يوسف in Egyptian Arabic.",
+        f"Goal: {ceo_goal}\nReview test results, suggest 2 revolutionary upgrades based on physics & research, call save_session_episode + save_verified_training_example + git_commit_step, and write final report addressing 'أستاذ يوسف'.",
+        ["read_file", "rag_search_memory", "save_lesson", "save_session_episode", "save_verified_training_example", "git_commit_step"],
+        max_steps=10
+    )
+
+    print("\n" + "="*65)
+    print("👔 [التقرير العلمي والهندسي المعتمد لـ أستاذ يوسف]:\n")
+    print(inventor_out)
+    return {
+        "research": research_out, "physics": physicist_out,
+        "engineering": eng_out, "simulation": sim_out, "inventor": inventor_out
+    }

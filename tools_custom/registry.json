@@ -1,0 +1,6 @@
+{
+  "calc_kinetic_energy": {
+    "file": "/kaggle/working/jasper/tools_custom/calc_kinetic_energy.py",
+    "description": "Calculate kinetic energy E = 0.5 * m * v^2 in Joules."
+  }
+}

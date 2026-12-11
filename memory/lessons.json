@@ -18,5 +18,10 @@
     "topic": "PyBaMM 26.x API changes",
     "lesson": "In PyBaMM >= 26, Solution.data is empty and sol[name] returns a ProcessedVariable object (not an array). Correct pattern: t = np.linspace(0, float(sol.t[-1]), N); v = np.asarray(sol[\"Terminal voltage [V]\"](t)).ravel(). Also \"Cell temperature [K]\" is 1D spatial (60 pts); use \"Volume-averaged cell temperature [K]\" for the scalar lumped-thermal value.",
     "date": "2026-12-10T21:03:42.218544"
+  },
+  {
+    "topic": "MuJoCo 4.x API changes",
+    "lesson": "In MuJoCo >= 4.0 (tested on 4.1.0): (1) mj_inverse(model, data) now takes only 2 args and writes the result to data.qfrc_inverse — the old 3-arg form mj_inverse(model, data, tau_array) raises TypeError. (2) Joint range in MJCF XML is in DEGREES (not radians). (3) Mass is specified on the geom element (mass=\"2.0\"), not on the body. (4) For headless GPU rendering, set MUJOCO_GL=egl BEFORE importing mujoco. (5) mj_forward and mj_step work the same as before.",
+    "date": "2026-12-11T07:31:42.658736"
   }
 ]

@@ -118,9 +118,9 @@ def run_simulation():
 
         # Gravity feedforward from MuJoCo's own inverse dynamics
         # (torques needed to hold the current pose against gravity)
-        tau_ff = np.zeros(model.nv)
-        mujoco.mj_inverse(model, data, tau_ff)
-        tau_ff = tau_ff[0:2]
+        # MuJoCo 4.x: mj_inverse(model, data) writes to data.qfrc_inverse
+        mujoco.mj_inverse(model, data)
+        tau_ff = data.qfrc_inverse[0:2].copy()
 
         # PD law + gravity feedforward, clipped to real motor torque limits
         tau = tau_ff + KP * (Q_TARGET - q) - KD * qd

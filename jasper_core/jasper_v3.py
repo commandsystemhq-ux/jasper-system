@@ -372,17 +372,26 @@ TOOLS_SCHEMA = [
 TOOL_MAP = {t["function"]["name"]: globals()[t["function"]["name"]] for t in TOOLS_SCHEMA}
 TOOL_MAP["save_skill"] = save_skill_logged
 
-def ask_jasper(prompt: str, max_steps: int = 200, think=False):
+
+def ask_jasper(prompt: str, max_steps: int = 200, think="auto"):
+    """Adaptive Thinking: سريع (False) للخطوات العادية، ويرفع تلقائياً (low) لو المهمة معمارية أو حصل تكرار أخطاء"""
     memory_context = load_relevant_memory(prompt)
     messages = [
         {"role": "system", "content": f"Context Memory:\n{memory_context}\n\nYou are JASPER. Be concise, write verified code, fix bugs until tests pass, and ALWAYS end with a clear summary in Egyptian Arabic."},
         {"role": "user", "content": prompt}
     ]
     trace_steps = [{"role": "user", "content": prompt}]
+    consecutive_errors = 0
+
     for step in range(max_steps):
-        print(f"⚡ [خطوة {step+1}] ", end="", flush=True)
+        if think == "auto":
+            use_think = "low" if (consecutive_errors >= 2 or (step == 0 and len(prompt) > 600)) else False
+        else:
+            use_think = think
+
+        print(f"⚡ [خطوة {step+1} | think={use_think}] ", end="", flush=True)
         t0 = time.time()
-        r = requests.post("http://127.0.0.1:11434/api/chat", json={"model": "jasper-brain", "messages": messages, "tools": TOOLS_SCHEMA, "think": think, "stream": False, "options": {"num_ctx": 16384, "num_predict": 4096}}, timeout=180)
+        r = requests.post("http://127.0.0.1:11434/api/chat", json={"model": "jasper-brain", "messages": messages, "tools": TOOLS_SCHEMA, "think": use_think, "stream": False, "options": {"num_ctx": 16384, "num_predict": 4096}}, timeout=180)
         r.raise_for_status()
         m = r.json().get("message", {})
         print(f"({time.time()-t0:.1f}s)")
@@ -404,6 +413,7 @@ def ask_jasper(prompt: str, max_steps: int = 200, think=False):
             print(content)
             return
         trace_steps.append(assistant_msg)
+        step_had_error = False
         for call in tool_calls:
             fn_name = call["function"]["name"]
             raw_args = call["function"].get("arguments", {})
@@ -413,9 +423,14 @@ def ask_jasper(prompt: str, max_steps: int = 200, think=False):
                 result = fn(**args) if fn else f"Unknown tool: {fn_name}"
             except Exception as e:
                 result = f"TOOL ERROR: {e}"
+                step_had_error = True
+            if "ERROR" in str(result)[:60] or "FAILED" in str(result):
+                step_had_error = True
             trace_steps.append({"role": "tool", "name": fn_name, "content": str(result)[:4000]})
             messages.append({"role": "tool", "name": fn_name, "content": str(result)[:6000]})
+        consecutive_errors = (consecutive_errors + 1) if step_had_error else 0
     print("⚠️ وصل لأقصى عدد خطوات!")
+
 
 def curious_learn(topic: str):
     """الطفل الفضولي: يبحث في الويب، يبرمج، يختبر، يدقق على نفسه، ويحفظ في المهارات والتدريب"""

@@ -28,5 +28,10 @@
     "topic": "CadQuery XZ normal + isInside verification",
     "lesson": "When building a rib/gusset in the XZ plane with CadQuery: (1) The XZ workplane normal is -Y (NOT +Y), so `.extrude(t)` from an XZ plane grows from y=0 toward y=-t. To center a rib of thickness t at y=c, do `.extrude(t).translate((0, c + t/2, 0))` — e.g. a 6mm rib centered at y=30 → translate by (0, 33, 0) → spans y:[27,33]. (2) The robust way to verify geometry is `shape.isInside(cq.Vector(x,y,z), tol)` with a small tol (1e-6) — it returns True for solid material, False for hollow/void. Use SYMMETRY PROBES to confirm centering: probe points at c-δ and c+δ (should both be SOLID) and c-δ' and c+δ' just outside (should both be hollow). (3) CRITICAL: the vision model (inspect_image) CANNOT reliably distinguish 3D axes in a projection — it flagged a correctly Y-centered gusset as 'not centered on width' because it was actually seeing the intended X-direction (corner) offset. ALWAYS verify axis-specific centering programmatically with isInside symmetry probes, never trust a visual 'looks off' call alone. (4) A corner gusset is SUPPOSED to be offset in X (toward the wall) and Z (toward the base) — only its thickness axis (Y here) needs to be centered.",
     "date": "2026-12-11T10:07:43.038835"
+  },
+  {
+    "topic": "CadQuery Volume() is a method, not a property",
+    "lesson": "In the installed CadQuery version (tested on Kaggle T4), `shape.Volume` is a METHOD not a property — you must call `shape.Volume()` to get the float value. Same likely applies to `shape.Area()`. Using `shape.Volume` without parentheses returns a bound method object, causing TypeError when used in arithmetic.",
+    "date": "2026-12-11T13:13:55.449189"
   }
 ]

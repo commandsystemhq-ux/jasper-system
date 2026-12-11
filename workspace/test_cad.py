@@ -89,7 +89,7 @@ def test_gusset_present():
     solid = build_bracket()
     # Rib spans x:[8,38], y:[27,33], z:[8,38]; pick a point well inside.
     probe = cq.Vector(20.0, 30.0, 20.0)
-    assert solid.val().isInside(probe, 1e-6, True), "gusset rib is missing"
+    assert solid.val().isInside(probe, 1e-6), "gusset rib is missing"
 
 
 def test_exported_files_exist_and_load():
@@ -135,7 +135,7 @@ def test_trimesh_point_checks():
         [20.0, 30.0, 20.0],  # inside the gusset rib
     ]
     for p in solid_points:
-        assert inside(p).any(), f"expected solid at {p}"
+        assert inside([p]).any(), f"expected solid at {p}"
 
     # --- Points that must be HOLLOW (inside a drilled hole) ----------------
     hollow_points = [
@@ -144,7 +144,7 @@ def test_trimesh_point_checks():
         [4.0, M3_POSITIONS[0][0], M3_POSITIONS[0][1]],    # centre of an M3 hole
     ]
     for p in hollow_points:
-        assert not inside(p).any(), f"expected hollow (hole) at {p}"
+        assert not inside([p]).any(), f"expected hollow (hole) at {p}"
 
 
 def test_metrics_json():

@@ -130,8 +130,8 @@ def build_bracket() -> cq.Workplane:
         .lineTo(WALL_T + GUSSET_LEN, BASE_T)
         .lineTo(WALL_T, BASE_T + GUSSET_LEN)
         .close()
-        .extrude(GUSSET_T)  # extrudes along +Y, spans y:[0, 6]
-        .translate((0.0, 30.0 - GUSSET_T / 2.0, 0.0))  # -> y:[27, 33]
+        .extrude(GUSSET_T)  # XZ normal is -Y, so extrudes to y:[-6, 0]
+        .translate((0.0, 30.0 + GUSSET_T / 2.0, 0.0))  # -> y:[27, 33]
     )
 
     solid = base.union(wall).union(gusset)
@@ -203,7 +203,7 @@ def render_preview(stl_path: str, out_png: str) -> None:
     # Light direction (from upper-right-front)
     light_dir = np.array([0.5, -0.5, 0.7])
     light_dir /= np.linalg.norm(light_dir)
-    brightness = np.abs(face_normals @ light_dir)
+    brightness = np.abs(face_normals @ light_dir).reshape(-1, 1)
     # Map to a blue-grey palette
     base_color = np.array([0.62, 0.78, 0.91])  # light steel blue
     dark_color = np.array([0.25, 0.35, 0.50])  # dark steel blue

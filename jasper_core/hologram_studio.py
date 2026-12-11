@@ -6,6 +6,9 @@ import jasper_core.jasper_v3 as jv3
 import jasper_core.voice_engine as jvoice
 import jasper_core.cad_assembly as jcad
 import jasper_core.ar_pose_lab as jar
+import jasper_core.suit_builder as jsuit
+import jasper_core.desk_vision as jdesk
+import cv2, numpy as np
 
 ASM_DIR = jcad.ASM_DIR
 HTML_FILE = f"{jv3.WORKSPACE}/hologram_studio.html"
@@ -22,15 +25,62 @@ def launch_studio(port: int = 8099):
         "model": "jasper-brain", "messages": [{"role": "user", "content": "OK"}],
         "think": False, "stream": False, "keep_alive": -1, "options": {"num_ctx": 4096, "num_predict": 10}
     }, timeout=180)
+    jsuit.build_suit_assembly()
     jvoice.get_tts()
     jvoice.get_ear()
+    jdesk.get_yolo()
 
     app = FastAPI()
 
     @app.get("/", response_class=HTMLResponse)
     def index():
-        st = json.load(open(jcad.STATE_FILE, encoding="utf-8"))
+        suit_f = f"{jsuit.SUIT_DIR}/suit_state.json"
+        st = json.load(open(suit_f if os.path.exists(suit_f) else jcad.STATE_FILE, encoding="utf-8"))
         return open(HTML_FILE, encoding="utf-8").read().replace("__STATE_JSON__", json.dumps(st, ensure_ascii=False))
+
+    @app.get("/api/suit_part/{part_name}")
+    def get_suit_stl(part_name: str):
+        p = os.path.join(jsuit.SUIT_DIR, os.path.basename(part_name))
+        return FileResponse(p, media_type="application/octet-stream") if os.path.exists(p) else JSONResponse({"error": "404"}, status_code=404)
+
+    @app.post("/api/switch_model/{mode}")
+    def switch_model(mode: str):
+        if mode == "suit":
+            return json.load(open(f"{jsuit.SUIT_DIR}/suit_state.json", encoding="utf-8"))
+        return json.load(open(jcad.STATE_FILE, encoding="utf-8"))
+
+    @app.get("/desk", response_class=HTMLResponse)
+    def desk_page():
+        return open(f"{jv3.WORKSPACE}/desk_live.html", encoding="utf-8").read()
+
+    @app.post("/api/desk_detect")
+    def api_desk_detect(frame: UploadFile = File(...)):
+        arr = np.frombuffer(frame.file.read(), np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None: return {"detections": []}
+        model = jdesk.get_yolo()
+        res = model.predict(img, device="cpu", verbose=False, conf=0.30)
+        dets = []
+        for r in res:
+            for box in r.boxes:
+                dets.append({"object": model.names[int(box.cls[0])], "confidence": round(float(box.conf[0]), 2), "box": [int(v) for v in box.xyxy[0]]})
+        return {"detections": dets}
+
+    @app.post("/api/desk_guide")
+    def api_desk_guide(frame: UploadFile = File(...), audio: UploadFile = File(None)):
+        img_path = "/tmp/desk_live_snap.jpg"
+        open(img_path, "wb").write(frame.file.read())
+        transcript = ""
+        if audio is not None:
+            aud_p = "/tmp/desk_q.webm"
+            open(aud_p, "wb").write(audio.file.read())
+            transcript = jvoice.listen_audio(aud_p)
+        q = transcript or "افحص الأدوات والأجزاء اللي قدام أستاذ يوسف على المكتب واديله توجيه هندسي عملي مختصر بالمصري."
+        out = json.loads(jdesk.analyze_desk_frame(img_path, q, speak_reply=False))
+        guide = out.get("jasper_guidance", "كله تمام يا أستاذ يوسف.")
+        wav_p = "/tmp/desk_guide_reply.wav"
+        jvoice.speak_egyptian(guide[:320], wav_p, speaker="Mohammed")
+        return {"transcript": transcript, "guidance": guide, "audio_b64": base64.b64encode(open(wav_p, "rb").read()).decode("utf-8")}
 
     @app.get("/api/part/{part_name}")
     def get_part_stl(part_name: str):

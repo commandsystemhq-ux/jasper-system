@@ -1,0 +1,13 @@
+{
+  "material": "Aluminum 6061-T6",
+  "density_g_per_cm3": 2.7,
+  "volume_cm3": 58.802,
+  "surface_area_cm2": 180.9,
+  "mass_g": 158.76,
+  "bounding_box_mm": {
+    "x": 80.006,
+    "y": 60.003,
+    "z": 58.003
+  },
+  "is_valid": true
+}

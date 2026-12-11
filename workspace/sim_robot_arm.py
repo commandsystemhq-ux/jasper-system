@@ -17,8 +17,8 @@ import os
 # Must be set BEFORE importing mujoco for headless GPU rendering
 os.environ.setdefault("MUJOCO_GL", "egl")
 
-import numpy as np
 import mujoco
+import numpy as np
 
 # ---------------------------------------------------------------------------
 # 1) MJCF model (real XML, parsed by MuJoCo)
@@ -230,7 +230,7 @@ def main():
     print("=" * 62)
     print("  JASPER ROBOT ARM — MuJoCo PD SIMULATION RESULTS")
     print("=" * 62)
-    print(f"  Gravity                  : 9.81 m/s^2")
+    print("  Gravity                  : 9.81 m/s^2")
     print(f"  Payload mass             : {m['payload_mass_kg']} kg")
     print(f"  Torque limit / motor     : ±{m['torque_limit_Nm']} N.m")
     print(f"  Target pose              : shoulder {np.rad2deg(Q_TARGET[0]):.1f}°, elbow {np.rad2deg(Q_TARGET[1]):.1f}°")

@@ -344,7 +344,7 @@ TOOLS_SCHEMA = [
 
 TOOL_MAP = {t["function"]["name"]: globals()[t["function"]["name"]] for t in TOOLS_SCHEMA}
 
-def ask_jasper(prompt: str, max_steps: int = 35, effort: str = "medium"):
+def ask_jasper(prompt: str, max_steps: int = 200, effort: str = "medium"):
     memory_context = load_relevant_memory(prompt)
     messages = [
         {"role": "system", "content": (

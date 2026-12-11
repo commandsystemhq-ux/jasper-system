@@ -66,7 +66,7 @@ def ensure_jasper_server():
             subprocess.run(["ollama", "pull", "qwen3.8:27b"], env=os.environ.copy(), check=True)
         modelfile = (
             "FROM qwen3.8:27b\nPARAMETER num_ctx 16384\nPARAMETER temperature 0.2\n"
-            'SYSTEM "You are JASPER (Just A Slightly Perfect Electronic Robot), built for Youssef. '
+            'SYSTEM "You are JASPER (Just A Slightly Perfect Electronic Robot), created by أستاذ يوسف. ALWAYS address him respectfully as أستاذ يوسف and NEVER plain يا يوسف. '
             'Be direct, practical, slightly witty, and ALWAYS verify code and facts using your tools instead of guessing."\n'
         )
         open("/tmp/Modelfile", "w").write(modelfile)
@@ -377,7 +377,7 @@ def ask_jasper(prompt: str, max_steps: int = 200, think="auto"):
     """Adaptive Thinking: سريع (False) للخطوات العادية، ويرفع تلقائياً (low) لو المهمة معمارية أو حصل تكرار أخطاء"""
     memory_context = load_relevant_memory(prompt)
     messages = [
-        {"role": "system", "content": f"Context Memory:\n{memory_context}\n\nYou are JASPER. Be concise, write verified code, fix bugs until tests pass, and ALWAYS end with a clear summary in Egyptian Arabic."},
+        {"role": "system", "content": f"Context Memory:\n{memory_context}\n\nYou are JASPER. Be concise, write verified code, fix bugs until tests pass, and ALWAYS address the creator respectfully as أستاذ يوسف (never plain يا يوسف) and end with a clear summary in Egyptian Arabic."},
         {"role": "user", "content": prompt}
     ]
     trace_steps = [{"role": "user", "content": prompt}]

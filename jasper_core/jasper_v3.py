@@ -457,3 +457,25 @@ for _ename, _efn, _edesc, _eparams in [
     if _ename not in TOOL_MAP:
         TOOLS_SCHEMA.append({"type": "function", "function": {"name": _ename, "description": _edesc, "parameters": _eparams}})
     TOOL_MAP[_ename] = _efn
+
+
+# --- عين المكتب الهندسية (OpenCV + YOLO + Vision) ---
+from jasper_core.desk_vision import analyze_desk_frame
+if "analyze_desk_frame" not in TOOL_MAP:
+    TOOLS_SCHEMA.append({
+        "type": "function",
+        "function": {
+            "name": "analyze_desk_frame",
+            "description": "Inspect a real desk/workbench photo using OpenCV + YOLOv8 + native vision to detect tools, parts, or wiring and guide أستاذ يوسف.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image_filename": {"type": "string"},
+                    "question": {"type": "string"},
+                    "speak_reply": {"type": "boolean"}
+                },
+                "required": ["image_filename"]
+            }
+        }
+    })
+TOOL_MAP["analyze_desk_frame"] = analyze_desk_frame

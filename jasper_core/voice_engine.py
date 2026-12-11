@@ -27,7 +27,7 @@ def get_ear():
     best_gpu = int(max(range(len(free_gb)), key=lambda i: free_gb[i]))
 
     # 1) المحاولة الأولى: SOTA Egyptian Arabic (QwenCleo-ASR) لو في مساحة ~4GB فاضية
-    if free_gb[best_gpu] >= 3.8:
+    if False:  # التبديل لـ Egyptian Whisper FT لضمان توافق صوت Mohammed
         try:
             from qwen_asr import Qwen3ASRModel
             print(f"👂 جاري تحميل أقوى أذن مصرية (QwenCleo-ASR) على cuda:{best_gpu}...")

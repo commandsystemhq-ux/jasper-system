@@ -1,0 +1,101 @@
+{
+  "params": {
+    "base_l": 80.0,
+    "base_w": 60.0,
+    "base_t": 12.0,
+    "wall_t": 6.0,
+    "wall_h": 50.0,
+    "gusset_len": 32.0,
+    "gusset_t": 6.0,
+    "motor_r": 14.0,
+    "torque_nm": 60.0
+  },
+  "parts": [
+    {
+      "id": "base_plate",
+      "label": "القاعدة السفلية",
+      "file": "/api/part/base_plate.stl",
+      "volume_cm3": 56.84,
+      "mass_g": 153.47,
+      "material": "Aluminum 6061-T6",
+      "explode": [
+        0,
+        -22,
+        0
+      ],
+      "color": 43775,
+      "is_shell": true
+    },
+    {
+      "id": "vertical_wall",
+      "label": "الجدار الرأسي",
+      "file": "/api/part/vertical_wall.stl",
+      "volume_cm3": 15.89,
+      "mass_g": 42.9,
+      "material": "Aluminum 6061-T6",
+      "explode": [
+        -22,
+        0,
+        0
+      ],
+      "color": 54527,
+      "is_shell": true
+    },
+    {
+      "id": "gusset_rib",
+      "label": "ضلع التقوية",
+      "file": "/api/part/gusset_rib.stl",
+      "volume_cm3": 3.07,
+      "mass_g": 8.29,
+      "material": "Aluminum 6061-T6",
+      "explode": [
+        18,
+        12,
+        0
+      ],
+      "color": 65450,
+      "is_shell": true
+    },
+    {
+      "id": "motor_core",
+      "label": "الموتور والمحور",
+      "file": "/api/part/motor_core.stl",
+      "volume_cm3": 18.16,
+      "mass_g": 142.56,
+      "material": "Steel & Copper",
+      "explode": [
+        -38,
+        0,
+        0
+      ],
+      "color": 16755200,
+      "is_shell": false
+    },
+    {
+      "id": "bolts_m4",
+      "label": "مسامير التثبيت M4",
+      "file": "/api/part/bolts_m4.stl",
+      "volume_cm3": 1.35,
+      "mass_g": 10.6,
+      "material": "Stainless Steel",
+      "explode": [
+        0,
+        22,
+        0
+      ],
+      "color": 14542576,
+      "is_shell": false
+    }
+  ],
+  "total_mass_g": 357.82,
+  "center_of_mass_mm": [
+    13.97,
+    30.0,
+    22.53
+  ],
+  "stress_mpa": 83.12,
+  "safety_factor": 3.32,
+  "weakness_msg": "أمان ممتاز: الإجهاد الأقصى عند الزاوية 83.12 MPa (معامل أمان 3.32x).",
+  "updated_at": "2026-12-11T19:38:38.667906",
+  "note": "v2: Heavy 12mm base + 32mm gusset"
+}

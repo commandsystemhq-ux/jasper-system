@@ -442,3 +442,18 @@ def curious_learn(topic: str):
 4. شغل lint_and_test لحد ما كل الاختبارات تنجح 100% و Ruff ينضف.
 5. احفظ الكود النهائي بـ save_skill وسجله في verified_dataset.jsonl بـ save_verified_training_example!
 """, max_steps=35, think=False)
+
+
+# --- ترسانة البحث العلمي والفيزياء الدقيقة ---
+from jasper_core.engineering_lab import search_arxiv, search_openalex, solve_physics_math
+for _ename, _efn, _edesc, _eparams in [
+    ("search_arxiv", search_arxiv, "Search scientific & engineering papers on arXiv.",
+     {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}),
+    ("search_openalex", search_openalex, "Search 250M+ scientific works on OpenAlex.",
+     {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}),
+    ("solve_physics_math", solve_physics_math, "Run exact symbolic/unit physics calculations with SymPy, SciPy, and Pint (store answer in variable result).",
+     {"type": "object", "properties": {"python_math_code": {"type": "string"}}, "required": ["python_math_code"]}),
+]:
+    if _ename not in TOOL_MAP:
+        TOOLS_SCHEMA.append({"type": "function", "function": {"name": _ename, "description": _edesc, "parameters": _eparams}})
+    TOOL_MAP[_ename] = _efn

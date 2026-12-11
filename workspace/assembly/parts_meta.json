@@ -1,0 +1,72 @@
+[
+  {
+    "id": "base_plate",
+    "label": "القاعدة السفلية",
+    "file": "/api/part/base_plate.stl",
+    "volume_cm3": 28.42,
+    "mass_g": 76.73,
+    "material": "Aluminum 6061-T6",
+    "explode": [
+      0,
+      -22,
+      0
+    ],
+    "color": 43775
+  },
+  {
+    "id": "vertical_wall",
+    "label": "الجدار الرأسي",
+    "file": "/api/part/vertical_wall.stl",
+    "volume_cm3": 15.92,
+    "mass_g": 42.98,
+    "material": "Aluminum 6061-T6",
+    "explode": [
+      -22,
+      0,
+      0
+    ],
+    "color": 54527
+  },
+  {
+    "id": "gusset_rib",
+    "label": "ضلع التقوية",
+    "file": "/api/part/gusset_rib.stl",
+    "volume_cm3": 1.73,
+    "mass_g": 4.67,
+    "material": "Aluminum 6061-T6",
+    "explode": [
+      18,
+      12,
+      0
+    ],
+    "color": 65450
+  },
+  {
+    "id": "motor_core",
+    "label": "الموتور والمحور",
+    "file": "/api/part/motor_core.stl",
+    "volume_cm3": 18.15,
+    "mass_g": 142.48,
+    "material": "Steel & Copper",
+    "explode": [
+      -38,
+      0,
+      0
+    ],
+    "color": 16755200
+  },
+  {
+    "id": "bolts_m4",
+    "label": "مسامير التثبيت M4",
+    "file": "/api/part/bolts_m4.stl",
+    "volume_cm3": 1.01,
+    "mass_g": 7.93,
+    "material": "Stainless Steel",
+    "explode": [
+      0,
+      22,
+      0
+    ],
+    "color": 14542576
+  }
+]

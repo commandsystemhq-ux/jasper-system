@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>J.A.S.P.E.R. // Assembly Holographic Studio</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(circle at 50% 45%, #091a32 0%, #030710 75%, #000204 100%); color: #00f0ff; font-family: 'Segoe UI', Tahoma, monospace; overflow: hidden; height: 100vh; }
+  #canvas-box { width: 100vw; height: 100vh; display: block; }
+  #laser-cursor { position: fixed; width: 22px; height: 22px; border: 2px solid #00ffaa; border-radius: 50%; pointer-events: none; z-index: 30; display: none; transform: translate(-50%, -50%); box-shadow: 0 0 14px #00ffaa, inset 0 0 8px #00ffaa; }
+  #hud { position: absolute; top: 16px; left: 18px; text-align: left; direction: ltr; pointer-events: none; z-index: 10; background: rgba(0,15,35,0.68); padding: 14px 18px; border: 1px solid rgba(0,240,255,0.4); border-radius: 10px; backdrop-filter: blur(8px); max-width: 390px; }
+  #hud h1 { margin: 0 0 6px 0; font-size: 18px; letter-spacing: 2px; text-shadow: 0 0 12px #00f0ff; }
+  #hud p { margin: 4px 0; font-size: 12.5px; color: #9ec5ff; }
+  #part-inspector { margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(0,240,255,0.35); color: #ffd700; font-size: 12.5px; direction: rtl; text-align: right; }
+  #cam-panel { position: absolute; top: 16px; right: 18px; z-index: 15; text-align: center; }
+  #cam-wrap { position: relative; width: 256px; height: 192px; border: 2px solid #00f0ff; border-radius: 10px; overflow: hidden; background: #020812; box-shadow: 0 0 20px rgba(0,240,255,0.3); }
+  #input_video { display: none; }
+  #hand_canvas { width: 100%; height: 100%; transform: scaleX(-1); display: block; }
+  #gesture-badge { margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: rgba(0,25,52,0.92); border: 1px solid #00f0ff; font-size: 12.5px; font-weight: bold; }
+  #transcript-box { position: absolute; bottom: 78px; left: 50%; transform: translateX(-50%); background: rgba(2, 12, 28, 0.92); border: 1px solid #00f0ff; border-radius: 10px; padding: 10px 18px; max-width: 780px; width: 92%; text-align: center; font-size: 14px; color: #e6fbff; z-index: 12; }
+  #controls { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; width: 98%; z-index: 15; }
+  button { background: rgba(0, 28, 56, 0.9); color: #00f0ff; border: 1px solid #00f0ff; padding: 8px 13px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 12.5px; transition: 0.2s; }
+  button:hover { background: #00f0ff; color: #000; }
+  #mic-btn.recording { background: #ff1e42; border-color: #ff6b81; color: #fff; box-shadow: 0 0 22px #ff1e42; }
+</style>
+</head>
+<body>
+<div id="laser-cursor"></div>
+<div id="hud">
+  <h1>J.A.S.P.E.R. // ASSEMBLY STUDIO</h1>
+  <p>CREATOR: <strong style="color:#fff">أستاذ يوسف</strong> | EAR: <strong style="color:#00ffaa">Egyptian SOTA</strong></p>
+  <p id="paint-status">FINISH: <strong>MULTI-MATERIAL CAD</strong> | EXPLODE: <strong id="exp-pct">0%</strong></p>
+  <p style="color:#00ffaa; font-size:11.5px; margin-top:6px;">
+    🙌 إيدين اتنين = تفكيك وتجميع الآلة | ☝️ سبابة = ليزر يمسك أي قطعة<br>
+    🤏 قرصة = لف ناعم | 🖐️ كف = زوم | ✊ قبضة = تثبيت
+  </p>
+  <div id="part-inspector">🔍 شاور بصباعك (أو بالماوس) على أي قطعة لعرض تفاصيلها</div>
+</div>
+<div id="cam-panel">
+  <div id="cam-wrap"><video id="input_video" playsinline muted></video><canvas id="hand_canvas" width="320" height="240"></canvas></div>
+  <div id="gesture-badge">📷 شغّل الكاميرا للتحكم بإيديك الاتنين</div>
+</div>
+<div id="transcript-box">أهلاً يا أستاذ يوسف! دي ورشة التجميع الكاملة (5 قطع منفصلة). فكّك الآلة بإيديك الاتنين أو شاور على أي قطعة وشيلها بصوتك! 🎩✨</div>
+<div id="controls">
+  <button id="mic-btn" onclick="toggleMic()" style="border-color:#00ff88; color:#00ff88;">🎙️ اضغط واتكلم مع جاسبر</button>
+  <button onclick="startCamera()" style="border-color:#ffaa00; color:#ffaa00;">📷 تشغيل كاميرا الإيدين</button>
+  <button onclick="setExplode(targetExplode > 0.5 ? 0.0 : 1.0)">💥 تفكيك/تجميع</button>
+  <button onclick="removeSelectedPart()" style="border-color:#ff6b81; color:#ff6b81;">🗑️ إخفاء القطعة المحددة</button>
+  <button onclick="showAllParts()">♻️ إرجاع كل القطع</button>
+  <button onclick="applyCommand('paint', 'gold', '')">🟡 ذهبي</button>
+  <button onclick="applyCommand('paint', 'crimson', '')">🔴 أحمر</button>
+  <button onclick="applyCommand('paint', 'cyan', '')">🔷 هولوجرام</button>
+</div>
+<div id="canvas-box"></div>
+<script>
+const PARTS_META = __PARTS_JSON__;
+let scene, camera, renderer, controls, assemblyGroup, raycaster;
+let partObjects = {}, selectedPartId = null;
+let autoRotate = true, targetScale = 1.0, targetExplode = 0.0, currentExplode = 0.0;
+let targetRotX = 0.0, targetRotY = 0.0, handControlling = false;
+let prevHandX = null, prevHandY = null, baseTwoHandDist = null, baseExplodeAtGrab = 0;
+
+function init3D() {
+  const w = window.innerWidth, h = window.innerHeight;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 1000);
+  camera.position.set(60, 48, 82);
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+  document.getElementById("canvas-box").appendChild(renderer.domElement);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  raycaster = new THREE.Raycaster();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+  const l1 = new THREE.PointLight(0x00f0ff, 2.4, 300); l1.position.set(60, 90, 80); scene.add(l1);
+  const l2 = new THREE.PointLight(0xffd700, 2.0, 300); l2.position.set(-70, 40, -50); scene.add(l2);
+  const grid = new THREE.GridHelper(160, 32, 0x00f0ff, 0x002244); grid.position.y = -26; scene.add(grid);
+  assemblyGroup = new THREE.Group(); scene.add(assemblyGroup);
+  const loader = new THREE.STLLoader();
+  PARTS_META.forEach((meta) => {
+    loader.load(meta.file, (geom) => {
+      geom.computeVertexNormals(); geom.rotateX(-Math.PI / 2); geom.translate(-40, -24, 30);
+      const pGroup = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: meta.color, metalness: 0.85, roughness: 0.22, emissive: 0x001528, transparent: true, opacity: 0.88 });
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.65 });
+      const mesh = new THREE.Mesh(geom, mat); mesh.userData.partId = meta.id;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 18), edgeMat);
+      pGroup.add(mesh); pGroup.add(edges); pGroup.scale.set(0.55, 0.55, 0.55); assemblyGroup.add(pGroup);
+      partObjects[meta.id] = { group: pGroup, mesh, edges, mat, edgeMat, meta };
+    });
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (!handControlling) pickPartAt((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  });
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+  animate();
+}
+
+function pickPartAt(ndcX, ndcY) {
+  const meshes = Object.values(partObjects).filter(p => p.group.visible).map(p => p.mesh);
+  if (!meshes.length) return;
+  raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+  const hits = raycaster.intersectObjects(meshes, false);
+  const newSel = hits.length ? hits[0].object.userData.partId : null;
+  if (newSel !== selectedPartId) {
+    if (selectedPartId && partObjects[selectedPartId]) partObjects[selectedPartId].mat.emissive.setHex(0x001528);
+    selectedPartId = newSel;
+    const insp = document.getElementById('part-inspector');
+    if (selectedPartId && partObjects[selectedPartId]) {
+      const p = partObjects[selectedPartId]; p.mat.emissive.setHex(0x553300);
+      insp.innerHTML = `🎯 <b>المختارة:</b> ${p.meta.label}<br>⚖️ الوزن: <b>${p.meta.mass_g}g</b> | الحجم: ${p.meta.volume_cm3} cm³<br>🔩 الخامة: ${p.meta.material}`;
+    } else insp.innerHTML = "🔍 شاور على أي قطعة لعرض تفاصيلها وإخفائها أو تلوينها";
+  }
+}
+
+function setExplode(val) {
+  targetExplode = Math.min(1.5, Math.max(0.0, val));
+  const el = document.getElementById('exp-pct'); if (el) el.innerText = Math.round(targetExplode * 100) + "%";
+}
+function removeSelectedPart() { if (selectedPartId && partObjects[selectedPartId]) { partObjects[selectedPartId].group.visible = false; selectedPartId = null; } }
+function showAllParts() { Object.values(partObjects).forEach(p => { p.group.visible = true; }); }
+
+function animate() {
+  requestAnimationFrame(animate);
+  currentExplode += (targetExplode - currentExplode) * 0.12;
+  Object.values(partObjects).forEach(p => {
+    const [ex, ey, ez] = p.meta.explode;
+    p.group.position.set(ex * currentExplode, ey * currentExplode, ez * currentExplode);
+  });
+  if (assemblyGroup) {
+    if (autoRotate && !handControlling) targetRotY += 0.006;
+    assemblyGroup.rotation.y += (targetRotY - assemblyGroup.rotation.y) * 0.16;
+    assemblyGroup.rotation.x += (targetRotX - assemblyGroup.rotation.x) * 0.16;
+    const s = assemblyGroup.scale.x + (targetScale - assemblyGroup.scale.x) * 0.14;
+    assemblyGroup.scale.set(s, s, s);
+  }
+  if (controls) controls.update();
+  renderer.render(scene, camera);
+}
+
+function applyCommand(action, color, targetPart) {
+  const targets = (targetPart && partObjects[targetPart]) ? [partObjects[targetPart]] : Object.values(partObjects);
+  if (action === 'paint') {
+    const map = { gold: [0xffd700, 0x3b2800], crimson: [0xd91424, 0x330005], silver: [0xdde6f0, 0x1a222c], cyan: [0x00aaff, 0x001528] };
+    const [col, em] = map[color] || map.cyan;
+    targets.forEach(p => { p.mat.color.setHex(col); p.mat.emissive.setHex(em); p.mat.wireframe = false; });
+  } else if (action === 'explode') setExplode(1.0);
+  else if (action === 'assemble') setExplode(0.0);
+  else if (action === 'hide_part') { if (targetPart && partObjects[targetPart]) partObjects[targetPart].group.visible = false; else removeSelectedPart(); }
+  else if (action === 'show_all') showAllParts();
+  else if (action === 'wireframe') targets.forEach(p => { p.mat.wireframe = !p.mat.wireframe; });
+  else if (action === 'stop') autoRotate = false;
+  else if (action === 'rotate') autoRotate = true;
+  else if (action === 'zoom_in') targetScale = Math.min(2.2, targetScale + 0.35);
+  else if (action === 'zoom_out') targetScale = Math.max(0.45, targetScale - 0.35);
+}
+
+let cameraRunning = false, mpBusy = false, lastMpTime = 0;
+const HAND_CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function dist2d(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+async function startCamera() {
+  if (cameraRunning) return;
+  const videoEl = document.getElementById('input_video'), canvasEl = document.getElementById('hand_canvas'), ctx = canvasEl.getContext('2d'), badge = document.getElementById('gesture-badge'), laser = document.getElementById('laser-cursor');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, frameRate: { ideal: 30 } }, audio: false });
+    videoEl.srcObject = stream; await videoEl.play(); cameraRunning = true;
+    const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+    hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.65, minTrackingConfidence: 0.6 });
+    let allHands = [];
+    hands.onResults((results) => {
+      mpBusy = false; allHands = results.multiHandLandmarks || []; laser.style.display = "none";
+      if (allHands.length === 2) {
+        handControlling = true; prevHandX = null;
+        const d = dist2d(allHands[0][9], allHands[1][9]);
+        if (baseTwoHandDist === null) { baseTwoHandDist = d; baseExplodeAtGrab = targetExplode; }
+        setExplode(baseExplodeAtGrab + (d - baseTwoHandDist) * 2.8);
+        badge.innerText = `🙌 تفكيك بالإيدين (${Math.round(targetExplode*100)}%)`;
+      } else if (allHands.length === 1) {
+        baseTwoHandDist = null; const lm = allHands[0], palm = dist2d(lm[0], lm[9]) || 0.1;
+        const pinch = dist2d(lm[4], lm[8]) / palm, spread = dist2d(lm[4], lm[20]) / palm;
+        const iUp = lm[8].y < lm[6].y, mUp = lm[12].y < lm[10].y, rUp = lm[16].y < lm[14].y, pUp = lm[20].y < lm[18].y;
+        if (pinch < 0.44) {
+          handControlling = true; badge.innerText = "🤏 تدوير ناعم بالإيد";
+          if (prevHandX !== null) { targetRotY -= (lm[8].x - prevHandX) * 6.0; targetRotX += (lm[8].y - prevHandY) * 4.5; }
+          prevHandX = lm[8].x; prevHandY = lm[8].y;
+        } else if (iUp && !mUp && !rUp && !pUp) {
+          handControlling = true; prevHandX = null;
+          const sx = (1 - lm[8].x) * window.innerWidth, sy = lm[8].y * window.innerHeight;
+          laser.style.display = "block"; laser.style.left = sx + "px"; laser.style.top = sy + "px";
+          pickPartAt((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
+          badge.innerText = "☝️ ليزر اختيار القطع";
+        } else if (iUp && mUp && rUp && pUp) {
+          handControlling = true; prevHandX = null; targetScale = Math.min(2.2, Math.max(0.5, spread * 1.15));
+          badge.innerText = `🖐️ زوم (${targetScale.toFixed(1)}x)`;
+        } else if (!iUp && !mUp && !rUp && !pUp) { handControlling = true; prevHandX = null; badge.innerText = "✊ تثبيت"; }
+        else { handControlling = false; prevHandX = null; badge.innerText = "✋ إيدك مرصودة"; }
+      } else { baseTwoHandDist = null; handControlling = false; prevHandX = null; badge.innerText = "👀 حط إيديك قدام الكاميرا"; }
+    });
+    function loop(now) {
+      if (videoEl.readyState >= 2) {
+        ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+        for (const lm of allHands) {
+          ctx.strokeStyle = "#00ffaa"; ctx.lineWidth = 2;
+          for (const [a, b] of HAND_CONNECTIONS) { ctx.beginPath(); ctx.moveTo(lm[a].x*canvasEl.width, lm[a].y*canvasEl.height); ctx.lineTo(lm[b].x*canvasEl.width, lm[b].y*canvasEl.height); ctx.stroke(); }
+          ctx.fillStyle = "#00f0ff"; for (const p of lm) { ctx.beginPath(); ctx.arc(p.x*canvasEl.width, p.y*canvasEl.height, 3.5, 0, 2*Math.PI); ctx.fill(); }
+        }
+        if (!mpBusy && (now - lastMpTime) > 42) { mpBusy = true; lastMpTime = now; hands.send({ image: videoEl }).catch(() => { mpBusy = false; }); }
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  } catch (err) { badge.innerText = "❌ الكاميرا مقفولة: " + (err.message || err.name); }
+}
+
+let mediaRecorder = null, audioChunks = [], isRecording = false;
+async function toggleMic() {
+  const btn = document.getElementById('mic-btn'), box = document.getElementById('transcript-box');
+  if (!isRecording) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      mediaRecorder = new MediaRecorder(stream); audioChunks = [];
+      mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
+      mediaRecorder.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop()); box.innerText = "⏳ الأذن المصرية الفائقة بتسمعك يا أستاذ يوسف...";
+        try {
+          const fd = new FormData(); fd.append('audio', new Blob(audioChunks, { type: 'audio/webm' }), 'cmd.webm');
+          const res = await fetch('/api/voice', { method: 'POST', body: fd });
+          const data = await res.json();
+          if (data.error) { box.innerText = "⚠️ خطأ: " + data.error; return; }
+          box.innerHTML = `<b>👂 سمعتك:</b> "${data.transcript}" <br> <b>🤖 جاسبر:</b> ${data.reply}`;
+          if (data.action) applyCommand(data.action, data.color || '', data.target || '');
+          if (data.audio_b64) { new Audio("data:audio/wav;base64," + data.audio_b64).play(); }
+        } catch (err) { box.innerText = "⚠️ تعذر الاتصال: " + err.message; }
+      };
+      mediaRecorder.start(); isRecording = true; btn.classList.add('recording'); btn.innerText = "🔴 بتكلم... دوس تاني عشان تبعت";
+    } catch (err) { alert("اسمح بالمايك: " + err); }
+  } else { mediaRecorder.stop(); isRecording = false; btn.classList.remove('recording'); btn.innerText = "🎙️ اضغط واتكلم مع جاسبر"; }
+}
+window.onload = init3D;
+</script>
+</body>
+</html>

@@ -65,6 +65,7 @@
 <div id="controls">
   <button id="mic-btn" onclick="toggleMic()" style="border-color:#00ff88; color:#00ff88;">🎙️ اتكلم (CAD + أوامر)</button>
   <button onclick="startCamera()" style="border-color:#ffaa00; color:#ffaa00;">📷 كاميرا الإيدين</button>
+  <button id="passthrough-btn" onclick="toggleRoomCamera()" style="border-color:#ff00ea; color:#ff88ff;">🎬 كاميرا أوضتك ملء الشاشة</button>
   <button onclick="switchModelMode()" style="border-color:#ff00aa; color:#ff66cc;">🦾 تبديل: البدلة / الآلة</button>
   <button onclick="location.href='/desk'" style="border-color:#00ffaa; color:#00ffaa;">👁️ عين المكتب (YOLO)</button>
   <button id="btn-pyramid" onclick="togglePyramid()">🔺 الهرم الطايف</button>
@@ -97,6 +98,9 @@ function init3D() {
   renderer.setSize(w, h);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.outputEncoding = THREE.sRGBEncoding;
   document.getElementById("canvas-box").appendChild(renderer.domElement);
   controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -106,6 +110,25 @@ function init3D() {
   const l1 = new THREE.PointLight(0x00f0ff, 2.3, 300); l1.position.set(60, 90, 80); scene.add(l1);
   const l2 = new THREE.PointLight(0xffd700, 1.8, 300); l2.position.set(-70, 40, -50); scene.add(l2);
   grid = new THREE.GridHelper(160, 32, 0x00f0ff, 0x002244); grid.position.y = -26; scene.add(grid);
+
+  // ظل تلامس ناعم تحت المجسم (Autodesk Contact Shadow)
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = 128; shadowCanvas.height = 128;
+  const sCtx = shadowCanvas.getContext('2d');
+  const sGrad = sCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.7)');
+  sGrad.addColorStop(0.5, 'rgba(0, 0, 0, 0.3)');
+  sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  sCtx.fillStyle = sGrad; sCtx.fillRect(0, 0, 128, 128);
+  const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(75, 75),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.85, depthWrite: false })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = -25.5;
+  scene.add(shadowPlane);
+
 
   assemblyGroup = new THREE.Group();
   scene.add(assemblyGroup);
@@ -167,7 +190,11 @@ function loadAssemblyFromState(st) {
       geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
       const pGroup = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({
+      const mat = new THREE.MeshPhysicalMaterial({
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.1,
+        metalness: 0.95,
+        roughness: 0.22,
         color: meta.color, metalness: 0.85, roughness: 0.22, emissive: 0x001528,
         transparent: true, opacity: 0.88, vertexColors: stressMode
       });
@@ -310,6 +337,9 @@ function animate() {
   } else {
     renderer.setScissorTest(false);
     renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.render(scene, camera);
   }
 }
@@ -367,7 +397,19 @@ async function startCamera() {
             const p = partObjects[selectedPartId]; p.thrown = false;
             badge.innerText = "🤏💨 ماسك " + p.meta.label + " (اسحب وافتح إيدك للرمي!)";
             if (prevHandX !== null) {
-              const dx = -(lm[8].x - prevHandX) * 75, dy = -(lm[8].y - prevHandY) * 65;
+              const dx = -(lm[8].x - prevHandX) * 90, dy = -(lm[8].y - prevHandY) * 80;
+              p.grabOffset[0] += dx; p.grabOffset[1] += dy;
+              p.vel = [dx * 1.5, dy * 1.5, 0];
+              p._wasGrabbed = true;
+              // فحص إذا وصلت القطعة لحافة الشاشة وهي ممسوكة -> إلقاء فوري في الزبالة!
+              const screenEdge = Math.hypot(p.grabOffset[0], p.grabOffset[1]);
+              if (screenEdge > 55) {
+                p.group.visible = false;
+                p.thrown = true;
+                selectedPartId = null;
+                document.getElementById('transcript-box').innerHTML = `🗑️ <b>تم إلقاء [${p.meta.label}] في الزبالة!</b>`;
+                badge.innerText = "💨 اترمت في الزبالة!";
+              }
               p.grabOffset[0] += dx; p.grabOffset[1] += dy;
               p.vel = [dx * 1.4, dy * 1.4, -0.4];
               p._wasGrabbed = true;
@@ -384,7 +426,12 @@ async function startCamera() {
           pickPartAt((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
           badge.innerText = "☝️ أشّر واتكلم (مؤشر ليزر)";
         } else if (iUp && mUp && rUp && pUp) {
-          handControlling = true; prevHandX = null; Object.values(partObjects).forEach(p => { if (p._wasGrabbed) { p._wasGrabbed = false; if (Math.hypot(p.vel[0], p.vel[1]) > 0.6) p.thrown = true; } });
+          handControlling = true; prevHandX = null; Object.values(partObjects).forEach(p => { if (p._wasGrabbed) { p._wasGrabbed = false; if (Math.hypot(p.vel[0], p.vel[1]) > 1.2 || Math.hypot(p.grabOffset[0], p.grabOffset[1]) > 35) {
+                p.group.visible = false; // رمي في الزبالة وتلاشي فوري
+                p.thrown = true;
+                selectedPartId = null;
+                document.getElementById('transcript-box').innerHTML = `🗑️ <b>حدفت [${p.meta.label}] في الزبالة!</b>`;
+              } } });
           targetScale = Math.min(2.2, Math.max(0.5, spread * 1.15));
           badge.innerText = `🖐️ زوم (${targetScale.toFixed(1)}x)`;
         } else if (!iUp && !mUp && !rUp && !pUp) { handControlling = true; prevHandX = null; badge.innerText = "✊ تثبيت"; }
@@ -440,6 +487,39 @@ async function switchModelMode() {
   const st = await res.json();
   loadAssemblyFromState(st);
 }
+
+let roomCamOn = false;
+async function toggleRoomCamera() {
+  roomCamOn = !roomCamOn;
+  const v = document.getElementById('input_video');
+  const btn = document.getElementById('passthrough-btn');
+  if (roomCamOn) {
+    if (!cameraRunning) await startCamera();
+    v.style.display = 'block';
+    v.style.position = 'fixed';
+    v.style.inset = '0';
+    v.style.width = '100vw';
+    v.style.height = '100vh';
+    v.style.objectFit = 'cover';
+    v.style.zIndex = '0';
+    v.style.transform = 'scaleX(-1)';
+    document.body.style.background = 'transparent';
+    renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+    btn.classList.add('active');
+    btn.innerText = '🎬 إيقاف كاميرا الأوضة';
+  } else {
+    v.style.display = 'none';
+    v.style.position = '';
+    v.style.zIndex = '';
+    document.body.style.background = 'radial-gradient(circle at 50% 45%, #091a32 0%, #030710 75%, #000000 100%)';
+    btn.classList.remove('active');
+    btn.innerText = '🎬 كاميرا أوضتك ملء الشاشة';
+  }
+}
+
 window.onload = init3D;
 </script>
 </body>

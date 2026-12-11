@@ -2,3 +2,11 @@ __pycache__/
 *.pyc
 _sandbox_run.py
 *.log
+
+cache/
+cache/**
+*.wav
+*.webm
+*.mp3
+*.pt
+*.bin

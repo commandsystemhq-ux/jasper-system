@@ -9,7 +9,9 @@ Designs a manufacturable aluminum L-Bracket motor mount in real mm dimensions:
   * 4x M4 clearance holes  : 4.5 mm dia in the base
   * 1x axial motor bore    : 20 mm dia through the vertical wall
   * 4x M3 motor holes      : 3.2 mm dia on a 30 mm bolt circle around the bore
-  * 1.0 mm fillets on outer edges (stress relief)
+
+All holes are cut with ABSOLUTE-coordinate cylinders (``.cut()``) so their
+positions are unambiguous and independent of fragile face-selector heuristics.
 
 Outputs:
   robot_bracket.step  — STEP AP203 (CAD exchange)
@@ -43,9 +45,29 @@ M3_HOLE_D = 3.2        # M3 clearance hole diameter
 MOTOR_BORE_D = 20.0    # axial motor bore
 MOTOR_PCD = 30.0       # motor bolt-circle diameter (M3 holes)
 
-FILLET_R = 1.0         # stress-relief fillet radius
-
 AL_6061_T6_DENSITY = 2.70  # g/cm^3
+
+# --- Absolute hole positions (mm) ------------------------------------------
+# Wall centre-line (the bore + M3 circle are centred here).
+WALL_CY = 30.0                       # wall centre Y
+WALL_CZ = BASE_T + WALL_H / 2.0      # wall centre Z = 33.0
+
+# 4x M4 clearance holes in the base (axis Z), symmetric about the base centre.
+M4_POSITIONS = [
+    (15.0, 12.0),
+    (15.0, 48.0),
+    (65.0, 12.0),
+    (65.0, 48.0),
+]
+
+# 4x M3 motor holes on a 30 mm bolt circle around the bore (axis X).
+_M3_R = MOTOR_PCD / 2.0
+M3_POSITIONS = [
+    (WALL_CY + _M3_R, WALL_CZ),
+    (WALL_CY - _M3_R, WALL_CZ),
+    (WALL_CY, WALL_CZ + _M3_R),
+    (WALL_CY, WALL_CZ - _M3_R),
+]
 
 STEP_FILE = "robot_bracket.step"
 STL_FILE = "robot_bracket.stl"
@@ -53,67 +75,84 @@ METRICS_FILE = "bracket_metrics.json"
 PREVIEW_FILE = "cad_preview.png"
 
 
+# ---------------------------------------------------------------------------
+# Absolute-coordinate cylinder primitives (robust hole cutting)
+# ---------------------------------------------------------------------------
+def _cyl_z(x: float, y: float, radius: float, z0: float, z1: float) -> cq.Workplane:
+    """Solid cylinder along +Z centred at (x, y), spanning z:[z0, z1]."""
+    return (
+        cq.Workplane("XY")
+        .center(x, y)
+        .circle(radius)
+        .extrude(z1 - z0)
+        .translate((0.0, 0.0, z0))
+    )
+
+
+def _cyl_x(y: float, z: float, radius: float, x0: float, x1: float) -> cq.Workplane:
+    """Solid cylinder along +X centred at (y, z), spanning x:[x0, x1]."""
+    return (
+        cq.Workplane("YZ")
+        .center(y, z)
+        .circle(radius)
+        .extrude(x1 - x0)
+        .translate((x0, 0.0, 0.0))
+    )
+
+
 def build_bracket() -> cq.Workplane:
-    """Build the L-bracket solid (all units mm)."""
-    # --- Base plate: occupies x:[0,80], y:[0,60], z:[0,8] -----------------
+    """Build the L-bracket solid (all units mm).
+
+    Strategy: build the three positive solids (base, wall, gusset), union them,
+    then cut every hole with an absolute-coordinate cylinder. This avoids the
+    fragile ``faces(selector).workplane().center(...).hole(...)`` path and
+    guarantees each hole lands exactly where the coordinates say.
+    """
+    # --- Base plate: x:[0,80], y:[0,60], z:[0,8] ---------------------------
     base = (
         cq.Workplane("XY")
         .box(BASE_L, BASE_W, BASE_T, centered=(False, False, False))
-        .edges("|Z")
-        .fillet(FILLET_R)
     )
 
     # --- Vertical wall: x:[0,8], y:[0,60], z:[8,58] ------------------------
     wall = (
         cq.Workplane("XY")
         .box(WALL_T, WALL_W, WALL_H, centered=(False, False, False))
-        .translate((0, 0, BASE_T))
-        .edges("|X")
-        .fillet(FILLET_R)
+        .translate((0.0, 0.0, BASE_T))
     )
 
-    # --- Triangular gusset rib in the mid-plane (y = 30) -------------------
-    # Right triangle: (WALL_T, BASE_T) -> (WALL_T+30, BASE_T) -> (WALL_T, BASE_T+30)
+    # --- Triangular gusset rib in the mid-plane (centred at y = 30) --------
+    # Right triangle in the XZ plane filling the wall/base corner:
+    #   (WALL_T, BASE_T) -> (WALL_T+30, BASE_T) -> (WALL_T, BASE_T+30)
     gusset = (
         cq.Workplane("XZ")
         .moveTo(WALL_T, BASE_T)
         .lineTo(WALL_T + GUSSET_LEN, BASE_T)
         .lineTo(WALL_T, BASE_T + GUSSET_LEN)
         .close()
-        .extrude(GUSSET_T)  # XZ normal is -Y → spans y:[-6, 0]
-        .translate((0, 33.0, 0))  # → centred 6 mm rib at y:[27, 33]
+        .extrude(GUSSET_T)  # extrudes along +Y, spans y:[0, 6]
+        .translate((0.0, 30.0 - GUSSET_T / 2.0, 0.0))  # -> y:[27, 33]
     )
 
     solid = base.union(wall).union(gusset)
 
-    # --- Unambiguous face selection (nearest-point selectors) --------------
-    base_top = cq.selectors.NearestToPointSelector(cq.Vector(40.0, 30.0, BASE_T))
-    wall_front = cq.selectors.NearestToPointSelector(
-        cq.Vector(0.0, 30.0, BASE_T + WALL_H / 2.0)
-    )
+    # --- 4x M4 clearance holes (4.5 mm) in the base (axis Z) ---------------
+    for hx, hy in M4_POSITIONS:
+        solid = solid.cut(_cyl_z(hx, hy, M4_HOLE_D / 2.0, -1.0, BASE_T + 1.0))
 
-    # --- 4x M4 clearance holes (4.5 mm) in the base ------------------------
-    # Workplane origin = top-face centre (40, 30); offsets are relative.
-    m4_offsets = [
-        (-25.0, -18.0),  # global (15, 12)
-        (-25.0, +18.0),  # global (15, 48)
-        (+25.0, -18.0),  # global (65, 12)
-        (+25.0, +18.0),  # global (65, 48)
-    ]
-    for dx, dy in m4_offsets:
-        solid = solid.faces(base_top).workplane().center(dx, dy).hole(M4_HOLE_D)
+    # --- Axial 20 mm motor bore through the wall (axis X) ------------------
+    solid = solid.cut(_cyl_x(WALL_CY, WALL_CZ, MOTOR_BORE_D / 2.0, -1.0, WALL_T + 1.0))
 
-    # --- Axial 20 mm motor bore through the wall (axis along X) ------------
-    # Workplane origin = wall-face centre (y=30, z=33) → bore is dead centre.
-    solid = solid.faces(wall_front).workplane().hole(MOTOR_BORE_D)
-
-    # --- 4x M3 motor holes (3.2 mm) on a 30 mm bolt circle -----------------
-    r = MOTOR_PCD / 2.0  # 15 mm
-    m3_offsets = [(r, 0), (-r, 0), (0, r), (0, -r)]
-    for dy, dz in m3_offsets:
-        solid = solid.faces(wall_front).workplane().center(dy, dz).hole(M3_HOLE_D)
+    # --- 4x M3 motor holes (3.2 mm) on the 30 mm bolt circle (axis X) ------
+    for hy, hz in M3_POSITIONS:
+        solid = solid.cut(_cyl_x(hy, hz, M3_HOLE_D / 2.0, -1.0, WALL_T + 1.0))
 
     return solid
+
+
+def count_cylindrical_faces(solid: cq.Workplane) -> int:
+    """Number of cylindrical faces == number of drilled hole walls."""
+    return sum(1 for f in solid.val().Faces() if f.geomType() == "CYLINDER")
 
 
 def compute_metrics(solid: cq.Workplane) -> dict:
@@ -124,23 +163,29 @@ def compute_metrics(solid: cq.Workplane) -> dict:
     volume_cm3 = volume_mm3 / 1000.0
     area_cm2 = area_mm2 / 100.0
     mass_g = volume_cm3 * AL_6061_T6_DENSITY
+    bb = shape.BoundingBox()
     return {
         "material": "Aluminum 6061-T6",
         "density_g_per_cm3": AL_6061_T6_DENSITY,
         "volume_cm3": round(volume_cm3, 3),
         "surface_area_cm2": round(area_cm2, 1),
         "mass_g": round(mass_g, 2),
+        "hole_count": count_cylindrical_faces(solid),
         "bounding_box_mm": {
-            "x": round(shape.BoundingBox().xlen, 3),
-            "y": round(shape.BoundingBox().ylen, 3),
-            "z": round(shape.BoundingBox().zlen, 3),
+            "x": round(bb.xlen, 3),
+            "y": round(bb.ylen, 3),
+            "z": round(bb.zlen, 3),
         },
         "is_valid": bool(shape.isValid()),
     }
 
 
 def render_preview(stl_path: str, out_png: str) -> None:
-    """Load the STL with trimesh and render two clear 3D views."""
+    """Load the STL with trimesh and render two clear 3D views.
+
+    View 1 (high elevation) shows the 4x M4 base holes on the top face.
+    View 2 (front-on) shows the 20 mm bore + 4x M3 holes on the wall face.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -149,31 +194,33 @@ def render_preview(stl_path: str, out_png: str) -> None:
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
     mesh = trimesh.load(stl_path)
-    faces = mesh.faces
-    verts = mesh.vertices
+    tris = mesh.vertices[mesh.faces]
 
-    fig = plt.figure(figsize=(13, 6))
-    for idx, (elev, azim, title) in enumerate(
-        [(25, -60, "Front-Top View (elev=25, azim=-60)"),
-         (60, 30, "Top-Isometric View (elev=60, azim=30)")]
-    ):
+    views = [
+        (60, -55, "Top view — 4× M4 base holes"),
+        (18, 180, "Front view — 20 mm bore + 4× M3"),
+    ]
+    fig = plt.figure(figsize=(14, 6))
+    for idx, (elev, azim, title) in enumerate(views):
         ax = fig.add_subplot(1, 2, idx + 1, projection="3d")
         ax.add_collection3d(
             Poly3DCollection(
-                verts[faces],
-                facecolor="#8fb8de",
-                edgecolor="#2c3e50",
-                linewidths=0.25,
-                alpha=0.95,
+                tris,
+                facecolor="#9ec5e8",
+                edgecolor="#1f3a5f",
+                linewidths=0.3,
+                alpha=0.98,
             )
         )
-        ax.set_title(title, fontsize=10)
+        ax.set_title(title, fontsize=11)
         ax.set_xlabel("X (mm)")
         ax.set_ylabel("Y (mm)")
         ax.set_zlabel("Z (mm)")
         ax.view_init(elev=elev, azim=azim)
         ax.set_box_aspect((1, 0.75, 0.75))
-    fig.suptitle("JASPER L-Bracket — Al 6061-T6 (trimesh + matplotlib)", fontsize=12)
+    fig.suptitle(
+        "JASPER L-Bracket — Al 6061-T6 (CadQuery → STL → trimesh)", fontsize=13
+    )
     fig.tight_layout()
     fig.savefig(out_png, dpi=150)
     plt.close(fig)

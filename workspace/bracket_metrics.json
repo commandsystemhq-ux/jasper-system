@@ -1,13 +1,14 @@
 {
   "material": "Aluminum 6061-T6",
   "density_g_per_cm3": 2.7,
-  "volume_cm3": 58.802,
-  "surface_area_cm2": 180.9,
-  "mass_g": 158.76,
+  "volume_cm3": 61.747,
+  "surface_area_cm2": 200.1,
+  "mass_g": 166.72,
+  "hole_count": 9,
   "bounding_box_mm": {
-    "x": 80.006,
-    "y": 60.003,
-    "z": 58.003
+    "x": 80.003,
+    "y": 60.0,
+    "z": 58.001
   },
   "is_valid": true
 }

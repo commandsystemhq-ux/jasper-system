@@ -364,7 +364,7 @@ TOOLS_SCHEMA = [
     {"type": "function", "function": {"name": "start_background_server", "description": "Start server on port.", "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "port": {"type": "integer"}, "subdir": {"type": "string"}}, "required": ["command", "port"]}}},
     {"type": "function", "function": {"name": "stop_background_server", "description": "Stop server on port.", "parameters": {"type": "object", "properties": {"port": {"type": "integer"}}, "required": ["port"]}}},
     {"type": "function", "function": {"name": "start_upgrade_branch", "description": "Open safe git branch for self-upgrade.", "parameters": {"type": "object", "properties": {"branch_name": {"type": "string"}}, "required": ["branch_name"]}}},
-    {"type": "function", "function": {"name": "verify_or_rollback", "description": "Test self-upgrade branch or auto-rollback.", "parameters": {"type": "object", "properties": {"test_cmd": {"type": "string"}}}},
+    {"type": "function", "function": {"name": "verify_or_rollback", "description": "Test self-upgrade branch or auto-rollback.", "parameters": {"type": "object", "properties": {"test_cmd": {"type": "string"}}}}},
     {"type": "function", "function": {"name": "read_core_file", "description": "Read jasper_core file.", "parameters": {"type": "object", "properties": {"filename": {"type": "string"}}, "required": ["filename"]}}},
     {"type": "function", "function": {"name": "write_core_file", "description": "Edit jasper_core file on upgrade branch.", "parameters": {"type": "object", "properties": {"filename": {"type": "string"}, "content": {"type": "string"}}, "required": ["filename", "content"]}}},
 ]

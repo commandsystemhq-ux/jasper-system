@@ -373,6 +373,27 @@ TOOL_MAP = {t["function"]["name"]: globals()[t["function"]["name"]] for t in TOO
 TOOL_MAP["save_skill"] = save_skill_logged
 
 
+
+def _ollama_stream_post(payload):
+    payload["stream"] = True
+    payload["keep_alive"] = "30m"
+    r = requests.post("http://127.0.0.1:11434/api/chat", json=payload, stream=True, timeout=(15, 180))
+    r.raise_for_status()
+    content_parts, tool_calls, count = [], [], 0
+    for line in r.iter_lines():
+        if not line:
+            continue
+        obj = json.loads(line.decode("utf-8"))
+        m = obj.get("message", {})
+        if m.get("content"):
+            content_parts.append(m["content"])
+        if m.get("tool_calls"):
+            tool_calls.extend(m["tool_calls"])
+        count += 1
+        if count % 25 == 0:
+            print("⚡", end="", flush=True)
+    return {"content": "".join(content_parts), "tool_calls": tool_calls}
+
 def ask_jasper(prompt: str, max_steps: int = 200, think="auto"):
     """Adaptive Thinking: سريع (False) للخطوات العادية، ويرفع تلقائياً (low) لو المهمة معمارية أو حصل تكرار أخطاء"""
     memory_context = load_relevant_memory(prompt)
@@ -391,9 +412,7 @@ def ask_jasper(prompt: str, max_steps: int = 200, think="auto"):
 
         print(f"⚡ [خطوة {step+1} | think={use_think}] ", end="", flush=True)
         t0 = time.time()
-        r = requests.post("http://127.0.0.1:11434/api/chat", json={"model": "jasper-brain", "messages": messages, "tools": TOOLS_SCHEMA, "think": use_think, "stream": False, "options": {"num_ctx": 16384, "num_predict": 4096}}, timeout=180)
-        r.raise_for_status()
-        m = r.json().get("message", {})
+        m = _ollama_stream_post({"model": "jasper-brain", "messages": messages, "tools": TOOLS_SCHEMA, "think": use_think, "options": {"num_ctx": 16384, "num_predict": 4096}})
         print(f"({time.time()-t0:.1f}s)")
         content = (m.get("content") or "").strip()
         tool_calls = m.get("tool_calls") or []

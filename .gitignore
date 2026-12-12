@@ -10,3 +10,7 @@ cache/**
 *.mp3
 *.pt
 *.bin
+
+*.gguf
+*.pth
+*.onnx

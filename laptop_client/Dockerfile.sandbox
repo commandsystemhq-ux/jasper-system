@@ -1,0 +1,10 @@
+FROM python:3.13-slim
+
+# مستخدم محدود الصلاحيات (مش Root) للأمان الكامل
+RUN useradd -m -u 1000 jasper_box
+WORKDIR /sandbox
+
+RUN pip install --no-cache-dir pytest ruff numpy scipy fastapi
+
+USER jasper_box
+CMD ["python3"]

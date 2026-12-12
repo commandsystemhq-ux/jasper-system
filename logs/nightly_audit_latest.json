@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-12T17:17:03.444858",
+  "security_tests_ok": true,
+  "workspace_tests_ok": false,
+  "security_summary": "3 passed, 14 warnings in 9.83s",
+  "workspace_summary": "3 failed, 62 passed, 14 warnings in 37.75s"
+}

@@ -1,0 +1,5 @@
+{
+  "final_loss": 2.1281,
+  "steps": 15,
+  "engine": "Native PyTorch PagedAdamW8bit"
+}

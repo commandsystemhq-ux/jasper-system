@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>JASPER Holo-Workshop 3D</title>
+  <style>
+    body { margin: 0; background: #030712; color: #38bdf8; font-family: system-ui, sans-serif; overflow: hidden; }
+    #hud { position: fixed; top: 14px; right: 14px; z-index: 10; background: rgba(2,6,23,0.82);
+           border: 1px solid #0284c7; border-radius: 12px; padding: 12px 16px; width: 290px; }
+    h2 { margin: 0 0 8px; font-size: 16px; color: #7dd3fc; }
+    .btn { background: #0f172a; color: #e2e8f0; border: 1px solid #0ea5e9; border-radius: 8px;
+           padding: 6px 10px; margin: 3px; cursor: pointer; font-size: 12px; }
+    .btn:hover { background: #0284c7; color: #fff; }
+    #cam { position: fixed; bottom: 14px; left: 14px; width: 220px; border-radius: 10px;
+           border: 2px solid #0ea5e9; transform: scaleX(-1); z-index: 10; opacity: 0.85; }
+    #status { font-size: 12px; color: #34d399; margin-top: 8px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="hud">
+    <h2>🦾 JASPER Holo-Workshop</h2>
+    <div>
+      <button class="btn" onclick="setFinish('holo')">🔵 هولوجرام أزرق</button>
+      <button class="btn" onclick="setFinish('gold')">🟡 ذهبي ميتاليك</button>
+      <button class="btn" onclick="setFinish('crimson')">🔴 أحمر ياقوتي</button>
+      <button class="btn" onclick="setFinish('titanium')">⚪ تيتانيوم</button>
+    </div>
+    <div style="margin-top:6px;">
+      <button class="btn" onclick="togglePepper()">🔺 وضع الهرم (Pepper's Ghost)</button>
+      <button class="btn" onclick="startVoiceCmd()">🎙️ أمر صوتي (قول: ذهبي / أزرق)</button>
+    </div>
+    <div id="status">⏳ جاري تشغيل الكاميرا والمجسم...</div>
+  </div>
+  <video id="cam" autoplay playsinline></video>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1000);
+    camera.position.set(0, 0, 140);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const dir1 = new THREE.DirectionalLight(0xffffff, 2.2); dir1.position.set(60, 80, 100); scene.add(dir1);
+    const dir2 = new THREE.DirectionalLight(0x38bdf8, 1.2); dir2.position.set(-80, -40, 60); scene.add(dir2);
+
+    let mesh = null, pepperMode = false;
+    const mat = new THREE.MeshStandardMaterial({ color: 0x00e5ff, metalness: 0.7, roughness: 0.25, wireframe: true });
+
+    const loader = new STLLoader();
+    loader.load('/workspace/best_bracket.stl', (geo) => {
+      geo.center();
+      mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      document.getElementById('status').innerText = "✅ تم تحميل best_bracket.stl! حرّك إيدك قدام الكاميرا";
+    }, undefined, () => {
+      // لو الملف مش موجود يبني مجسم مفاعل افتراضي فوراً
+      const geo = new THREE.TorusKnotGeometry(28, 8, 120, 20);
+      mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      document.getElementById('status').innerText = "✅ مجسم المفاعل جاهز! حرّك إيدك قدام الكاميرا";
+    });
+
+    window.setFinish = (type) => {
+      if (type === 'gold') { mat.color.setHex(0xffd700); mat.metalness = 0.95; mat.roughness = 0.18; mat.wireframe = false; }
+      else if (type === 'crimson') { mat.color.setHex(0xb91c1c); mat.metalness = 0.85; mat.roughness = 0.22; mat.wireframe = false; }
+      else if (type === 'titanium') { mat.color.setHex(0x94a3b8); mat.metalness = 0.9; mat.roughness = 0.2; mat.wireframe = false; }
+      else { mat.color.setHex(0x00e5ff); mat.metalness = 0.5; mat.roughness = 0.3; mat.wireframe = true; }
+      document.getElementById('status').innerText = `🎨 تم تغيير الطلاء إلى: ${type}`;
+    };
+
+    window.togglePepper = () => {
+      pepperMode = !pepperMode;
+      document.getElementById('status').innerText = pepperMode ? "🔺 وضع الهرم العاكس شغال!" : "🖥️ الوضع العادي شغال";
+    };
+
+    window.startVoiceCmd = () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return alert("استخدم Chrome أو Edge للأوامر الصوتية!");
+      const rec = new SR(); rec.lang = 'ar-EG';
+      rec.onresult = (e) => {
+        const txt = e.results[0][0].transcript;
+        document.getElementById('status').innerText = `👂 سمعتك: ${txt}`;
+        if (txt.includes('ذهب') || txt.includes('دهب') || txt.includes('اصفر')) setFinish('gold');
+        else if (txt.includes('احمر')) setFinish('crimson');
+        else if (txt.includes('تيتانيوم') || txt.includes('رمادي') || txt.includes('فضي')) setFinish('titanium');
+        else if (txt.includes('ازرق') || txt.includes('هولوجرام')) setFinish('holo');
+      };
+      rec.start();
+    };
+
+    // تتبع إيدك بالكاميرا (MediaPipe Hands)
+    const videoEl = document.getElementById('cam');
+    const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.65, minTrackingConfidence: 0.65 });
+    hands.onResults((res) => {
+      if (!mesh || !res.multiHandLandmarks?.length) return;
+      const lm = res.multiHandLandmarks[0];
+      const thumb = lm[4], index = lm[8];
+      const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+      mesh.rotation.y = (0.5 - index.x) * 6.0;
+      mesh.rotation.x = (index.y - 0.5) * 4.5;
+      const scale = Math.min(2.4, Math.max(0.4, pinchDist * 8.0));
+      mesh.scale.set(scale, scale, scale);
+    });
+    new Camera(videoEl, { onFrame: async () => await hands.send({ image: videoEl }), width: 640, height: 480 }).start();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (mesh) mesh.rotation.z += 0.003;
+      if (!pepperMode) {
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, innerWidth, innerHeight);
+        renderer.render(scene, camera);
+      } else {
+        renderer.setScissorTest(true);
+        const w = innerWidth / 3, h = innerHeight / 3;
+        const boxes = [[w, 2*h], [w, 0], [0, h], [2*w, h]];
+        boxes.forEach(([x, y]) => {
+          renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.render(scene, camera);
+        });
+      }
+    }
+    animate();
+    addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+  </script>
+</body>
+</html>

@@ -592,3 +592,26 @@ if "best_of_n_solve" not in TOOL_MAP:
         }
     })
 TOOL_MAP["best_of_n_solve"] = best_of_n_solve
+
+
+# --- تفعيل بوابة الحديد وفحص الأمان الدائم ---
+from jasper_core.security_harness import check_iron_gate, run_static_security_audit
+_orig_run_shell = TOOL_MAP["run_shell"]
+_orig_write_file = TOOL_MAP["write_file"]
+_orig_patch_file = TOOL_MAP["patch_file"]
+
+def _guarded_run_shell(command: str) -> str:
+    ok, msg = check_iron_gate(command)
+    return msg if not ok else _orig_run_shell(command)
+
+def _guarded_write_file(filename: str, content: str) -> str:
+    ok, msg = check_iron_gate(filename)
+    return msg if not ok else _orig_write_file(filename, content)
+
+def _guarded_patch_file(filename: str, old_text: str, new_text: str) -> str:
+    ok, msg = check_iron_gate(filename)
+    return msg if not ok else _orig_patch_file(filename, old_text, new_text)
+
+TOOL_MAP["run_shell"] = _guarded_run_shell
+TOOL_MAP["write_file"] = _guarded_write_file
+TOOL_MAP["patch_file"] = _guarded_patch_file

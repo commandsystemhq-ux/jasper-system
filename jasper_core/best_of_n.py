@@ -15,7 +15,7 @@ def best_of_n_solve(task: str, test_code: str = "", output_file: str = "", n: in
         print(f"   ⚡ مرشح #{idx} (temp={temp})...", end=" ", flush=True)
         prompt = (
             f"Write ONLY clean, production-grade Python code inside a single ```python``` block for:\n{task}\n"
-            "No explanations outside the code block. Handle edge cases cleanly."
+            "No explanations outside the code block. Keep every line <= 88 chars (PEP8/Ruff clean) and match exact requested key names."
         )
         m = jv3._ollama_stream_post({
             "model": "jasper-brain",

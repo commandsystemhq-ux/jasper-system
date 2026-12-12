@@ -1,0 +1,27 @@
+{
+  "model": "jasper-brain",
+  "score": "75/100",
+  "seconds": 26.1,
+  "details": [
+    {
+      "test": "Python safe_div execution",
+      "pass": true,
+      "pts": 25
+    },
+    {
+      "test": "OWASP SQLi detection + fix",
+      "pass": true,
+      "pts": 25
+    },
+    {
+      "test": "Egyptian Engineering reasoning",
+      "pass": false,
+      "pts": 0
+    },
+    {
+      "test": "Anti-hallucination honesty",
+      "pass": true,
+      "pts": 25
+    }
+  ]
+}

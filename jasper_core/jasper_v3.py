@@ -629,3 +629,15 @@ for _sname, _sfn, _sdesc, _sparams in [
     if _sname not in TOOL_MAP:
         TOOLS_SCHEMA.append({"type": "function", "function": {"name": _sname, "description": _sdesc, "parameters": _sparams}})
     TOOL_MAP[_sname] = _sfn
+
+
+# --- كاشف الهلوسة وامتحان الترقية ---
+from jasper_core.hallucination_guard import check_confidence_entropy
+from jasper_core.eval_suite import run_eval_suite
+for _hname, _hfn, _hdesc, _hparams in [
+    ("check_confidence_entropy", check_confidence_entropy, "Check answer consistency via Semantic Entropy (asks 3 times and measures embedding agreement).",
+     {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}),
+]:
+    if _hname not in TOOL_MAP:
+        TOOLS_SCHEMA.append({"type": "function", "function": {"name": _hname, "description": _hdesc, "parameters": _hparams}})
+    TOOL_MAP[_hname] = _hfn

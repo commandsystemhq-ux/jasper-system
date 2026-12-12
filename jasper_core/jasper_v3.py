@@ -615,3 +615,17 @@ def _guarded_patch_file(filename: str, old_text: str, new_text: str) -> str:
 TOOL_MAP["run_shell"] = _guarded_run_shell
 TOOL_MAP["write_file"] = _guarded_write_file
 TOOL_MAP["patch_file"] = _guarded_patch_file
+
+
+# --- أدوات وكيل المهاجم وقاعدة معرفة OWASP ---
+from jasper_core.security_rag import query_security_rag, index_security_kb
+from jasper_core.red_team import red_team_audit
+for _sname, _sfn, _sdesc, _sparams in [
+    ("query_security_rag", query_security_rag, "Retrieve verified OWASP/RLS security rules from ChromaDB.",
+     {"type": "object", "properties": {"query": {"type": "string"}, "n_results": {"type": "integer"}}, "required": ["query"]}),
+    ("red_team_audit", red_team_audit, "Run Red-Team Attacker agent against a file in workspace/ using OWASP RAG.",
+     {"type": "object", "properties": {"target_file": {"type": "string"}}, "required": ["target_file"]}),
+]:
+    if _sname not in TOOL_MAP:
+        TOOLS_SCHEMA.append({"type": "function", "function": {"name": _sname, "description": _sdesc, "parameters": _sparams}})
+    TOOL_MAP[_sname] = _sfn

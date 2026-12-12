@@ -102,6 +102,65 @@
   }
 }
 
+/*
+ * ── Reactor states (pure CSS, no JS animation library) ─────────────────────
+ *  .glow-stark        → static HUD glow for any panel/button.
+ *  .reactor-alive     → idle heartbeat (1.8s).
+ *  .reactor-talking   → fast pulse (0.35s) while Jasper is speaking.
+ *  .stark-particle    → tiny spark orbiting the reactor centre.
+ *                       Orbit radius is set per particle via --orbit-r.
+ * NOTE: the CRT scanlines are NOT here — they live in <ScanlineOverlay/>
+ * so there is exactly ONE scanline layer (a second one doubles the lines).
+ */
+.glow-stark {
+  box-shadow:
+    0 0 15px rgba(0, 217, 255, 0.5),
+    inset 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
+@keyframes reactorPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 15px rgba(0, 217, 255, 0.6));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 30px rgba(0, 217, 255, 0.9));
+  }
+}
+
+.reactor-alive {
+  animation: reactorPulse 1.8s ease-in-out infinite;
+}
+
+.reactor-talking {
+  animation: reactorPulse 0.35s ease-in-out infinite !important;
+}
+
+@keyframes particleOrbit {
+  from {
+    transform: rotate(0deg) translateX(var(--orbit-r, 45px)) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(var(--orbit-r, 45px)) rotate(-360deg);
+  }
+}
+
+.stark-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px; /* centre the dot on the container's midpoint */
+  background: #00d9ff;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #00d9ff;
+  opacity: 0.9;
+  animation: particleOrbit 4s linear infinite;
+}
+
 /* Accessibility: users who prefer reduced motion get a calm UI. */
 @media (prefers-reduced-motion: reduce) {
   *,

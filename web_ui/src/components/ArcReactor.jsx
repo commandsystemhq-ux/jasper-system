@@ -13,11 +13,15 @@
  *   4. 10 coil segments       (the iconic Mark-I trapezoids)
  *   5. inner ring + core      (white-hot centre, pulsing)
  *
- * The heartbeat is the `arcpulse` keyframe from tailwind.config.js.
+ * The idle heartbeat is the `arcpulse` keyframe from tailwind.config.js.
+ * When `talking` is true it switches to `.reactor-talking` (fast pulse, see
+ * styles/index.css). 6 `.stark-particle` sparks orbit the core; their radius
+ * is driven by the `--orbit-r` CSS variable so it scales with `size`.
  *
  * @param {object} props
  * @param {number|string} [props.size=260] CSS size of the square SVG.
  * @param {boolean} [props.animated=true] Disable for static thumbnails.
+ * @param {boolean} [props.talking=false] Jasper is speaking → fast pulse.
  */
 import { useMemo } from 'react';
 
@@ -35,7 +39,10 @@ function sectorPath(rIn, rOut, startDeg, endDeg) {
   return `M${x1} ${y1} A${rOut} ${rOut} 0 0 1 ${x2} ${y2} L${x3} ${y3} A${rIn} ${rIn} 0 0 0 ${x4} ${y4} Z`;
 }
 
-export default function ArcReactor({ size = 260, animated = true }) {
+const PARTICLES = 6;
+
+export default function ArcReactor({ size = 260, animated = true, talking = false }) {
+  const dim = typeof size === 'number' ? `${size}px` : size;
   // Computed once: 10 coils with a 6° gap between them.
   const coils = useMemo(
     () =>
@@ -56,8 +63,8 @@ export default function ArcReactor({ size = 260, animated = true }) {
 
   return (
     <div
-      className={animated ? 'animate-arcpulse' : ''}
-      style={{ width: size, height: size }}
+      className={`relative ${talking ? 'reactor-talking' : animated ? 'animate-arcpulse' : ''}`}
+      style={{ width: size, height: size, '--orbit-r': `calc(${dim} * 0.4)` }}
       role="img"
       aria-label="Arc Reactor"
     >
@@ -140,6 +147,17 @@ export default function ArcReactor({ size = 260, animated = true }) {
           opacity="0.8"
         />
       </svg>
+
+      {/* Orbiting sparks (pure CSS). Evenly spaced via negative animation-delay. */}
+      {animated &&
+        Array.from({ length: PARTICLES }, (_, i) => (
+          <span
+            key={i}
+            className="stark-particle"
+            style={{ animationDelay: `${-(i * 4) / PARTICLES}s` }}
+            aria-hidden="true"
+          />
+        ))}
     </div>
   );
 }

@@ -569,3 +569,26 @@ for _hname, _hfn, _hdesc, _hparams in [
     if _hname not in TOOL_MAP:
         TOOLS_SCHEMA.append({"type": "function", "function": {"name": _hname, "description": _hdesc, "parameters": _hparams}})
     TOOL_MAP[_hname] = _hfn
+
+
+# --- محرك اختيار أفضل نسخة من N (Best-of-N) ---
+from jasper_core.best_of_n import best_of_n_solve
+if "best_of_n_solve" not in TOOL_MAP:
+    TOOLS_SCHEMA.append({
+        "type": "function",
+        "function": {
+            "name": "best_of_n_solve",
+            "description": "Generate N candidate Python solutions, judge them with py_compile, ruff, and pytest, and pick the best winner.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string"},
+                    "test_code": {"type": "string"},
+                    "output_file": {"type": "string"},
+                    "n": {"type": "integer"}
+                },
+                "required": ["task"]
+            }
+        }
+    })
+TOOL_MAP["best_of_n_solve"] = best_of_n_solve

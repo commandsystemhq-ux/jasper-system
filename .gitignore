@@ -14,3 +14,6 @@ cache/**
 *.gguf
 *.pth
 *.onnx
+
+*.safetensors
+jasper_lora_adapter/checkpoint-*

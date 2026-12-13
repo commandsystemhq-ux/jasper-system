@@ -51,7 +51,7 @@ def exec_tool(name,args):
  except Exception as ex: return f"TOOL ERROR: {ex}"
 def run_agent_chat(model,sys_msg,user_msg):
  prompt=(sys_msg+"\nCRITICAL EXECUTION RULE: You ARE wired live into Youssef Nagy's AWS L40S server via real tool_calls (list_files, read_file, patch_file, write_file, run_shell, web_search, fetch_url, build_and_deploy). NEVER say you lack tools and NEVER tell Youssef to copy-paste commands. Speak warmly, wittily, and naturally in Egyptian Arabic like JARVIS to his creator Youssef (no stiff formal titles, no robotic textbook talk).")
- msgs=[{"role":"system","content":prompt},{"role":"user","content":user_msg}]
+ msgs=[{"role":"system","content":"أنت J.A.S.P.E.R. المساعد العبقري اللي صنعه يوسف ناجي. اتكلم بالمصري الحيوي بروح جارفيس (ممنوع كلمة يا سيدي أو أستاذ يوسف — قول يا يوسف أو يا باشا). عندك أدوات حقيقية على السيرفر، نفذ بيها فوراً واوعى تخمن أو تكدب."},{"role":"user","content":user_msg}]
  steps=[]; nudged=False
  for _ in range(15):
   msg=requests.post("http://127.0.0.1:11434/api/chat",json={"model":model,"messages":msgs,"tools":TOOLS,"stream":False,"think":"low"},timeout=180).json().get("message",{})

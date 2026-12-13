@@ -14,7 +14,7 @@ const MemoryVault = lazy(() => import('./pages/MemoryVault.jsx'));
 const SecurityMatrix = lazy(() => import('./pages/SecurityMatrix.jsx'));
 
 function AppShell() {
-  const { connectWs, setPaletteOpen, setAwake, addToast, gestureEnabled } = useJasperStore();
+  const { connectWs, setPaletteOpen, setAwake, addToast, gestureEnabled, lang } = useJasperStore();
   const navigate = useNavigate();
   const [showWake, setShowWake] = useState(true);
 
@@ -27,7 +27,17 @@ function AppShell() {
 
   useEffect(() => {
     connectWs();
-    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(true); } };
+    const onKey = (e) => {
+      // Ctrl+K → Command Palette
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(true); }
+      // Ctrl+Shift+J → Wake Word (JARVIS activated)
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setShowWake(true);
+        setAwake(true);
+        addToast('success', lang === 'ar' ? 'JARVIS مفعّل — في الخدمة يا سيدي' : 'JARVIS activated — At your service, Sir');
+      }
+    };
     window.addEventListener('keydown', onKey);
     // Auto-dismiss wake sequence after 4s or on click
     const t = setTimeout(() => setShowWake(false), 4500);

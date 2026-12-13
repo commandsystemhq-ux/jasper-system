@@ -17,7 +17,34 @@ export function playHudTone(type = 'ping') {
   } catch {}
 }
 
-export function speakText(text, lang = 'ar') {
+/**
+ * speakText — Primary: server TTS (edge-tts Egyptian Arabic).
+ * Fallback: browser speechSynthesis.
+ */
+export async function speakText(text, lang = 'ar') {
+  if (!text || text.length < 2) return;
+  const { apiUrl, apiKey } = useJasperStore.getState();
+
+  // Try server TTS first (natural Egyptian voice)
+  if (apiUrl) {
+    try {
+      const res = await fetch(`${apiUrl}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ text: text.slice(0, 500), lang }),
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.play().catch(() => {});
+        audio.onended = () => URL.revokeObjectURL(url);
+        return;
+      }
+    } catch { /* fall through to browser */ }
+  }
+
+  // Fallback: browser speechSynthesis
   if (typeof window === 'undefined' || !window.speechSynthesis) return;
   try {
     window.speechSynthesis.cancel();

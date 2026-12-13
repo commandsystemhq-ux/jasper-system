@@ -1,10 +1,11 @@
-import os, json, time, uuid, asyncio, subprocess
+import os, json, time, uuid, asyncio, subprocess, tempfile
 from pathlib import Path
 from datetime import datetime
 from typing import Optional
 import requests
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 ROOT = Path("/home/ubuntu/jasper").resolve()
@@ -54,6 +55,8 @@ class MemoryReq(BaseModel):
     topic: str; content: str; kind: str = "lesson"
 class MoodReq(BaseModel):
     mood: str
+class TTSReq(BaseModel):
+    text: str; lang: str = "ar"; voice: Optional[str] = None
 
 @app.get("/api/status")
 def get_status():
@@ -65,6 +68,29 @@ def get_status():
 @app.post("/api/mood")
 async def set_mood(body: MoodReq, req: Request):
     check_auth(req); STATE["mood"] = body.mood; await broadcast({"type": "state", "state": STATE}); return {"mood": STATE["mood"]}
+
+# ─── TTS: Egyptian Arabic Natural Voice via edge-tts ───────────────────────────
+EGYPTIAN_VOICES = {
+    "ar": "ar-EG-SanaNeural",       # سارة — صوت مصري طبيعي جداً
+    "en": "en-GB-SoniaNeural",      # Sonia — British for English
+}
+@app.post("/api/tts")
+async def tts_synthesize(body: TTSReq, req: Request):
+    """Generate natural Egyptian Arabic speech as MP3 audio stream."""
+    check_auth(req)
+    voice = body.voice or EGYPTIAN_VOICES.get(body.lang, EGYPTIAN_VOICES["ar"])
+    text = body.text[:2000]  # safety cap
+    try:
+        import edge_tts
+        communicate = edge_tts.Communicate(text, voice, rate="+5%", pitch="+0Hz")
+        # Stream the MP3 chunks directly
+        async def audio_stream():
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    yield chunk["data"]
+        return StreamingResponse(audio_stream(), media_type="audio/mpeg")
+    except Exception as e:
+        raise HTTPException(500, f"TTS failed: {str(e)}")
 
 @app.get("/api/chat/job/{job_id}")
 def get_chat_job(job_id: str, req: Request):

@@ -1,10 +1,11 @@
 import React, { Component, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, CheckCircle2, AlertTriangle, Info, X, Sparkles, Sun, Moon, Hand } from 'lucide-react';
+import { Search, CheckCircle2, AlertTriangle, Info, X, Sparkles, Sun, Moon, Hand, Cpu, Zap, Activity } from 'lucide-react';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { MODULES } from '../lib/modules.js';
 import { speakText, playHudTone } from '../hooks/useVoice.js';
+import ArcReactor from './ArcReactor.jsx';
 
 export class ErrorBoundary extends Component {
   constructor(p) { super(p); this.state = { err: null }; }
@@ -125,5 +126,88 @@ export function GestureOverlay({ landmarks, label }) {
         {landmarks ? landmarks.map((pt, i) => (<circle key={i} cx={1 - pt.x} cy={pt.y} r="0.024" fill="var(--jasper-accent)" />)) : (<text x="0.5" y="0.55" textAnchor="middle" fill="#71717a" fontSize="0.09">No Hand</text>)}
       </svg>
     </div>
+  );
+}
+
+/**
+ * JarvisWakeSequence — Cinematic boot animation.
+ * Arc Reactor ignites → systems check → "I'm ready, sir."
+ */
+export function JarvisWakeSequence({ show, onDone }) {
+  const lang = useJasperStore((s) => s.lang);
+  const [phase, setPhase] = useState(0);
+
+  useEffect(() => {
+    if (!show) { setPhase(0); return; }
+    playHudTone('wake');
+    const t1 = setTimeout(() => setPhase(1), 800);
+    const t2 = setTimeout(() => setPhase(2), 2000);
+    const t3 = setTimeout(() => setPhase(3), 3200);
+    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+  }, [show]);
+
+  if (!show) return null;
+
+  const steps = [
+    { icon: Cpu, text: lang === 'ar' ? 'تفعيل النواة...' : 'Core Ignition...' },
+    { icon: Zap, text: lang === 'ar' ? 'ربط L40S GPU...' : 'Linking L40S GPU...' },
+    { icon: Activity, text: lang === 'ar' ? 'كل الأنظمة جاهزة' : 'All Systems Online' },
+  ];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[10000] bg-black flex flex-col items-center justify-center"
+      onClick={onDone}
+    >
+      {/* Arc Reactor — the star of the show */}
+      <motion.div
+        initial={{ scale: 0, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <ArcReactor size={200} talking={phase >= 2} />
+      </motion.div>
+
+      {/* Status lines */}
+      <div className="mt-8 space-y-2 w-64">
+        {steps.map((s, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, x: -20 }}
+            animate={phase > i ? { opacity: 1, x: 0 } : {}}
+            transition={{ delay: i * 0.3 }}
+            className="flex items-center gap-2 text-xs"
+          >
+            <s.icon className={`w-4 h-4 ${phase > i ? 'text-emerald-400' : 'text-zinc-600'}`} />
+            <span className={phase > i ? 'text-emerald-300' : 'text-zinc-500'}>{s.text}</span>
+            {phase > i && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Final message */}
+      {phase >= 3 && (
+        <motion.p
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-6 text-sm accent-text tracking-widest"
+        >
+          {lang === 'ar' ? 'أهلاً يا يوسف. أنا جاهز.' : "Welcome back, sir. I'm ready."}
+        </motion.p>
+      )}
+
+      {/* Click to dismiss hint */}
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 0.5 }}
+        transition={{ delay: 3.5 }}
+        className="absolute bottom-8 text-[10px] text-zinc-600 tracking-wider"
+      >
+        {lang === 'ar' ? 'اضغط للمتابعة' : 'Click to continue'}
+      </motion.p>
+    </motion.div>
   );
 }

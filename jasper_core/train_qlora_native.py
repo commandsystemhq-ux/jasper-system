@@ -11,9 +11,9 @@ from peft import LoraConfig, get_peft_model
 import bitsandbytes as bnb
 
 MODEL_ID = "unsloth/Qwen3.8-27B-unsloth-bnb-4bit"
-OUT_DIR = "/kaggle/working/jasper/jasper_lora_adapter"
-DATA_FILE = "/kaggle/working/jasper/logs/lora_train_ready.jsonl"
-LOGS_DIR = "/kaggle/working/jasper/logs"
+OUT_DIR = "/home/ubuntu/jasper/jasper_lora_adapter"
+DATA_FILE = "/home/ubuntu/jasper/logs/lora_train_ready.jsonl"
+LOGS_DIR = "/home/ubuntu/jasper/logs"
 
 print(f"🔥 الكروت المتاحة: {torch.cuda.device_count()} x {torch.cuda.get_device_name(0)}")
 
@@ -25,7 +25,7 @@ if tokenizer.pad_token is None:
 print("⬇️ جاري تحميل وتوزيع الموديل (11.5GB على كارت 0 و 13.5GB على كارت 1)...")
 model = AutoModelForCausalLM.from_pretrained(
     MODEL_ID,
-    device_map="auto",
+    device_map={"": 0},
     max_memory={0: "11.5GiB", 1: "13.5GiB"},
     dtype=torch.float16,
     low_cpu_mem_usage=True,

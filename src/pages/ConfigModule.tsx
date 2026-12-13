@@ -2,7 +2,6 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Settings, Globe, Volume2, Eye, Brain, Shield } from 'lucide-react';
 import { useJasperStore } from '../store/jasperStore';
-import { t } from '../i18n/translations';
 
 export const ConfigModule: React.FC = () => {
   const { lang, toggleLang, mood, setMood } = useJasperStore();

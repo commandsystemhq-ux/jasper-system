@@ -1,8 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Cpu, TrendingUp, Award, FlaskConical } from 'lucide-react';
+import { Cpu } from 'lucide-react';
 import { useJasperStore } from '../store/jasperStore';
-import { t } from '../i18n/translations';
 
 export const TrainingModule: React.FC = () => {
   const { lang } = useJasperStore();

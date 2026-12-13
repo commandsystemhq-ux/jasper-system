@@ -9,7 +9,7 @@ import { Brain, Box, Mic, Shield, Database, Cpu, Activity, Settings } from 'luci
 
 export const CommandCenter: React.FC = () => {
   const navigate = useNavigate();
-  const { lang, mood } = useJasperStore();
+  const { lang } = useJasperStore();
   
   const modules = [
     { id: 'command', path: '/command', icon: Brain, label: t('command', lang), color: '#00d9ff' },

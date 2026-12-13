@@ -1,8 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Activity, BarChart3, PieChart, LineChart } from 'lucide-react';
+import { Activity, LineChart } from 'lucide-react';
 import { useJasperStore } from '../store/jasperStore';
-import { t } from '../i18n/translations';
 
 export const AnalyticsModule: React.FC = () => {
   const { lang, stats } = useJasperStore();

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Terminal, Send, ChevronRight } from 'lucide-react';
+import { Terminal, Send } from 'lucide-react';
 import { useJasperStore } from '../store/jasperStore';
 import { t } from '../i18n/translations';
 
@@ -11,7 +11,7 @@ interface Message {
 }
 
 export const CommandModule: React.FC = () => {
-  const { lang, transcript, setTranscript, response, setResponse, voiceState, setVoiceState } = useJasperStore();
+  const { lang, setVoiceState, setResponse } = useJasperStore();
   const [messages, setMessages] = useState<Message[]>([
     { role: 'jasper', text: lang === 'ar' ? 'أنا جاهز يا أستاذ. قولي أي حاجة.' : 'I am ready, Sir. Tell me what you need.', time: new Date().toLocaleTimeString() },
   ]);

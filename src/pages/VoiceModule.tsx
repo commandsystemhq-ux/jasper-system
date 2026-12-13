@@ -5,7 +5,7 @@ import { useJasperStore } from '../store/jasperStore';
 import { t } from '../i18n/translations';
 
 export const VoiceModule: React.FC = () => {
-  const { lang, voiceState, setVoiceState, transcript, setTranscript, response, setResponse } = useJasperStore();
+  const { lang, voiceState, setVoiceState, transcript, response } = useJasperStore();
   const [isMuted, setIsMuted] = useState(false);
   const [waveform, setWaveform] = useState<number[]>(Array(32).fill(0));
   const animRef = useRef<number | null>(null);

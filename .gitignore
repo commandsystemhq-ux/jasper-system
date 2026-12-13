@@ -20,3 +20,7 @@ jasper_lora_adapter/checkpoint-*
 
 node_modules/
 dist/
+
+.venv/
+logs/server.log
+logs/tunnel.log

@@ -171,3 +171,8 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+:root{--jasper-black:#0a0a0a;--jasper-cyan:#00d9ff;--jasper-red:#ff3366;--jasper-green:#00ff88;--jasper-gold:#ffaa00;--jasper-purple:#aa00ff;--jasper-accent:#00d9ff;--jasper-glow:rgba(0,217,255,0.35);}
+body{background:#0a0a0a;font-family:"Cairo","Inter",sans-serif;}
+.hud-glow{box-shadow:0 0 18px var(--jasper-glow);border-color:var(--jasper-accent);}
+.accent-text{color:var(--jasper-accent);}

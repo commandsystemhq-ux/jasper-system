@@ -1,30 +1,14 @@
-/**
- * modules.js — Registry of the 8 JASPER orbital modules.
- *
- * PATTERN: "Registry as data". The Router, the orbital ring and the sidebar all
- * read from this ONE array. To add a module you edit only this file — never
- * hand-write the same list in three places.
- *
- * `ready: true`  → a real page exists (Priority A).
- * `ready: false` → rendered by <ModulePlaceholder/> until built (Priority B).
- */
 export const MODULES = [
-  { id: 'workshop', path: '/workshop', label: 'Hologram Workshop', short: 'HOLO', icon: '◈', ready: true,
-    blurb: '3D engine: rotate, zoom, disassemble, X-Ray, repaint.' },
-  { id: 'memory', path: '/memory', label: 'Memory Vault', short: 'MEM', icon: '▤', ready: true,
-    blurb: 'Timeline of successes, failures, lessons and ideas.' },
-  { id: 'security', path: '/security', label: 'Security Matrix', short: 'SEC', icon: '⛨', ready: true,
-    blurb: '7-layer shield, tenant isolation, threat scanner.' },
-  { id: 'swarm', path: '/swarm', label: 'Swarm Control', short: 'SWM', icon: '⌬', ready: false,
-    blurb: 'Multi-agent orchestration (jasper_core/swarm.py).' },
-  { id: 'engineering', path: '/engineering', label: 'Engineering Lab', short: 'ENG', icon: '⚙', ready: false,
-    blurb: 'CAD, FEA and crash simulations.' },
-  { id: 'night-shift', path: '/night-shift', label: 'Night Shift', short: 'NGT', icon: '☾', ready: false,
-    blurb: 'Autonomous overnight audits and self-upgrades.' },
-  { id: 'voice', path: '/voice', label: 'Voice Engine', short: 'VOX', icon: '♫', ready: false,
-    blurb: 'Voice auth and conversation interface.' },
-  { id: 'skills', path: '/skills', label: 'Skill Forge', short: 'SKL', icon: '✦', ready: false,
-    blurb: 'Dynamic tools and learned skills registry.' },
+  { id: 'workshop', path: '/workshop', label: 'Hologram Workshop', labelAr: 'ورشة الهولوغرام', short: 'HOLO', icon: '◈', ready: true },
+  { id: 'memory', path: '/memory', label: 'Memory Vault', labelAr: 'خزنة الذاكرة', short: 'MEM', icon: '▤', ready: true },
+  { id: 'security', path: '/security', label: 'Security Matrix', labelAr: 'مصفوفة الأمان', short: 'SEC', icon: '⊕', ready: true },
+  { id: 'training', path: '/training', label: 'Self-Training Lab', labelAr: 'التدريب الذاتي', short: 'TRN', icon: '⚡', ready: true },
+  { id: 'swarm', path: '/swarm', label: 'Swarm Control', labelAr: 'تحكم السرب', short: 'SWM', icon: '⬡', ready: true },
+  { id: 'engineering', path: '/engineering', label: 'Engineering Lab', labelAr: 'مختبر الهندسة', short: 'ENG', icon: '⚙', ready: true },
+  { id: 'night-shift', path: '/night-shift', label: 'Night Shift', labelAr: 'الوردية الليلية', short: 'NGT', icon: '☾', ready: true },
+  { id: 'voice', path: '/voice', label: 'Voice Engine', labelAr: 'محرك الصوت', short: 'VOX', icon: '♪', ready: true },
+  { id: 'skills', path: '/skills', label: 'Skill Forge', labelAr: 'ساحة المهارات', short: 'SKL', icon: '✦', ready: true },
+  { id: 'analytics', path: '/analytics', label: 'Analytics', labelAr: 'التحليلات', short: 'ANL', icon: '▥', ready: true },
+  { id: 'logs', path: '/logs', label: 'System Logs', labelAr: 'سجلات النظام', short: 'LOG', icon: '≡', ready: true },
+  { id: 'iphone', path: '/iphone', label: 'iPhone Bridge', labelAr: 'جسر الآيفون', short: 'IOS', icon: '▣', ready: true },
 ];
-
-export const getModule = (id) => MODULES.find((m) => m.id === id);

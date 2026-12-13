@@ -54,7 +54,7 @@ def run_agent_chat(model,sys_msg,user_msg):
  msgs=[{"role":"system","content":prompt},{"role":"user","content":user_msg}]
  steps=[]; nudged=False
  for _ in range(15):
-  msg=requests.post("http://127.0.0.1:11434/api/chat",json={"model":model,"messages":msgs,"tools":TOOLS,"stream":False,"think":False},timeout=180).json().get("message",{})
+  msg=requests.post("http://127.0.0.1:11434/api/chat",json={"model":model,"messages":msgs,"tools":TOOLS,"stream":False,"think":"low"},timeout=180).json().get("message",{})
   tcs=msg.get("tool_calls") or []
   if not tcs:
    txt=msg.get("content","")

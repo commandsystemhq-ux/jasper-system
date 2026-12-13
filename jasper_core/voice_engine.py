@@ -1,4 +1,4 @@
-import os, shutil, subprocess, threading
+import os, shutil, subprocess, threading, time
 import numpy as np
 import torch
 import soundfile as sf
@@ -16,6 +16,7 @@ def get_tts():
     if _tts_model is None:
         print("🎙️ جاري تحميل صوت Mohammed المصري (VoiceTut-TTS)...")
         _tts_model = VoiceTutTTS.from_pretrained("MohammedAly22/voicetut-tts")
+        print(f"✅ صوت Mohammed جاهز! (sampling_rate={_tts_model.sampling_rate}Hz)")
     return _tts_model
 
 def get_ear():
@@ -37,17 +38,18 @@ def get_ear():
 
 get_whisper = get_ear
 
-def speak_egyptian(text: str, out_path: str = "/kaggle/working/jasper/workspace/jasper_reply.wav", speaker: str = SPEAKER_NAME) -> str:
+def synthesize_to_array(text: str, speaker: str = SPEAKER_NAME) -> tuple:
+    """Synthesize text to numpy array. Returns (wav_array, sampling_rate)."""
     tts_inst = get_tts()
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with _tts_lock:
-        try:
-            res = tts_inst.synthesize(text, speaker=speaker, output=out_path)
-            if not os.path.exists(out_path) and res is not None:
-                sf.write(out_path, res, getattr(tts_inst, "sampling_rate", 24000))
-        except TypeError:
-            wav = tts_inst.synthesize(text, speaker=speaker)
-            sf.write(out_path, wav, getattr(tts_inst, "sampling_rate", 24000))
+        wav = tts_inst.synthesize(text, speaker=speaker)
+    return wav, tts_inst.sampling_rate
+
+def speak_egyptian(text: str, out_path: str = "/tmp/jasper_tts_output.wav", speaker: str = SPEAKER_NAME) -> str:
+    """Synthesize text and save to file. Returns the output path."""
+    wav, sr = synthesize_to_array(text, speaker)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    sf.write(out_path, wav, sr)
     return out_path
 
 def listen_audio(audio_path: str) -> str:

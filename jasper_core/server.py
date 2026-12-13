@@ -1,10 +1,15 @@
-import os, json, time, asyncio, subprocess
+import uuid
+JOBS={}
+import os, json, time, asyncio, subprocess, io
 from pathlib import Path
 from datetime import datetime
 from typing import Optional
 import requests
+import numpy as np
+import soundfile as sf
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 ROOT = Path("/home/ubuntu/jasper")
@@ -94,34 +99,47 @@ async def set_mood(body: MoodReq, req: Request):
         await broadcast({"type": "state", "state": STATE})
     return {"mood": STATE["mood"]}
 
+@app.get("/api/chat/job/{job_id}")
+def get_chat_job(job_id: str, req: Request):
+    check_auth(req)
+    return JOBS.get(job_id, {"done": True, "reply": "Job not found", "steps": []})
+
 @app.post("/api/chat")
 async def chat(body: ChatReq, req: Request):
     check_auth(req)
-    mood = body.mood or STATE["mood"]
-    STATE["reactor"] = "thinking"
-    await broadcast({"type": "state", "state": STATE})
+    jid = str(uuid.uuid4())[:8]
+    JOBS[jid] = {"done": False, "steps": [], "reply": ""}
     web_ctx = ""
     if body.web_search:
         try:
             from ddgs import DDGS
-            hits = [f"- {r['title']}: {r['body'][:140]}" for r in DDGS().text(body.message, max_results=3)]
-            web_ctx = "\n[نتائج بحث الويب]:\n" + "\n".join(hits)
+            web_ctx = "
+[Web]:
+" + "
+".join(f"- {r['title']}: {r['body'][:140]}" for r in DDGS().text(body.message, max_results=3))
         except Exception: pass
-    facts = read_json(MEM_DIR / "facts.json", {})
-    sys_msg = f"أنت J.A.S.P.E.R. نظام يوسف ناجي الذكي. {MOODS.get(mood, '')} معلومات ثابتة: {json.dumps(facts, ensure_ascii=False)[:400]}"
-    steps = []
-    try:
-        from jasper_core.agent_tools import run_agent_chat
-        reply, steps = await asyncio.to_thread(run_agent_chat, MODEL_NAME, sys_msg, body.message + web_ctx)
-    except Exception as e:
-        reply = f"Error: {e}"
-    with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": datetime.now().isoformat(), "user": body.message, "assistant": reply, "mood": mood}, ensure_ascii=False) + "\n")
-    STATE["reactor"] = "speaking"
-    push_feed("chat", body.message[:48])
-    await broadcast({"type": "state", "state": STATE})
-    STATE["reactor"] = "idle"
-    return {"reply": reply, "steps": steps, "mood": mood, "searched": bool(web_ctx)}
+    loop = asyncio.get_running_loop()
+    def on_step(st):
+        JOBS[jid]["steps"].append(st)
+        push_feed("tool", f"{st['tool']}: {str(st.get('args',''))[:35]}")
+        asyncio.run_coroutine_threadsafe(broadcast({"type": "chat_step", "job_id": jid, "step": st, "state": STATE}), loop)
+    async def runner():
+        STATE["reactor"] = "thinking"
+        await broadcast({"type": "state", "state": STATE})
+        try:
+            from jasper_core.agent_tools import run_agent_chat
+            reply, steps = await asyncio.to_thread(run_agent_chat, MODEL_NAME, "", body.message + web_ctx, on_step)
+        except Exception as e:
+            reply, steps = f"Error: {e}", JOBS[jid]["steps"]
+        JOBS[jid] = {"done": True, "reply": reply, "steps": steps}
+        with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": datetime.now().isoformat(), "user": body.message, "assistant": reply, "steps": len(steps)}, ensure_ascii=False) + "
+")
+        STATE["reactor"] = "idle"
+        push_feed("chat", body.message[:45])
+        await broadcast({"type": "chat_done", "job_id": jid, "reply": reply, "steps": steps, "state": STATE})
+    asyncio.create_task(runner())
+    return {"ok": True, "job_id": jid}
 
 @app.get("/api/memory")
 def get_memory():
@@ -218,6 +236,36 @@ def get_logs():
     p = MEM_DIR / "conversations.jsonl"
     if p.exists(): lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()[-30:]
     return {"feed": STATE["feed"], "recent": lines}
+
+class TTSReq(BaseModel):
+    text: str
+    speaker: Optional[str] = "Mohammed"
+
+@app.post("/api/tts")
+async def text_to_speech(body: TTSReq, req: Request):
+    """Generate Egyptian Arabic speech using VoiceTut-TTS (Mohammed voice). Returns WAV audio."""
+    check_auth(req)
+    try:
+        from jasper_core.voice_engine import synthesize_to_array
+        wav, sr = await asyncio.to_thread(synthesize_to_array, body.text, body.speaker)
+        buf = io.BytesIO()
+        sf.write(buf, wav, sr, format="WAV")
+        buf.seek(0)
+        push_feed("tts", f"🎙️ TTS: {body.text[:40]}")
+        return StreamingResponse(buf, media_type="audio/wav", headers={"Content-Disposition": "inline; filename=tts_reply.wav"})
+    except Exception as e:
+        raise HTTPException(500, f"TTS failed: {str(e)}")
+
+@app.get("/api/tts/speakers")
+def list_speakers():
+    """List available TTS speakers."""
+    try:
+        from jasper_core.voice_engine import get_tts
+        tts = get_tts()
+        spks = tts.list_speakers()
+        return {"speakers": [{"id": s.speaker_id, "name": s.speaker_name, "gender": s.gender} for s in spks]}
+    except Exception as e:
+        return {"speakers": [], "error": str(e)}
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):

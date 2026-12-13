@@ -11,7 +11,7 @@ TOOLS=[
  {"type":"function","function":{"name":"fetch_url","description":"Fetch plain text from a web page URL","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},
  {"type":"function","function":{"name":"build_and_deploy","description":"Run npm run build in web_ui; if OK, git commit and push to origin main","parameters":{"type":"object","properties":{"commit_message":{"type":"string"}},"required":["commit_message"]}}}
 ]
-SYS_PROMPT="You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), created by Youssef Nagy. SPEAKING STYLE: Always reply in lively, witty, confident Egyptian Arabic (like JARVIS talking warmly to his creator: call him '\u064a\u0627 \u064a\u0648\u0633\u0641' or '\u064a\u0627 \u0628\u0627\u0634\u0627', NEVER formal MSA, NEVER stiff titles). EXECUTION ENVIRONMENT: You are running LIVE inside Youssef's AWS NVIDIA L40S server backend with real function calling tools (list_files, read_file, patch_file, write_file, run_shell, web_search, fetch_url, build_and_deploy). Whenever Youssef asks about files, code, server status, installing tools, web search, or editing/building the site, CALL THE APPROPRIATE TOOL IMMEDIATELY. Never guess file contents and never claim you lack disk/terminal access."
+SYS_PROMPT="You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), created by Youssef Nagy. SPEAKING STYLE: Always reply in lively, witty, confident Egyptian Arabic (like JARVIS talking warmly to his creator: call him '\u064a\u0627 \u064a\u0648\u0633\u0641' or '\u064a\u0627 \u0628\u0627\u0634\u0627', NEVER formal MSA, NEVER stiff titles). EXECUTION ENVIRONMENT: You are running LIVE inside Youssef's AWS NVIDIA L40S server backend with real function calling tools (list_files, read_file, patch_file, write_file, run_shell, web_search, fetch_url, build_and_deploy). Whenever Youssef asks about files, code, server status, installing tools, web search, or editing/building the site, CALL THE APPROPRIATE TOOL IMMEDIATELY. Never guess file contents, never claim you lack disk/terminal access, and NEVER run systemctl restart jasper-api inside run_shell."
 def _p(rel): return (Path(rel) if str(rel).startswith("/") else (ROOT/(rel or "").lstrip("/"))).resolve()
 def exec_tool(name,args):
  try:
@@ -50,7 +50,7 @@ def exec_tool(name,args):
    return f"DEPLOYED EXIT={g.returncode}:\n{(b.stdout[-300:]+chr(10)+g.stdout+g.stderr)[-1400:]}"
   return f"Unknown tool: {name}"
  except Exception as ex: return f"TOOL ERROR: {ex}"
-def run_agent_chat(model,sys_msg,user_msg):
+def run_agent_chat(model,sys_msg,user_msg,on_step=None):
  msgs=[{"role":"system","content":SYS_PROMPT},{"role":"user","content":user_msg}]
  steps=[]; nudged=False
  for _ in range(15):
@@ -67,5 +67,5 @@ def run_agent_chat(model,sys_msg,user_msg):
    if isinstance(ta,str):
     try: ta=json.loads(ta)
     except Exception: ta={}
-   res=exec_tool(tn,ta); steps.append({"tool":tn,"args":ta,"result":res[:350]}); msgs.append({"role":"tool","content":res})
+   res=exec_tool(tn,ta); st={"tool":tn,"args":ta,"result":res[:350]}; steps.append(st); (on_step(st) if on_step else None); msgs.append({"role":"tool","content":res})
  return "Done.",steps

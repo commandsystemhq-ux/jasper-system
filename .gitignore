@@ -17,3 +17,6 @@ cache/**
 
 *.safetensors
 jasper_lora_adapter/checkpoint-*
+
+node_modules/
+dist/

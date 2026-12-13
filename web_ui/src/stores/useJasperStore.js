@@ -10,7 +10,10 @@ export const MOOD_THEMES = {
 function detectApiUrl() {
   if (typeof window === 'undefined') return '';
   const q = window.location.search || (window.location.hash.includes('?') ? '?' + window.location.hash.split('?')[1] : '');
-  const fromUrl = new URLSearchParams(q).get('api');
+  const sp = new URLSearchParams(q);
+  const k = sp.get('key');
+  if (k) localStorage.setItem('jasper_api_key', k.trim());
+  const fromUrl = sp.get('api');
   if (fromUrl) {
     const clean = fromUrl.trim().replace(/\/$/, '');
     localStorage.setItem('jasper_api_url', clean);

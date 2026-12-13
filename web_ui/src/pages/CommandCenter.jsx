@@ -45,6 +45,7 @@ export default function CommandCenter() {
                   <div key={idx} className="text-[11px] font-mono flex items-center gap-1.5 text-emerald-300 bg-black/50 px-2 py-1 rounded">
                     <Wrench className="w-3 h-3 shrink-0" /><span className="font-bold">{st.tool}</span><span className="text-zinc-400 truncate">{JSON.stringify(st.args)}</span><CheckCircle2 className="w-3 h-3 ms-auto shrink-0" />
                   </div>
+                  {st.result && <pre className="text-[10px] text-zinc-400 px-2 pb-1 whitespace-pre-wrap">{st.result}</pre>}
                 ))}
               </div>
             )}

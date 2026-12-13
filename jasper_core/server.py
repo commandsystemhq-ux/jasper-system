@@ -109,22 +109,19 @@ async def chat(body: ChatReq, req: Request):
         except Exception: pass
     facts = read_json(MEM_DIR / "facts.json", {})
     sys_msg = f"أنت J.A.S.P.E.R. نظام يوسف ناجي الذكي. {MOODS.get(mood, '')} معلومات ثابتة: {json.dumps(facts, ensure_ascii=False)[:400]}"
+    steps = []
     try:
-        r = requests.post(OLLAMA_URL, json={
-            "model": MODEL_NAME,
-            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": body.message + web_ctx}],
-            "stream": False, "think": False
-        }, timeout=90).json()
-        reply = r.get("message", {}).get("content", "لم يصل رد من العقل.")
+        from jasper_core.agent_tools import run_agent_chat
+        reply, steps = await asyncio.to_thread(run_agent_chat, MODEL_NAME, sys_msg, body.message + web_ctx)
     except Exception as e:
-        reply = f"تعذر الاتصال بالعقل: {e}"
+        reply = f"Error: {e}"
     with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": datetime.now().isoformat(), "user": body.message, "assistant": reply, "mood": mood}, ensure_ascii=False) + "\n")
     STATE["reactor"] = "speaking"
     push_feed("chat", body.message[:48])
     await broadcast({"type": "state", "state": STATE})
     STATE["reactor"] = "idle"
-    return {"reply": reply, "mood": mood, "searched": bool(web_ctx)}
+    return {"reply": reply, "steps": steps, "mood": mood, "searched": bool(web_ctx)}
 
 @app.get("/api/memory")
 def get_memory():

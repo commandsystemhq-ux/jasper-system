@@ -1,63 +1,67 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Send, Globe, Sparkles, Cpu, Flame, HardDrive, Activity, Smile } from 'lucide-react';
-import ArcReactor from '../components/ArcReactor.jsx';
-import OrbitalModules from '../components/OrbitalModules.jsx';
+import { useRef, useEffect, useState } from 'react';
+import { Send, Globe, Sparkles, Terminal, CheckCircle2, Wrench } from 'lucide-react';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { tr } from '../i18n/translations.js';
-import { speakText } from '../hooks/useVoice.js';
 
 export default function CommandCenter() {
-  const { lang, isAwake, reactorState, systemStats, feed, messages, chatLoading, sendChat, sharedMemories, insideJokes, training, setRoutineModal } = useJasperStore();
+  const { lang, wsConnected, systemStats, messages, chatLoading, sendChat } = useJasperStore();
   const [input, setInput] = useState('');
   const [webSearch, setWebSearch] = useState(false);
-  const navigate = useNavigate();
+  const bottomRef = useRef(null);
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, chatLoading]);
 
-  const handleSend = async (e) => {
-    e?.preventDefault();
-    const txt = input.trim();
-    if (!txt) return;
-    setInput('');
-    const lower = txt.toLowerCase();
-    if (lower.includes('افتح الورشة') || lower.includes('open workshop')) return navigate('/workshop');
-    if (lower.includes('صباح الخير')) return setRoutineModal('morning');
-    if (lower.includes('نام')) return setRoutineModal('evening');
-    const rep = await sendChat(txt, webSearch);
-    if (useJasperStore.getState().voiceEnabled) speakText(rep.slice(0, 180), lang);
+  const sendPrompt = async (txt) => {
+    const clean = (txt ?? input).trim();
+    if (!clean || chatLoading) return;
+    if (txt === undefined) setInput('');
+    await sendChat(clean, webSearch);
   };
 
+  const chips = lang === 'ar' ? [
+    '\u0627\u0641\u062d\u0635 \u0645\u0644\u0641\u0627\u062a \u0627\u0644\u0645\u0648\u0642\u0639 \u0641\u064a web_ui/src \u0648\u0642\u0648\u0644\u064a \u062d\u0627\u0644\u062a\u0647\u0627',
+    '\u0627\u0642\u0631\u0623 jasper_core/voice_engine.py \u0648\u0634\u063a\u0644 \u0635\u0648\u062a \u0645\u062d\u0645\u062f \u0641\u064a \u0627\u0644\u0645\u0648\u0642\u0639',
+    '\u0639\u062f\u0644 \u062a\u0635\u0645\u064a\u0645 \u0627\u0644\u0645\u0648\u0642\u0639 \u0648\u062d\u0633\u0646\u0647 \u0648\u0627\u0631\u0641\u0639 \u0639\u0644\u0649 GitHub'
+  ] : ['List files in web_ui/src', 'Inspect jasper_core/voice_engine.py', 'Upgrade UI and deploy'];
+
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center gap-3"><Flame className="w-5 h-5 accent-text" /><div><div className="text-[11px] text-zinc-400">{tr(lang, 'gpuTemp')}</div><div className="text-sm font-bold">{systemStats?.gpu?.temp_c ?? 33}°C</div></div></div>
-        <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center gap-3"><HardDrive className="w-5 h-5 accent-text" /><div><div className="text-[11px] text-zinc-400">{tr(lang, 'vram')}</div><div className="text-sm font-bold">{Math.round((systemStats?.gpu?.vram_used_mb ?? 19093)/1024)} / 46 GB</div></div></div>
-        <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center gap-3"><Cpu className="w-5 h-5 accent-text" /><div><div className="text-[11px] text-zinc-400">{tr(lang, 'ram')}</div><div className="text-sm font-bold">{systemStats?.ram_pct ?? 4.9}%</div></div></div>
-        <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center gap-3 cursor-pointer hover:border-[var(--jasper-accent)]" onClick={() => navigate('/training')}><Activity className="w-5 h-5 accent-text" /><div><div className="text-[11px] text-zinc-400">{tr(lang, 'training')}</div><div className="text-sm font-bold">{training.running ? `${training.progress}%` : 'QLoRA Ready'}</div></div></div>
-      </div>
-      <div className="grid lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-5 relative rounded-xl border border-zinc-800 bg-zinc-950/90 p-4 flex flex-col items-center justify-center min-h-[340px] hud-glow">
-          <div className={`transition-all duration-500 ${!isAwake ? 'opacity-25 scale-75' : reactorState === 'thinking' ? 'animate-pulse scale-105' : ''}`}><ArcReactor isAwake={isAwake} state={reactorState} /></div>
-          <div className="mt-3 text-xs uppercase tracking-widest accent-text font-mono">{isAwake ? `CORE: ${reactorState.toUpperCase()}` : tr(lang, 'sleeping')}</div>
-          <div className="w-full mt-4"><OrbitalModules /></div>
+    <div className="max-w-4xl mx-auto flex flex-col h-[calc(100vh-140px)] min-h-[520px] gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-5 h-5 accent-text" />
+          <span className="font-bold text-sm accent-text">J.A.S.P.E.R. Self-Builder Chat</span>
+          <span className={`text-[11px] px-2 py-0.5 rounded border ${wsConnected ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10' : 'border-amber-500/40 text-amber-300'}`}>
+            {wsConnected ? 'L40S LIVE' : 'OFFLINE'}
+          </span>
         </div>
-        <div className="lg:col-span-7 flex flex-col gap-4">
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/90 p-4 flex flex-col h-[340px]">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-2 mb-3">
-              <span className="text-sm font-bold accent-text flex items-center gap-2"><Sparkles className="w-4 h-4" /> J.A.S.P.E.R. Neural Link</span>
-              <button onClick={() => setWebSearch(!webSearch)} className={`text-xs px-2 py-1 rounded border flex items-center gap-1 ${webSearch ? 'border-[var(--jasper-accent)] accent-text bg-[var(--jasper-accent)]/15' : 'border-zinc-800 text-zinc-400'}`}><Globe className="w-3.5 h-3.5" />{tr(lang, 'webSearch')}</button>
-            </div>
-            <div className="flex-1 overflow-y-auto space-y-2.5 pe-1">
-              {messages.map((m, i) => (<div key={i} className={`p-2.5 rounded-lg text-sm ${m.role === 'user' ? 'bg-zinc-900 border border-zinc-800 ms-6' : 'bg-[var(--jasper-accent)]/10 border border-[var(--jasper-accent)]/30 me-6'}`}><div className="text-[10px] text-zinc-400 mb-1">{m.role === 'user' ? 'YOUSSEF' : 'J.A.S.P.E.R.'} · {m.ts}</div><div className="whitespace-pre-wrap leading-relaxed">{m.text}</div></div>))}
-              {chatLoading && <div className="text-xs accent-text animate-pulse">J.A.S.P.E.R. is thinking on L40S...</div>}
-            </div>
-            <form onSubmit={handleSend} className="mt-3 flex gap-2"><input value={input} onChange={(e) => setInput(e.target.value)} placeholder={tr(lang, 'askPlaceholder')} className="flex-1 bg-black border border-zinc-700 focus:border-[var(--jasper-accent)] rounded-lg px-3 py-2 text-sm outline-none" /><button type="submit" disabled={chatLoading} className="px-4 py-2 rounded-lg bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text flex items-center gap-1 text-sm font-semibold"><Send className="w-4 h-4" />{tr(lang, 'send')}</button></form>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3"><div className="text-xs font-bold accent-text mb-2">{lang === 'ar' ? 'النشاط الحي' : 'Live Feed'}</div><div className="space-y-1.5 text-xs text-zinc-400">{(feed.length ? feed.slice(0, 4) : [{ id: 1, ts: 'NOW', text: 'L40S Core Armed (0.35s)' }]).map((f) => (<div key={f.id} className="flex justify-between gap-2 border-b border-zinc-900 pb-1"><span className="truncate">{f.text}</span><span className="font-mono text-[10px]">{f.ts}</span></div>))}</div></div>
-            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3"><div className="text-xs font-bold accent-text mb-2 flex items-center gap-1"><Smile className="w-3.5 h-3.5" /> {lang === 'ar' ? 'ذكريات ونكت داخلية' : 'Shared Memories'}</div><div className="space-y-1.5 text-xs text-zinc-300"><div>• {sharedMemories[0]?.text}</div><div className="text-amber-300/90">• {insideJokes[0]?.joke}</div></div></div>
-          </div>
-        </div>
+        <div className="text-xs text-zinc-400 font-mono">GPU {systemStats?.gpu?.temp_c ?? 33}C | {Math.round((systemStats?.gpu?.vram_used_mb ?? 19093)/1024)}/46GB</div>
       </div>
+      <div className="flex-1 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3 hud-glow">
+        {messages.map((m, i) => (
+          <div key={i} className={`p-3.5 rounded-xl text-sm max-w-[90%] ${m.role === 'user' ? 'bg-zinc-900 border border-zinc-700 ms-auto' : 'bg-[var(--jasper-accent)]/10 border border-[var(--jasper-accent)]/30 me-auto'}`}>
+            <div className="text-[10px] text-zinc-400 mb-1 flex items-center gap-2"><span className="font-bold">{m.role === 'user' ? 'YOUSSEF' : 'J.A.S.P.E.R.'}</span><span>{m.ts}</span></div>
+            {Array.isArray(m.steps) && m.steps.length > 0 && (
+              <div className="mb-2 space-y-1 border-b border-zinc-800/80 pb-2">
+                {m.steps.map((st, idx) => (
+                  <div key={idx} className="text-[11px] font-mono flex items-center gap-1.5 text-emerald-300 bg-black/50 px-2 py-1 rounded">
+                    <Wrench className="w-3 h-3 shrink-0" /><span className="font-bold">{st.tool}</span><span className="text-zinc-400 truncate">{JSON.stringify(st.args)}</span><CheckCircle2 className="w-3 h-3 ms-auto shrink-0" />
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="whitespace-pre-wrap leading-relaxed">{m.text}</div>
+          </div>
+        ))}
+        {chatLoading && <div className="flex items-center gap-2 text-xs accent-text animate-pulse p-2"><Terminal className="w-4 h-4" /> J.A.S.P.E.R. {'\u0628\u064a\u0646\u0641\u0630 \u0627\u0644\u0623\u0645\u0631...'}</div>}
+        <div ref={bottomRef} />
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {chips.map((c, i) => (<button key={i} onClick={() => sendPrompt(c)} className="text-[11px] px-2.5 py-1 rounded-full border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-[var(--jasper-accent)]">{c}</button>))}
+      </div>
+      <form onSubmit={(e) => { e.preventDefault(); sendPrompt(); }} className="flex gap-2">
+        <button type="button" onClick={() => setWebSearch(!webSearch)} className={`px-3 rounded-xl border flex items-center ${webSearch ? 'border-[var(--jasper-accent)] accent-text bg-[var(--jasper-accent)]/15' : 'border-zinc-800 text-zinc-400'}`}><Globe className="w-4 h-4" /></button>
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={lang === 'ar' ? '\u0627\u0628\u0639\u062a \u0644\u0640 J.A.S.P.E.R. \u0623\u064a \u0623\u0645\u0631 \u0644\u062a\u0639\u062f\u064a\u0644 \u0627\u0644\u0645\u0648\u0642\u0639...' : 'Command J.A.S.P.E.R....'} className="flex-1 bg-zinc-950 border border-zinc-700 focus:border-[var(--jasper-accent)] rounded-xl px-4 py-3 text-sm outline-none" />
+        <button type="submit" disabled={chatLoading} className="px-5 py-3 rounded-xl bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text flex items-center gap-2 text-sm font-bold"><Send className="w-4 h-4" />{tr(lang, 'send')}</button>
+      </form>
     </div>
   );
 }

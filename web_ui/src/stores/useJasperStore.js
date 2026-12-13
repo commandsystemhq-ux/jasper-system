@@ -140,7 +140,7 @@ export const useJasperStore = create((set, get) => ({
       const r = await fetch(`${apiUrl}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey }, body: JSON.stringify({ message, mood, web_search: webSearch }) });
       const d = await r.json();
       const reply = d.reply || 'No response';
-      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'speaking' }));
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'speaking' }));
       setTimeout(() => set({ reactorState: 'idle' }), 2000);
       return reply;
     } catch {

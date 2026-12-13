@@ -1,0 +1,70 @@
+const translations = {
+  ar: {
+    welcome: 'أهلاً بعودتك يا أستاذ',
+    allSystems: 'كل الأنظمة تعمل بكفاءة',
+    command: 'الأوامر',
+    workshop: 'الورشة',
+    voice: 'الصوت',
+    security: 'الأمان',
+    memory: 'الذاكرة',
+    training: 'التدريب',
+    analytics: 'التحليلات',
+    config: 'الإعدادات',
+    status: 'الحالة',
+    active: 'نشط',
+    idle: 'خامل',
+    listening: 'يستمع',
+    thinking: 'يفكر',
+    speaking: 'يتكلم',
+    gpu: 'المعالج الرسومي',
+    vram: 'الذاكرة الرسومية',
+    uptime: 'مدة التشغيل',
+    cpu: 'المعالج',
+    temp: 'الحرارة',
+    version: 'الإصدار',
+    ready: 'جاهز',
+    processing: 'قيد المعالجة',
+    error: 'خطأ',
+    success: 'تم بنجاح',
+    typeCommand: 'اكتب أمر أو اضغط Ctrl+K',
+    saySomething: 'قولي أي حاجة يا أستاذ',
+  },
+  en: {
+    welcome: 'Welcome back, Sir',
+    allSystems: 'All systems operational',
+    command: 'Command',
+    workshop: 'Workshop',
+    voice: 'Voice',
+    security: 'Security',
+    memory: 'Memory',
+    training: 'Training',
+    analytics: 'Analytics',
+    config: 'Config',
+    status: 'Status',
+    active: 'Active',
+    idle: 'Idle',
+    listening: 'Listening',
+    thinking: 'Thinking',
+    speaking: 'Speaking',
+    gpu: 'GPU',
+    vram: 'VRAM',
+    uptime: 'Uptime',
+    cpu: 'CPU',
+    temp: 'Temp',
+    version: 'Version',
+    ready: 'Ready',
+    processing: 'Processing',
+    error: 'Error',
+    success: 'Success',
+    typeCommand: 'Type a command or press Ctrl+K',
+    saySomething: 'Say something, Sir',
+  }
+};
+
+export type TranslationKey = keyof typeof translations.ar;
+
+export const t = (key: TranslationKey, lang: 'ar' | 'en' = 'ar'): string => {
+  return translations[lang][key] || translations.ar[key] || key;
+};
+
+export { translations };

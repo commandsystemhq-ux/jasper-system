@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -12,32 +12,99 @@
   --jasper-green: #00ff88;
   --jasper-gold: #ffaa00;
   --jasper-purple: #aa00ff;
+  --jasper-pink: #ff00aa;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Inter', sans-serif; background: var(--jasper-dark); color: white; overflow-x: hidden; position: relative; }
 
-/* تأثير الـ Scanlines السينمائي */
+body {
+  font-family: 'Inter', sans-serif;
+  background: var(--jasper-black);
+  color: white;
+  overflow-x: hidden;
+  position: relative;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scanlines */
 body::before {
-  content: ''; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,0.18), rgba(0,0,0,0.18) 1px, transparent 1px, transparent 2px);
-  pointer-events: none; z-index: 9999; opacity: 0.25;
+  content: '';
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0,0,0,0.15),
+    rgba(0,0,0,0.15) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.3;
 }
+
+/* Grid overlay */
 body::after {
-  content: ''; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-  background-image: linear-gradient(rgba(0, 217, 255, 0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 217, 255, 0.07) 1px, transparent 1px);
-  background-size: 40px 40px; pointer-events: none; z-index: 1; opacity: 0.25;
+  content: '';
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background-image: 
+    linear-gradient(rgba(0, 217, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 217, 255, 0.04) 1px, transparent 1px);
+  background-size: 50px 50px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.3;
 }
 
-h1, h2, h3, h4, h5, h6, .orbitron { font-family: 'Orbitron', sans-serif; font-weight: 700; letter-spacing: 2px; }
+h1, h2, h3, h4, h5, h6, .orbitron {
+  font-family: 'Orbitron', sans-serif;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
 
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0, 217, 255, 0.2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 217, 255, 0.4); }
+
+/* Glow utilities */
 .glow-cyan {
   box-shadow: 0 0 10px rgba(0,217,255,0.6), 0 0 25px rgba(0,217,255,0.3), inset 0 0 10px rgba(0,217,255,0.2);
 }
+.glow-green {
+  box-shadow: 0 0 10px rgba(0,255,136,0.6), 0 0 25px rgba(0,255,136,0.3);
+}
+.glow-red {
+  box-shadow: 0 0 10px rgba(255,51,102,0.6), 0 0 25px rgba(255,51,102,0.3);
+}
+.glow-gold {
+  box-shadow: 0 0 10px rgba(255,170,0,0.6), 0 0 25px rgba(255,170,0,0.3);
+}
 
+/* Reactor animations */
 @keyframes reactorPulse {
   0%, 100% { transform: scale(1); filter: drop-shadow(0 0 15px rgba(0,217,255,0.6)); }
   50% { transform: scale(1.06); filter: drop-shadow(0 0 32px rgba(0,217,255,0.95)); }
 }
 .reactor-alive { animation: reactorPulse 2s ease-in-out infinite; }
 .reactor-talking { animation: reactorPulse 0.35s ease-in-out infinite !important; }
+
+/* Pulse ring */
+@keyframes pulseRing {
+  0% { transform: scale(0.8); opacity: 1; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+.pulse-ring {
+  animation: pulseRing 1.5s ease-out infinite;
+}
+
+/* Selection */
+::selection {
+  background: rgba(0, 217, 255, 0.3);
+  color: white;
+}

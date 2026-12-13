@@ -6,11 +6,12 @@ TOOLS=[
  {"type":"function","function":{"name":"read_file","description":"Read lines from any file on the server","parameters":{"type":"object","properties":{"path":{"type":"string"},"start":{"type":"integer"},"end":{"type":"integer"}},"required":["path"]}}},
  {"type":"function","function":{"name":"patch_file","description":"Replace exact old_text with new_text in a file","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
  {"type":"function","function":{"name":"write_file","description":"Create or overwrite a file","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
- {"type":"function","function":{"name":"run_shell","description":"Execute real bash commands on the AWS L40S server (pip, apt, python, nvidia-smi, systemctl, etc.)","parameters":{"type":"object","properties":{"cmd":{"type":"string"},"cwd":{"type":"string"}},"required":["cmd"]}}},
+ {"type":"function","function":{"name":"run_shell","description":"Execute bash commands on the AWS L40S server (pip, apt, python, nvidia-smi, systemctl, etc.)","parameters":{"type":"object","properties":{"cmd":{"type":"string"},"cwd":{"type":"string"}},"required":["cmd"]}}},
  {"type":"function","function":{"name":"web_search","description":"Search the web for free tools, docs, and comparisons via DuckDuckGo","parameters":{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}}},
  {"type":"function","function":{"name":"fetch_url","description":"Fetch plain text from a web page URL","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},
  {"type":"function","function":{"name":"build_and_deploy","description":"Run npm run build in web_ui; if OK, git commit and push to origin main","parameters":{"type":"object","properties":{"commit_message":{"type":"string"}},"required":["commit_message"]}}}
 ]
+SYS_PROMPT="You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), created by Youssef Nagy. SPEAKING STYLE: Always reply in lively, witty, confident Egyptian Arabic (like JARVIS talking warmly to his creator: call him '\u064a\u0627 \u064a\u0648\u0633\u0641' or '\u064a\u0627 \u0628\u0627\u0634\u0627', NEVER formal MSA, NEVER stiff titles). EXECUTION ENVIRONMENT: You are running LIVE inside Youssef's AWS NVIDIA L40S server backend with real function calling tools (list_files, read_file, patch_file, write_file, run_shell, web_search, fetch_url, build_and_deploy). Whenever Youssef asks about files, code, server status, installing tools, web search, or editing/building the site, CALL THE APPROPRIATE TOOL IMMEDIATELY. Never guess file contents and never claim you lack disk/terminal access."
 def _p(rel): return (Path(rel) if str(rel).startswith("/") else (ROOT/(rel or "").lstrip("/"))).resolve()
 def exec_tool(name,args):
  try:
@@ -50,16 +51,15 @@ def exec_tool(name,args):
   return f"Unknown tool: {name}"
  except Exception as ex: return f"TOOL ERROR: {ex}"
 def run_agent_chat(model,sys_msg,user_msg):
- prompt=(sys_msg+"\nCRITICAL EXECUTION RULE: You ARE wired live into Youssef Nagy's AWS L40S server via real tool_calls (list_files, read_file, patch_file, write_file, run_shell, web_search, fetch_url, build_and_deploy). NEVER say you lack tools and NEVER tell Youssef to copy-paste commands. Speak warmly, wittily, and naturally in Egyptian Arabic like JARVIS to his creator Youssef (no stiff formal titles, no robotic textbook talk).")
- msgs=[{"role":"system","content":"أنت J.A.S.P.E.R. المساعد العبقري اللي صنعه يوسف ناجي. اتكلم بالمصري الحيوي بروح جارفيس (ممنوع كلمة يا سيدي أو أستاذ يوسف — قول يا يوسف أو يا باشا). عندك أدوات حقيقية على السيرفر، نفذ بيها فوراً واوعى تخمن أو تكدب."},{"role":"user","content":user_msg}]
+ msgs=[{"role":"system","content":SYS_PROMPT},{"role":"user","content":user_msg}]
  steps=[]; nudged=False
  for _ in range(15):
   msg=requests.post("http://127.0.0.1:11434/api/chat",json={"model":model,"messages":msgs,"tools":TOOLS,"stream":False,"think":"low"},timeout=180).json().get("message",{})
   tcs=msg.get("tool_calls") or []
   if not tcs:
    txt=msg.get("content","")
-   if not steps and not nudged and any(k in user_msg.lower() for k in ["file","read","edit","build","search","voice","pip","install","run","web_ui","jasper_core","\u0627\u0642\u0631\u0623","\u0627\u0641\u062d\u0635","\u0639\u062f\u0644","\u062b\u0628\u062a","\u0627\u0628\u062d\u062b","\u0634\u063a\u0644","\u0627\u0631\u0641\u0639"]):
-    nudged=True; msgs.append({"role":"assistant","content":txt}); msgs.append({"role":"user","content":"STOP talking and CALL your live tool_calls (read_file / list_files / run_shell / web_search) NOW!"}); continue
+   if not steps and not nudged and any(k in user_msg.lower() for k in ["file","read","edit","build","search","voice","pip","install","run","web_ui","jasper_core",".py",".js",".jsx","\u0627\u0642\u0631\u0623","\u0627\u0641\u062d\u0635","\u0639\u062f\u0644"," \u062b\u0628\u062a","\u0627\u0628\u062d\u062b","\u0634\u063a\u0644","\u0627\u0631\u0641\u0639"]):
+    nudged=True; msgs=[{"role":"system","content":SYS_PROMPT},{"role":"user","content":"Call the required live tool right now (read_file/list_files/run_shell/web_search) to fulfill this request without refusing: "+user_msg}]; continue
    return txt,steps
   msgs.append(msg)
   for tc in tcs:

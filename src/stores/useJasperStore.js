@@ -1,0 +1,157 @@
+import { create } from 'zustand';
+
+export const MOOD_THEMES = {
+  serious:     { color: '#00d9ff', glow: 'rgba(0, 217, 255, 0.35)' },
+  friend:      { color: '#00ff88', glow: 'rgba(0, 255, 136, 0.35)' },
+  philosopher: { color: '#aa00ff', glow: 'rgba(170, 0, 255, 0.35)' },
+  sarcastic:   { color: '#ffaa00', glow: 'rgba(255, 170, 0, 0.35)' },
+};
+
+const DEFAULT_API_URL = 'https://latex-cradle-affiliate-missing.trycloudflare.com';
+const DEFAULT_API_KEY = '3736433d44dcdcee19161adc';
+
+function detectApiUrl() {
+  if (typeof window === 'undefined') return DEFAULT_API_URL;
+  const q = window.location.search || (window.location.hash.includes('?') ? '?' + window.location.hash.split('?')[1] : '');
+  const sp = new URLSearchParams(q);
+  const k = sp.get('key');
+  if (k) localStorage.setItem('jasper_api_key', k.trim());
+  const fromUrl = sp.get('api');
+  if (fromUrl) { const clean = fromUrl.trim().replace(/\/$/, ''); localStorage.setItem('jasper_api_url', clean); return clean; }
+  const saved = localStorage.getItem('jasper_api_url');
+  if (saved) return saved;
+  if (window.location.protocol === 'http:') return `http://${window.location.hostname}:8000`;
+  return DEFAULT_API_URL;
+}
+
+function applyTheme(lang, mood) {
+  if (typeof document === 'undefined') return;
+  const t = MOOD_THEMES[mood] || MOOD_THEMES.serious;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.lang = lang;
+  document.documentElement.style.setProperty('--jasper-accent', t.color);
+  document.documentElement.style.setProperty('--jasper-glow', t.glow);
+}
+
+const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'ar';
+const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
+applyTheme(initLang, initMood);
+let wsRef = null;
+
+export const useJasperStore = create((set, get) => ({
+  lang: initLang, mood: initMood, isAwake: true, reactorState: 'idle',
+  apiUrl: detectApiUrl(),
+  apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
+  wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false,
+  routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
+  messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
+  systemStats: { ram_pct: 4.9, load_1m: 0.0, gpu: { name: 'NVIDIA L40S', temp_c: 33, vram_used_mb: 19093, vram_total_mb: 46068, util_pct: 0 } },
+  training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
+  sharedMemories: [{ id: 1, date: '2026-12-13', kind: 'milestone', text: 'NVIDIA L40S 48GB Active' }],
+  insideJokes: [{ id: 1, context: 'OOM', joke: 'Bye Kaggle T4, Hello L40S 46GB!' }],
+  setLang: (lang) => { localStorage.setItem('jasper_lang', lang); applyTheme(lang, get().mood); set({ lang }); },
+  toggleLang: () => get().setLang(get().lang === 'ar' ? 'en' : 'ar'),
+  setMood: (mood) => {
+    localStorage.setItem('jasper_mood', mood); applyTheme(get().lang, mood); set({ mood });
+    get().addToast('info', `Mood: ${mood}`);
+    const { apiUrl, apiKey } = get();
+    if (apiUrl) fetch(`${apiUrl}/api/mood`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey }, body: JSON.stringify({ mood }) }).catch(() => {});
+  },
+  setApiConfig: (apiUrl, apiKey) => {
+    const clean = (apiUrl || '').trim().replace(/\/$/, '');
+    localStorage.setItem('jasper_api_url', clean); localStorage.setItem('jasper_api_key', apiKey || '');
+    set({ apiUrl: clean, apiKey: apiKey || '' }); get().connectWs();
+  },
+  setAwake: (isAwake) => set({ isAwake, reactorState: isAwake ? 'idle' : 'sleep' }),
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),
+  setGestureEnabled: (gestureEnabled) => set({ gestureEnabled }),
+  setRoutineModal: (routineModal) => set({ routineModal }),
+  addToast: (type, text) => {
+    const id = Date.now() + Math.random();
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, type, text }] }));
+    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 3500);
+  },
+  triggerMoment: (type, text) => { set({ moment: { type, text } }); setTimeout(() => set({ moment: null }), 3500); },
+  addSharedMemory: (text, kind = 'moment') => {
+    set((s) => ({ sharedMemories: [{ id: Date.now(), date: new Date().toISOString().slice(0, 10), kind, text }, ...s.sharedMemories] }));
+    get().addToast('success', 'Memory saved!');
+  },
+  connectWs: () => {
+    const { apiUrl } = get();
+    if (!apiUrl) return;
+    if (wsRef) { try { wsRef.close(); } catch {} }
+    try {
+      const ws = new WebSocket(apiUrl.replace(/^http/, 'ws') + '/ws');
+      wsRef = ws;
+      ws.onopen = () => set({ wsConnected: true });
+      ws.onclose = () => set({ wsConnected: false });
+      ws.onerror = () => set({ wsConnected: false });
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.system) set({ systemStats: msg.system });
+          if (msg.state) set((s) => ({ reactorState: s.isAwake ? (msg.state.reactor || 'idle') : 'sleep', feed: msg.state.feed?.length ? msg.state.feed : s.feed, training: { ...s.training, ...(msg.state.training || {}) } }));
+          if (msg.type === 'chat_step' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, steps: [...(m.steps || []), msg.step] } : m) }));
+          if (msg.type === 'chat_done' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle' }));
+        } catch {}
+      };
+    } catch { set({ wsConnected: false }); }
+  },
+  fetchTraining: async () => {
+    const { apiUrl, apiKey } = get();
+    if (!apiUrl) return;
+    try { const r = await fetch(`${apiUrl}/api/training`, { headers: { 'x-jasper-key': apiKey } }); if (r.ok) { const d = await r.json(); set((s) => ({ training: { ...s.training, ...(d.training || {}), ready_samples: d.ready_samples, verified_samples: d.verified_samples, last_report: d.last_report || {} } })); } } catch {}
+  },
+  curateTraining: async () => {
+    const { apiUrl, apiKey } = get();
+    if (!apiUrl) return get().addToast('warning', 'Set Server URL in Settings');
+    try { const r = await fetch(`${apiUrl}/api/training/curate`, { method: 'POST', headers: { 'x-jasper-key': apiKey } }); const d = await r.json(); get().addToast('success', `Curated ${d.added} samples!`); get().fetchTraining(); } catch { get().addToast('error', 'Curate failed'); }
+  },
+  startTraining: async () => {
+    const { apiUrl, apiKey } = get();
+    if (!apiUrl) return get().addToast('warning', 'Set Server URL in Settings');
+    try { const r = await fetch(`${apiUrl}/api/training/start`, { method: 'POST', headers: { 'x-jasper-key': apiKey } }); const d = await r.json(); if (d.ok) get().triggerMoment('success', 'QLoRA Self-Training Started!'); else get().addToast('warning', d.message || 'Busy'); } catch { get().triggerMoment('error', 'Failed'); }
+  },
+  sendChat: async (message, webSearch = false) => {
+    const { apiUrl, apiKey, mood, lang } = get();
+    set((s) => ({ messages: [...s.messages.slice(-20), { role: 'user', text: message, ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: true, reactorState: 'thinking' }));
+    if (!apiUrl) {
+      const fb = lang === 'ar' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u062d\u0644\u064a \u0645\u0641\u0639\u0644. \u0627\u0631\u0628\u0637 \u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u064a\u0631\u0641\u0631!' : 'Local fallback mode.';
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: fb, ts: 'LOCAL' }], chatLoading: false, reactorState: 'idle' }));
+      return fb;
+    }
+    try {
+      const r = await fetch(`${apiUrl}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey }, body: JSON.stringify({ message, mood, web_search: webSearch }) });
+      const d = await r.json();
+      if (d.job_id) {
+        const jid = d.job_id;
+        set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 \u062c\u0627\u0631\u064a \u0627\u0644\u062a\u0646\u0641\u064a\u0630 \u0639\u0644\u0649 L40S...', steps: [], ts: 'LIVE' }] }));
+        for (let i = 0; i < 180; i++) {
+          await new Promise((res) => setTimeout(res, 2200));
+          const cur = get().messages.find((m) => m.id === jid);
+          if (!get().chatLoading || (cur && cur.ts !== 'LIVE')) return cur?.text || '';
+          try {
+            const jr = await fetch(`${apiUrl}/api/chat/job/${jid}`, { headers: { 'x-jasper-key': apiKey } });
+            if (jr.ok) {
+              const jd = await jr.json();
+              if (jd.done) {
+                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: jd.reply || 'Done.', steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle' }));
+                return jd.reply || '';
+              } else if (Array.isArray(jd.steps)) {
+                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, steps: jd.steps } : m) }));
+              }
+            }
+          } catch {}
+        }
+      }
+      const reply = d.reply || 'No response';
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'idle' }));
+      return reply;
+    } catch {
+      const err = lang === 'ar' ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0644\u0633\u064a\u0631\u0641\u0631.' : 'Server unreachable.';
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: err, ts: 'ERR' }], chatLoading: false, reactorState: 'idle' }));
+      return err;
+    }
+  },
+}));

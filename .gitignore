@@ -24,3 +24,8 @@ dist/
 .venv/
 logs/server.log
 logs/tunnel.log
+
+# Backups
+src_old_backup/
+dist_old_backup/
+

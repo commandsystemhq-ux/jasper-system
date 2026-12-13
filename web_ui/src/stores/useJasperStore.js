@@ -7,8 +7,11 @@ export const MOOD_THEMES = {
   sarcastic:   { color: '#ffaa00', glow: 'rgba(255, 170, 0, 0.35)' },
 };
 
+const DEFAULT_API_URL = 'https://latex-cradle-affiliate-missing.trycloudflare.com';
+const DEFAULT_API_KEY = '3736433d44dcdcee19161adc';
+
 function detectApiUrl() {
-  if (typeof window === 'undefined') return '';
+  if (typeof window === 'undefined') return DEFAULT_API_URL;
   const q = window.location.search || (window.location.hash.includes('?') ? '?' + window.location.hash.split('?')[1] : '');
   const sp = new URLSearchParams(q);
   const k = sp.get('key');
@@ -18,7 +21,7 @@ function detectApiUrl() {
   const saved = localStorage.getItem('jasper_api_url');
   if (saved) return saved;
   if (window.location.protocol === 'http:') return `http://${window.location.hostname}:8000`;
-  return '';
+  return DEFAULT_API_URL;
 }
 
 function applyTheme(lang, mood) {
@@ -38,7 +41,7 @@ let wsRef = null;
 export const useJasperStore = create((set, get) => ({
   lang: initLang, mood: initMood, isAwake: true, reactorState: 'idle',
   apiUrl: detectApiUrl(),
-  apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || '',
+  apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
   wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false,
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
   messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],

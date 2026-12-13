@@ -65,7 +65,7 @@ def exec_tool(name, args):
             b = subprocess.run("npm run build", shell=True, cwd=str(ROOT / "web_ui"), capture_output=True, text=True, timeout=90)
             if b.returncode != 0: return f"BUILD FAILED:\n{(b.stdout+b.stderr)[-1800:]}"
             m = args.get("commit_message", "Auto-update by JASPER").replace('"', "'")
-            g = subprocess.run(f'git add web_ui/ jasper_core/ && (git diff --cached --quiet || git commit -m "{m}") && git push origin main', shell=True, cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+            g = subprocess.run(f'git add -A && (git diff --cached --quiet || git commit -m "{m}") && git push origin main', shell=True, cwd=str(ROOT), capture_output=True, text=True, timeout=60)
             return f"DEPLOYED EXIT={g.returncode}:\n{(b.stdout[-300:]+chr(10)+g.stdout+g.stderr)[-1400:]}"
         return f"Unknown tool: {name}"
     except Exception as ex: return f"TOOL ERROR: {ex}"

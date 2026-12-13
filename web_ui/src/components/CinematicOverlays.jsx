@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, CheckCircle2, AlertTriangle, Info, X, Sparkles, Sun, Moon, Hand, Cpu, Zap, Activity } from 'lucide-react';
 import { useJasperStore } from '../stores/useJasperStore.js';
-import { MODULES } from '../lib/modules.js';
 import { speakText, playHudTone } from '../hooks/useVoice.js';
 import ArcReactor from './ArcReactor.jsx';
 
@@ -88,14 +87,28 @@ export function RoutineModal() {
 }
 
 export function CommandPalette() {
-  const { paletteOpen, setPaletteOpen, lang, setMood, setRoutineModal, toggleLang } = useJasperStore();
+  const { paletteOpen, setPaletteOpen, lang, setMood, setRoutineModal, toggleLang, setActiveOverlay } = useJasperStore();
   const [q, setQ] = useState('');
   const navigate = useNavigate();
+  const overlayCommands = [
+    { id: 'workshop', label: lang === 'ar' ? 'ورشة الهولوغرام' : 'Hologram Workshop' },
+    { id: 'memory', label: lang === 'ar' ? 'خزنة الذاكرة' : 'Memory Vault' },
+    { id: 'security', label: lang === 'ar' ? 'مصفوفة الأمان' : 'Security Matrix' },
+    { id: 'training', label: lang === 'ar' ? 'التدريب الذاتي' : 'Training Lab' },
+    { id: 'swarm', label: lang === 'ar' ? 'تحكم السرب' : 'Swarm Control' },
+    { id: 'engineering', label: lang === 'ar' ? 'مختبر الهندسة' : 'Engineering Lab' },
+    { id: 'night-shift', label: lang === 'ar' ? 'الوردية الليلية' : 'Night Shift' },
+    { id: 'voice', label: lang === 'ar' ? 'محرك الصوت' : 'Voice Engine' },
+    { id: 'skills', label: lang === 'ar' ? 'ساحة المهارات' : 'Skill Forge' },
+    { id: 'analytics', label: lang === 'ar' ? 'التحليلات' : 'Analytics' },
+    { id: 'logs', label: lang === 'ar' ? 'سجلات النظام' : 'System Logs' },
+    { id: 'iphone', label: lang === 'ar' ? 'جسر الآيفون' : 'iPhone Bridge' },
+    { id: 'settings', label: lang === 'ar' ? 'الإعدادات' : 'Settings' },
+    { id: 'about', label: lang === 'ar' ? 'حول' : 'About' },
+  ];
   const actions = useMemo(() => [
     { id: 'home', label: lang === 'ar' ? 'مركز القيادة' : 'Command Center', run: () => navigate('/') },
-    ...MODULES.map((m) => ({ id: m.id, label: lang === 'ar' ? m.labelAr : m.label, run: () => navigate(m.path) })),
-    { id: 'settings', label: lang === 'ar' ? 'الإعدادات وربط السيرفر' : 'Settings & Server Link', run: () => navigate('/settings') },
-    { id: 'about', label: lang === 'ar' ? 'عن النظام' : 'About J.A.S.P.E.R.', run: () => navigate('/about') },
+    ...overlayCommands.map((m) => ({ id: m.id, label: m.label, run: () => setActiveOverlay(m.id) })),
     { id: 'morning', label: lang === 'ar' ? 'تشغيل الطقس الصباحي' : 'Morning Routine', run: () => setRoutineModal('morning') },
     { id: 'evening', label: lang === 'ar' ? 'تشغيل طقس المساء' : 'Evening Review', run: () => setRoutineModal('evening') },
     { id: 'lang', label: lang === 'ar' ? 'تبديل اللغة EN/AR' : 'Switch AR/EN', run: () => toggleLang() },

@@ -43,7 +43,7 @@ export const useJasperStore = create((set, get) => ({
   apiUrl: detectApiUrl(),
   apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
   wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false,
-  routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
+  activeOverlay: null, routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
   messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
   systemStats: { ram_pct: 4.9, load_1m: 0.0, gpu: { name: 'NVIDIA L40S', temp_c: 33, vram_used_mb: 19093, vram_total_mb: 46068, util_pct: 0 } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
@@ -66,6 +66,7 @@ export const useJasperStore = create((set, get) => ({
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),
   setGestureEnabled: (gestureEnabled) => set({ gestureEnabled }),
+  setActiveOverlay: (activeOverlay) => set({ activeOverlay }),
   setRoutineModal: (routineModal) => set({ routineModal }),
   addToast: (type, text) => {
     const id = Date.now() + Math.random();

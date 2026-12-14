@@ -1,0 +1,24 @@
+{
+  "tts_api": {
+    "status": 200,
+    "engine": "voicetut-tts/Mohammed",
+    "content_type": "audio/mpeg",
+    "bytes": 58629,
+    "ok": true
+  },
+  "stt_api": {
+    "status": 200,
+    "text": "صباح الخير يا أستاذ يوسف، الـ L40S والـ Arc Reactor جاهزين 100%",
+    "ok": true
+  },
+  "echo_gate_api": {
+    "status": 200,
+    "body": {
+      "ok": false,
+      "stage": "echo_gate",
+      "open": false,
+      "reason": "echo_gate_closed"
+    },
+    "ok": true
+  }
+}

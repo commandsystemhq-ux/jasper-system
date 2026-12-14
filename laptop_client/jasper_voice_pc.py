@@ -22,6 +22,8 @@ SR = 16000
 
 # One mic at a time: the interactive loop and the WakeDaemon share the input device.
 rec_lock = threading.Lock()
+# faster-whisper (ctranslate2) is NOT thread-safe for concurrent transcribe calls.
+transcribe_lock = threading.Lock()
 
 def record_phrase(seconds: float = 5.0) -> np.ndarray:
     print(f"🎙️ اتكلم الآن ({seconds} ثواني)...")
@@ -97,7 +99,8 @@ class WakeDaemon:
             if self._stop.is_set():
                 break
             try:
-                r = detect_wake(audio, SR, whisper_model=self.whisper)
+                with transcribe_lock:
+                    r = detect_wake(audio, SR, whisper_model=self.whisper)
                 if r["woken"]:
                     self._handle_wake(audio)
             except Exception as e:
@@ -140,7 +143,8 @@ def main():
             print(f"⛔ صوت غير متطابق (score={check['score']}). لو إنت يوسف أعد التسجيل أو استخدم PIN.")
             continue
 
-        segs, _ = whisper.transcribe(audio, language="ar", beam_size=3)
+        with transcribe_lock:
+            segs, _ = whisper.transcribe(audio, language="ar", beam_size=3)
         segs = list(segs)
         text = " ".join(s.text.strip() for s in segs).strip()
         print(f"👂 سمعتك ({check['matched_mood']} | score={check['score']}): {text}")

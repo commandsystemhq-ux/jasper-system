@@ -1,1 +1,2 @@
 {"time": "2026-12-14T11:23:30.516824", "outcome": "success", "summary": "Completed: استعمل أدواتك ذاتياً (`security_and_truth_gate`, `independent_review`, `playwright_inspect`, `inspect_image`) وخُد راحتك:  ⚠️ قاعدة حديدية قبل ما تبدأ: - ملف `jasper_core/server.py"}
+{"time": "2026-12-14T12:17:46.740325", "outcome": "success", "summary": "Completed: ممنوع تعدّل server.py أو تشغّل pkill / systemctl restart. شغلك كله تعديل جراحي صغير في ملف واحد فقط: `web_ui/src/hooks/useVoice.js`، وبعدين `build_and_deploy` وفحص لايف:  1. اقرأ `"}

@@ -19,7 +19,7 @@ WAV = OUT / "tts_mohammed_test.wav"
 TEXT = "صباح الخير يا أستاذ يوسف، الـ L40S والـ Arc Reactor جاهزين 100%"
 
 def main():
-    report = {"text": TEXT, "tts": None, "stt": None, "ok": False}
+    report = {"text": TEXT, "tts": {}, "stt": {}, "ok": False}
 
     # ── 1) TTS ─────────────────────────────────────────────────────────────
     t0 = time.time()

@@ -1,0 +1,34 @@
+{
+  "echo_gate": {
+    "closed_while_speaking": true,
+    "cooldown_sec": 0.45,
+    "ok": true
+  },
+  "tts": {
+    "engine": "voicetut-tts/Mohammed",
+    "mp3_bytes": 51525,
+    "ok": true
+  },
+  "voiceprint": {
+    "same_speaker": {
+      "verified": true,
+      "enrolled": true,
+      "auto_enrolled": false,
+      "similarity": 1.0,
+      "threshold": 0.83
+    },
+    "stranger": {
+      "verified": false,
+      "enrolled": true,
+      "auto_enrolled": false,
+      "similarity": 0.6509,
+      "threshold": 0.83
+    },
+    "ok": true
+  },
+  "stt": {
+    "text": "صباح الخير يا أستاذ يوسف، الـ L40S والـ Arc Reactor جاهزين 100%.",
+    "lang": "ar",
+    "ok": true
+  }
+}

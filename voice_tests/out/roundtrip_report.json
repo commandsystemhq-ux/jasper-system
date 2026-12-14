@@ -1,0 +1,44 @@
+{
+  "text": "صباح الخير يا أستاذ يوسف، الـ L40S والـ Arc Reactor جاهزين 100%",
+  "tts": {
+    "speakers": [
+      "Ahmed",
+      "Ali",
+      "Hassan",
+      "Karim",
+      "Mahmoud",
+      "Mohammed",
+      "Mostafa",
+      "Ramy",
+      "Shaker",
+      "Tareq",
+      "Yehia",
+      "Youssef",
+      "Hadeer",
+      "Hanan",
+      "Mariam",
+      "Rana",
+      "Sarah",
+      "Yasmin",
+      "Yara"
+    ],
+    "speaker": "Mohammed",
+    "load_synth_sec": 8.47,
+    "wav_bytes": 272684,
+    "samples": 136320,
+    "sr": 24000
+  },
+  "stt": {
+    "load_sec": 2.58,
+    "text": "صباح الخير يا أستاذ يوسف، الـ L14S والـ Arc Reactor جاهزين 100%.",
+    "language": "ar",
+    "language_probability": 0.998
+  },
+  "ok": false,
+  "checks": {
+    "youssef": true,
+    "l40s": false,
+    "arc_reactor": true,
+    "100": true
+  }
+}

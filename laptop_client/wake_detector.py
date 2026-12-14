@@ -132,7 +132,7 @@ def _keyword_in_text(text: str) -> bool:
 
 # ─── Full wake detection ──────────────────────────────────────────────────────
 def detect_wake(audio: np.ndarray, sr: int = SR,
-                clap_threshold_db: float = 12.0,
+                clap_threshold_db: float = 20.0,
                 whisper_model=None) -> dict:
     """
     Detect the wake sequence: a clap transient followed by "جاسبر".

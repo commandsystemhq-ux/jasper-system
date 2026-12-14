@@ -1,9 +1,9 @@
-import os, json, time, uuid, asyncio, subprocess, tempfile
+import os, json, time, uuid, asyncio, subprocess, tempfile, base64
 from pathlib import Path
 from datetime import datetime
 from typing import Optional
 import requests
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel
@@ -69,28 +69,90 @@ def get_status():
 async def set_mood(body: MoodReq, req: Request):
     check_auth(req); STATE["mood"] = body.mood; await broadcast({"type": "state", "state": STATE}); return {"mood": STATE["mood"]}
 
-# ─── TTS: Egyptian Arabic Natural Voice via edge-tts ───────────────────────────
+# ─── TTS: Mohammed (VoiceTut-TTS local) + edge-tts fallback ───────────────────
 EGYPTIAN_VOICES = {
-    "ar": "ar-EG-SanaNeural",       # سارة — صوت مصري طبيعي جداً
-    "en": "en-GB-SoniaNeural",      # Sonia — British for English
+    "ar": "ar-EG-SalmaNeural",      # fallback only — local Mohammed is primary
+    "en": "en-GB-RyanNeural",       # fallback only
 }
 @app.post("/api/tts")
 async def tts_synthesize(body: TTSReq, req: Request):
-    """Generate natural Egyptian Arabic speech as MP3 audio stream."""
+    """Generate Egyptian Arabic speech (Mohammed, local) as an MP3 stream.
+    Falls back to edge-tts only if the local engine fails. The Half-Duplex
+    Echo Gate is closed for the whole synthesis (+450ms) so JASPER can't
+    hear itself."""
     check_auth(req)
-    voice = body.voice or EGYPTIAN_VOICES.get(body.lang, EGYPTIAN_VOICES["ar"])
     text = body.text[:2000]  # safety cap
+    if not text.strip():
+        raise HTTPException(400, "empty text")
     try:
-        import edge_tts
-        communicate = edge_tts.Communicate(text, voice, rate="+5%", pitch="+0Hz")
-        # Stream the MP3 chunks directly
-        async def audio_stream():
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    yield chunk["data"]
-        return StreamingResponse(audio_stream(), media_type="audio/mpeg")
+        from jasper_core.voice_pipeline import get_pipeline
+        pipeline = get_pipeline()
+        mp3, engine = await pipeline.text_to_speech(text, body.lang, body.voice)
+        if not mp3:
+            raise RuntimeError("TTS produced no audio")
+        return StreamingResponse(
+            iter([mp3]),
+            media_type="audio/mpeg",
+            headers={"X-TTS-Engine": engine, "Cache-Control": "no-store"},
+        )
     except Exception as e:
         raise HTTPException(500, f"TTS failed: {str(e)}")
+
+# ─── STT: faster-whisper large-v3-turbo (local, GPU) ──────────────────────────
+class STTReq(BaseModel):
+    audio_b64: Optional[str] = None
+    lang: Optional[str] = None
+    auto_enroll: bool = True
+
+@app.post("/api/stt")
+async def stt_transcribe(req: Request):
+    """Transcribe uploaded audio (16k mono) with faster-whisper large-v3-turbo.
+    Accepts multipart/form-data (field 'file') OR JSON {audio_b64, lang}.
+    Voiceprint-gated: strangers are rejected once Youssef is enrolled."""
+    check_auth(req)
+    ctype = (req.headers.get("content-type") or "").lower()
+    audio_bytes = b""
+    auto_enroll = True
+    if "multipart/form-data" in ctype:
+        form = await req.form()
+        upload = form.get("file")
+        if upload is None:
+            raise HTTPException(400, "missing 'file' field")
+        audio_bytes = await upload.read()
+        ae = form.get("auto_enroll")
+        if ae is not None:
+            auto_enroll = str(ae).lower() in ("1", "true", "yes")
+    else:
+        try:
+            data = await req.json()
+        except Exception:
+            raise HTTPException(400, "expected multipart file or JSON {audio_b64}")
+        b64 = (data.get("audio_b64") or "").strip()
+        if not b64:
+            raise HTTPException(400, "missing audio_b64")
+        try:
+            audio_bytes = base64.b64decode(b64, validate=False)
+        except Exception:
+            raise HTTPException(400, "bad base64 audio")
+        auto_enroll = bool(data.get("auto_enroll", True))
+
+    if not audio_bytes:
+        raise HTTPException(400, "empty audio")
+    if len(audio_bytes) > 25 * 1024 * 1024:
+        raise HTTPException(413, "audio too large (max 25MB)")
+
+    try:
+        from jasper_core.voice_pipeline import get_pipeline, _decode_audio_16k
+        audio = await asyncio.to_thread(_decode_audio_16k, audio_bytes)
+        if len(audio) < 1600:  # <0.1s
+            raise ValueError("audio too short")
+        pipeline = get_pipeline()
+        result = await pipeline.transcribe_bytes(audio, auto_enroll=auto_enroll)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"STT failed: {str(e)}")
 
 @app.get("/api/chat/job/{job_id}")
 def get_chat_job(job_id: str, req: Request):

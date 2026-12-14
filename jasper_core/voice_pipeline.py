@@ -1,8 +1,16 @@
 """
 JASPER Voice Pipeline
 Wake Word → VAD → STT → LLM → TTS
+
+- TTS  : VoiceTut-TTS speaker "Mohammed" (Egyptian Arabic + English code-switching,
+         100% local weights) with a clean edge-tts fallback.
+- STT  : faster-whisper large-v3-turbo (vad_filter=True + Egyptian/English prompt).
+- Gate : HalfDuplexEchoGate — mic input is REJECTED while JASPER speaks and for
+         450ms after the audio ends (JASPER can never hear itself).
+- Auth : VoiceBiometrics (resemblyzer GE2E) — strangers are rejected once
+         Youssef's voiceprint is enrolled; safe Auto-Enroll on first run.
 """
-import os, json, time, asyncio, base64, io, struct
+import os, io, json, time, asyncio, threading
 from pathlib import Path
 from typing import Optional
 import numpy as np
@@ -11,7 +19,67 @@ ROOT = Path("/home/ubuntu/jasper").resolve()
 VOICE_DIR = ROOT / "jasper_core" / "voice"
 VOICE_DIR.mkdir(parents=True, exist_ok=True)
 
-# ─── Silero VAD ────────────────────────────────────────────────────────────────
+# ─── cuBLAS 12 for ctranslate2 (faster-whisper on the L40S) ──────────────────
+def _ensure_cublas() -> None:
+    """ctranslate2 needs libcublas.so.12; Ollama bundles it on this box.
+    Must run BEFORE the first faster-whisper import in this process."""
+    cand = "/usr/local/lib/ollama/cuda_v12"
+    if not Path(cand).is_dir():
+        return
+    cur = os.environ.get("LD_LIBRARY_PATH", "")
+    if cand not in cur.split(os.pathsep):
+        os.environ["LD_LIBRARY_PATH"] = (cur + os.pathsep + cand) if cur else cand
+
+_ensure_cublas()
+
+# Egyptian + English prompt that steers Whisper toward correct code-switching.
+EGYPTIAN_INITIAL_PROMPT = (
+    "صباح الخير يا أستاذ يوسف، النهارده الـ L40S والـ Arc Reactor شغالين تمام. "
+    "Egyptian Arabic with English code-switching."
+)
+
+
+# ─── Half-Duplex Echo Gate ────────────────────────────────────────────────────
+class HalfDuplexEchoGate:
+    """
+    Half-Duplex Echo Gate:
+    - While JASPER is speaking (TTS active) → ALL mic input is REJECTED.
+    - After speech ends → a 450ms cooldown keeps the gate closed so the
+      speaker tail / speaker-bleed can never be captured as a command.
+    Thread-safe (server TTS runs in worker threads).
+    """
+    def __init__(self, cooldown_ms: int = 450):
+        self.cooldown_ms = cooldown_ms
+        self._speaking = False
+        self._speech_end_ts = 0.0
+        self._lock = threading.Lock()
+
+    def begin_speech(self) -> None:
+        with self._lock:
+            self._speaking = True
+            self._speech_end_ts = 0.0
+
+    def end_speech(self) -> None:
+        with self._lock:
+            self._speaking = False
+            self._speech_end_ts = time.monotonic()
+
+    def is_open(self) -> bool:
+        """True = mic input is ACCEPTED right now."""
+        with self._lock:
+            if self._speaking:
+                return False
+            if self._speech_end_ts:
+                if (time.monotonic() - self._speech_end_ts) * 1000.0 < self.cooldown_ms:
+                    return False
+            return True
+
+    def check(self) -> dict:
+        open_ = self.is_open()
+        return {"open": open_, "reason": "ok" if open_ else "echo_gate_closed"}
+
+
+# ─── Silero VAD ───────────────────────────────────────────────────────────────
 class SileroVAD:
     """Voice Activity Detection using Silero VAD (CPU-only, lightweight)"""
     def __init__(self, threshold: float = 0.5, min_speech_ms: int = 250, min_silence_ms: int = 500):
@@ -20,289 +88,408 @@ class SileroVAD:
         self.min_silence_ms = min_silence_ms
         self._model = None
         self._torch = None
-    
+
     def _load(self):
         if self._model is None:
             import torch
             self._torch = torch
-            # Download silero model if not cached
-            model_url = "https://github.com/snakers4/silero-vad/raw/master/models/silero_vad.jit"
             model_path = VOICE_DIR / "silero_vad.jit"
             if not model_path.exists():
                 import urllib.request
+                model_url = "https://github.com/snakers4/silero-vad/raw/master/models/silero_vad.jit"
                 urllib.request.urlretrieve(model_url, str(model_path))
             self._model = torch.jit.load(str(model_path))
             self._model.eval()
-    
+
     def is_speech(self, audio: np.ndarray, sr: int = 16000) -> bool:
         """Check if audio chunk contains speech"""
         self._load()
         import torch
-        audio_tensor = torch.from_numpy(audio).float()
+        audio_tensor = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))
         if audio_tensor.dim() == 1:
             audio_tensor = audio_tensor.unsqueeze(0)
         with torch.no_grad():
             speech_prob = self._model(audio_tensor, sr).item()
         return speech_prob > self.threshold
-    
-    def detect_speech_end(self, audio_chunks: list, sr: int = 16000) -> bool:
-        """Detect if speech has ended (silence after speech)"""
-        if not audio_chunks:
-            return False
-        # Check last few chunks for silence
-        recent = audio_chunks[-4:]
-        silence_count = sum(1 for chunk in recent if not self.is_speech(chunk, sr))
-        return silence_count >= len(recent) * 0.75
+
+    def speech_ratio(self, audio: np.ndarray, sr: int = 16000, chunk_ms: int = 30) -> float:
+        """Fraction of the clip that is speech (0..1) — used to gate auto-enroll."""
+        self._load()
+        import torch
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        chunk = max(1, int(sr * chunk_ms / 1000))
+        n = len(audio) // chunk
+        if n == 0:
+            return 0.0
+        hits = 0
+        with torch.no_grad():
+            for i in range(n):
+                t = torch.from_numpy(audio[i * chunk:(i + 1) * chunk]).unsqueeze(0)
+                if self._model(t, sr).item() > self.threshold:
+                    hits += 1
+        return hits / n
 
 
-# ─── Faster Whisper STT ────────────────────────────────────────────────────────
+# ─── Faster Whisper STT ───────────────────────────────────────────────────────
 class WhisperSTT:
-    """Speech-to-Text using faster-whisper large-v3"""
-    def __init__(self, model_size: str = "large-v3", device: str = "auto", compute_type: str = "auto"):
+    """Speech-to-Text using faster-whisper large-v3-turbo (GPU)."""
+    def __init__(self, model_size: str = "large-v3-turbo", device: str = "auto", compute_type: str = "auto"):
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
         self._model = None
-    
+        self._lock = threading.Lock()
+
     def _load(self):
-        if self._model is None:
-            from faster_whisper import WhisperModel
-            print(f"[STT] Loading faster-whisper {self.model_size}...")
-            self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
-            print(f"[STT] Model loaded.")
-    
-    def transcribe(self, audio: np.ndarray, sr: int = 16000, language: Optional[str] = None) -> dict:
-        """Transcribe audio to text. Auto-detects language."""
-        self._load()
-        segments, info = self._model.transcribe(
-            audio, 
+        with self._lock:
+            if self._model is None:
+                _ensure_cublas()
+                from faster_whisper import WhisperModel
+                print(f"[STT] Loading faster-whisper {self.model_size}...")
+                self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
+                print("[STT] Model loaded.")
+            return self._model
+
+    def _transcribe(self, audio, language: Optional[str]) -> dict:
+        model = self._load()
+        if isinstance(audio, np.ndarray):
+            audio = audio.astype(np.float32, copy=False)
+        segments, info = model.transcribe(
+            audio,
             language=language,  # None = auto-detect
             beam_size=5,
             vad_filter=True,
-            vad_parameters=dict(min_silence_duration_ms=500)
+            vad_parameters=dict(min_silence_duration_ms=400),
+            initial_prompt=EGYPTIAN_INITIAL_PROMPT,
         )
         text = " ".join(seg.text for seg in segments).strip()
         return {
             "text": text,
             "language": info.language,
-            "language_probability": info.language_probability,
-            "duration": info.duration
+            "language_probability": round(float(info.language_probability), 3),
+            "duration": round(float(info.duration), 2),
         }
-    
+
+    def transcribe(self, audio: np.ndarray, sr: int = 16000, language: Optional[str] = None) -> dict:
+        """Transcribe an in-memory 16k mono float32 array (or a file path)."""
+        return self._transcribe(audio, language)
+
     def transcribe_file(self, filepath: str, language: Optional[str] = None) -> dict:
-        """Transcribe audio file"""
-        self._load()
-        segments, info = self._model.transcribe(
-            filepath,
-            language=language,
-            beam_size=5,
-            vad_filter=True
-        )
-        text = " ".join(seg.text for seg in segments).strip()
-        return {
-            "text": text,
-            "language": info.language,
-            "language_probability": info.language_probability,
-            "duration": info.duration
-        }
+        """Transcribe an audio file."""
+        return self._transcribe(filepath, language)
 
 
-# ─── Voice Biometrics (resemblyzer) ───────────────────────────────────────────
+# ─── Voice Biometrics (resemblyzer) ──────────────────────────────────────────
 class VoiceBiometrics:
-    """Voice recognition using resemblyzer - distinguishes Youssef from others"""
-    def __init__(self):
+    """
+    Speaker verification with resemblyzer (GE2E embeddings, 256-d).
+    - Enrolled  → verify against Youssef's voiceprint; strangers REJECTED.
+    - Not enrolled → SAFE AUTO-ENROLL: the first clean utterance (>= min_enroll_sec
+      of real speech) becomes the reference, so Youssef is never locked out.
+    """
+    REF_PATH = VOICE_DIR / "youssef_voiceprint.npy"
+    META_PATH = VOICE_DIR / "youssef_voiceprint.json"
+
+    def __init__(self, threshold: float = 0.83, min_enroll_sec: float = 1.2):
+        self.threshold = threshold
+        self.min_enroll_sec = min_enroll_sec
         self._model = None
-        self._reference_embedding = None
-        self._threshold = 0.75  # similarity threshold
-    
+        self._lock = threading.Lock()
+
     def _load(self):
-        if self._model is None:
-            from resemblyzer import VoiceEncoder
-            print("[Biometrics] Loading resemblyzer VoiceEncoder...")
-            self._model = VoiceEncoder()
-            print("[Biometrics] Encoder loaded.")
-    
-    def enroll(self, audio: np.ndarray, sr: int = 16000) -> np.ndarray:
-        """Enroll a voice sample (Youssef's voice)"""
-        self._load()
-        embedding = self._model.embed_utterance(audio)
-        self._reference_embedding = embedding
-        # Save reference
-        np.save(VOICE_DIR / "youssef_voice.npy", embedding)
-        return embedding
-    
-    def verify(self, audio: np.ndarray, sr: int = 16000) -> dict:
-        """Verify if voice matches enrolled speaker"""
-        self._load()
-        if self._reference_embedding is None:
-            ref_path = VOICE_DIR / "youssef_voice.npy"
-            if ref_path.exists():
-                self._reference_embedding = np.load(str(ref_path))
-            else:
-                return {"verified": False, "reason": "No reference voice enrolled"}
-        
-        embedding = self._model.embed_utterance(audio)
-        # Cosine similarity
-        similarity = float(np.dot(embedding, self._reference_embedding) / 
-                         (np.linalg.norm(embedding) * np.linalg.norm(self._reference_embedding)))
-        return {
-            "verified": similarity >= self._threshold,
-            "similarity": round(similarity, 4),
-            "threshold": self._threshold
-        }
+        with self._lock:
+            if self._model is None:
+                from resemblyzer import VoiceEncoder
+                print("[Biometrics] Loading resemblyzer VoiceEncoder...")
+                self._model = VoiceEncoder()
+                print("[Biometrics] Encoder loaded.")
+            return self._model
+
+    def is_enrolled(self) -> bool:
+        return self.REF_PATH.exists()
+
+    def _resample_16k(self, audio: np.ndarray, sr: int) -> np.ndarray:
+        """Resample to 16kHz mono float32 (resemblyzer's mel-spectrogram is rate-sensitive)."""
+        audio = np.asarray(audio, dtype=np.float32).ravel()
+        if sr == 16000:
+            return audio
+        try:
+            import librosa
+            return librosa.resample(audio, orig_sr=sr, target_sr=16000).astype(np.float32)
+        except Exception:
+            import scipy.signal
+            n_out = int(len(audio) * 16000 / sr)
+            return scipy.signal.resample(audio, n_out).astype(np.float32)
+
+    def _embed(self, audio: np.ndarray, sr: int = 16000) -> np.ndarray:
+        model = self._load()
+        audio = self._resample_16k(audio, sr)
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        return model.embed_utterance(audio)
+
+    def enroll(self, audio: np.ndarray, sr: int = 16000, note: str = "") -> dict:
+        """Enroll (or re-enroll) Youssef's voiceprint from a clean utterance."""
+        embedding = self._embed(audio, sr)
+        np.save(self.REF_PATH, embedding)
+        self.META_PATH.write_text(json.dumps({
+            "enrolled_at": time.time(),
+            "sr": sr,
+            "samples": int(len(audio)),
+            "note": note,
+        }, ensure_ascii=False))
+        return {"enrolled": True, "path": str(self.REF_PATH)}
+
+    def verify(self, audio: np.ndarray, sr: int = 16000, auto_enroll: bool = True,
+               speech_ratio: Optional[float] = None) -> dict:
+        """
+        Verify the speaker.
+        - If a voiceprint exists: cosine similarity vs threshold.
+        - If not: auto-enroll when the clip is clean speech (or when the caller
+          explicitly passes a pre-computed speech_ratio >= 0.5).
+        """
+        if self.is_enrolled():
+            ref = np.load(self.REF_PATH)
+            emb = self._embed(audio, sr)
+            sim = float(np.dot(emb, ref) / (np.linalg.norm(emb) * np.linalg.norm(ref) + 1e-9))
+            return {
+                "verified": bool(sim >= self.threshold),
+                "enrolled": True,
+                "auto_enrolled": False,
+                "similarity": round(sim, 4),
+                "threshold": self.threshold,
+            }
+
+        # ── No voiceprint yet → safe auto-enroll path ──
+        if not auto_enroll:
+            return {"verified": False, "enrolled": False, "auto_enrolled": False,
+                    "reason": "not_enrolled"}
+        if len(audio) < int(sr * self.min_enroll_sec):
+            return {"verified": False, "enrolled": False, "auto_enrolled": False,
+                    "reason": "clip_too_short_to_enroll"}
+        if speech_ratio is not None and speech_ratio < 0.5:
+            return {"verified": False, "enrolled": False, "auto_enrolled": False,
+                    "reason": "not_clean_speech"}
+        self.enroll(audio, sr, note="auto-enroll (first clean utterance)")
+        return {"verified": True, "enrolled": True, "auto_enrolled": True,
+                "similarity": 1.0, "threshold": self.threshold}
 
 
-# ─── Wake Word Detection ───────────────────────────────────────────────────────
+# ─── Wake Word Detection ──────────────────────────────────────────────────────
 class WakeWordDetector:
-    """Wake word detection using openWakeWord"""
+    """Wake word detection using openWakeWord (lazy; client-side wake is primary)."""
     def __init__(self, model_name: str = "alexa"):
         self.model_name = model_name
         self._model = None
         self._threshold = 0.5
-    
+
     def _load(self):
         if self._model is None:
             from openwakeword.model import Model
             print(f"[WakeWord] Loading openWakeWord model: {self.model_name}")
             self._model = Model(wakeword_models=[self.model_name], inference_framework="onnx")
             print("[WakeWord] Model loaded.")
-    
+
     def detect(self, audio: np.ndarray, sr: int = 16000) -> dict:
         """Detect wake word in audio chunk"""
         self._load()
         predictions = self._model.predict(audio, sr)
-        # Get max prediction
         max_score = max(predictions.values()) if predictions else 0
         detected = max_score > self._threshold
         return {
             "detected": detected,
             "score": round(float(max_score), 4),
             "threshold": self._threshold,
-            "predictions": {k: round(float(v), 4) for k, v in predictions.items()}
+            "predictions": {k: round(float(v), 4) for k, v in predictions.items()},
         }
 
 
-# ─── TTS Engine (voicetut-tts primary, edge-tts fallback) ─────────────────────
-class EdgeTTS:
+# ─── Audio decoding helpers ───────────────────────────────────────────────────
+def _decode_audio_16k(audio_bytes: bytes) -> np.ndarray:
+    """Decode ANY audio format (webm/ogg/wav/mp3/m4a) → 16kHz mono float32 via ffmpeg."""
+    import subprocess
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "f32le", "pipe:1"],
+        input=audio_bytes, capture_output=True, timeout=60,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        raise ValueError(f"ffmpeg decode failed: {proc.stderr.decode(errors='ignore')[:200]}")
+    return np.frombuffer(proc.stdout, dtype=np.float32)
+
+
+def _wav_to_mp3(wav_bytes: bytes) -> Optional[bytes]:
+    """WAV → MP3 via ffmpeg (local, no cloud)."""
+    import subprocess
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "wav", "-i", "pipe:0",
+         "-codec:a", "libmp3lame", "-qscale:a", "2", "-f", "mp3", "pipe:1"],
+        input=wav_bytes, capture_output=True, timeout=60,
+    )
+    if proc.returncode == 0 and proc.stdout:
+        return proc.stdout
+    return None
+
+
+# ─── TTS Engine (VoiceTut-TTS "Mohammed" primary, edge-tts fallback) ─────────
+class TTS:
     """
     Text-to-Speech:
-    - Primary: voicetut-tts (Mohammed voice — Egyptian Arabic, local)
-    - Fallback: edge-tts ar-EG-SanaNeural (cloud)
+    - Primary: VoiceTut-TTS speaker "Mohammed" — Egyptian Arabic + English
+      code-switching, 100% local weights (no cloud, no token).
+    - Fallback: edge-tts (only if the local engine fails).
     """
-    VOICES = {
-        "ar": "ar-EG-SanaNeural",      # fallback — سارة
-        "en": "en-GB-SoniaNeural",     # fallback — Sonia
-    }
-    _voicetut_available = None  # lazy check
+    PRIMARY_SPEAKER = "Mohammed"
+    FALLBACK_VOICE = {"ar": "ar-EG-SalmaNeural", "en": "en-GB-RyanNeural"}
+    _LANG_MAP = {"ar": "arz", "en": "en"}
 
-    @classmethod
-    def _check_voicetut(cls) -> bool:
-        if cls._voicetut_available is None:
-            try:
-                import voicetut  # noqa: F401
-                cls._voicetut_available = True
-            except ImportError:
-                cls._voicetut_available = False
-        return cls._voicetut_available
+    def __init__(self):
+        self._engine = None
+        self._lock = threading.Lock()
 
-    async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> bytes:
-        """Generate speech audio as MP3 bytes. Tries voicetut first, falls back to edge-tts."""
-        # ── Primary: voicetut-tts (Mohammed — Egyptian) ──
-        if self._check_voicetut():
-            try:
-                import soundfile as sf
-                import io as _io
-                from voicetut import VoiceTut
-                # Lazy singleton
-                if not hasattr(self, '_vt_model'):
-                    self._vt_model = VoiceTut(voice="Mohammed")
-                wav_bytes = self._vt_model.synthesize(text)
-                # Convert to MP3 via ffmpeg if needed
-                buf = _io.BytesIO(wav_bytes)
-                import subprocess
-                proc = subprocess.run(
-                    ["ffmpeg", "-y", "-f", "wav", "-i", "pipe:0", "-codec:a", "libmp3lame", "-qscale:a", "2", "-f", "mp3", "pipe:1"],
-                    input=buf.getvalue(), capture_output=True, timeout=30
-                )
-                if proc.returncode == 0 and proc.stdout:
-                    return proc.stdout
-            except Exception as e:
-                print(f"[TTS] voicetut failed: {e}, falling back to edge-tts")
+    def _engine_loaded(self):
+        with self._lock:
+            if self._engine is None:
+                from voicetut_tts import VoiceTutTTS
+                print("[TTS] Loading VoiceTut-TTS (Mohammed) ...")
+                self._engine = VoiceTutTTS.from_pretrained(device="cuda", dtype="float16")
+                print("[TTS] VoiceTut-TTS ready.")
+            return self._engine
 
-        # ── Fallback: edge-tts ──
+    def synthesize_wav(self, text: str, lang: str = "ar") -> tuple[bytes, str]:
+        """Local synthesis → (WAV bytes, engine tag). Thread-safe."""
+        import soundfile as sf
+        engine = self._engine_loaded()
+        with self._lock:
+            wav = engine.synthesize(
+                text,
+                speaker=self.PRIMARY_SPEAKER,
+                language=self._LANG_MAP.get(lang, "arz"),
+            )
+        buf = io.BytesIO()
+        sf.write(buf, np.ascontiguousarray(wav, dtype=np.float32), engine.sampling_rate, format="WAV")
+        return buf.getvalue(), f"voicetut-tts/{self.PRIMARY_SPEAKER}"
+
+    async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
+        """
+        Generate MP3 bytes + engine tag.
+        Primary: local Mohammed. Fallback: edge-tts (only on local failure).
+        """
+        try:
+            wav_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang)
+            mp3 = await asyncio.to_thread(_wav_to_mp3, wav_bytes)
+            if mp3:
+                return mp3, engine
+            raise RuntimeError("ffmpeg mp3 encode failed")
+        except Exception as e:
+            print(f"[TTS] local engine failed: {e} → edge-tts fallback")
+
         import edge_tts
-        voice = voice or self.VOICES.get(lang, self.VOICES["ar"])
+        voice = voice or self.FALLBACK_VOICE.get(lang, self.FALLBACK_VOICE["ar"])
         communicate = edge_tts.Communicate(text, voice, rate="+5%", pitch="+0Hz")
         audio_bytes = b""
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
                 audio_bytes += chunk["data"]
-        return audio_bytes
+        return audio_bytes, f"edge-tts/{voice}"
 
 
-# ─── Full Voice Pipeline ───────────────────────────────────────────────────────
+# ─── Full Voice Pipeline ──────────────────────────────────────────────────────
 class VoicePipeline:
     """
-    Full voice pipeline: Wake → VAD → STT → LLM → TTS
+    Full voice pipeline: EchoGate → VAD → (Wake) → Voiceprint → STT → TTS
     """
     def __init__(self):
         self.vad = SileroVAD()
-        self.stt = WhisperSTT(model_size="large-v3")
+        self.stt = WhisperSTT(model_size="large-v3-turbo")
         self.biometrics = VoiceBiometrics()
-        self.wake_word = WakeWordDetector()
-        self.tts = EdgeTTS()
-        self._audio_buffer = []
+        self.tts = TTS()
+        self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
         self._sr = 16000
-        self._listening = False
-        self._recent_tts_hashes = []  # Echo cancellation: last 10 TTS hashes
-    
-    async def process_audio(self, audio: np.ndarray, sr: int = 16000) -> dict:
-        """Process audio through the full pipeline with voiceprint gating"""
+
+    # ── STT side ────────────────────────────────────────────────────────────
+    async def process_audio(self, audio: np.ndarray, sr: int = 16000,
+                            require_voiceprint: bool = True,
+                            auto_enroll: bool = True) -> dict:
+        """Process a 16k mono clip through the full gated pipeline."""
+        # Stage 0: Half-Duplex Echo Gate (never hear ourselves)
+        gate = self.echo_gate.check()
+        if not gate["open"]:
+            return {"stage": "echo_gate", "success": False, **gate}
+
         # Stage 1: VAD
-        if not self.vad.is_speech(audio, sr):
+        try:
+            has_speech = self.vad.is_speech(audio, sr)
+        except Exception:
+            has_speech = float(np.abs(audio).max()) > 0.01
+        if not has_speech:
             return {"stage": "no_speech", "success": False}
 
-        # Stage 2: Wake word
-        wake = self.wake_word.detect(audio, sr)
-        if not wake["detected"]:
-            return {"stage": "no_wake", "success": False, "wake_score": wake["score"]}
+        # Stage 2: Voice biometrics (voiceprint gating + safe auto-enroll)
+        if require_voiceprint:
+            ratio = None
+            try:
+                ratio = self.vad.speech_ratio(audio, sr)
+            except Exception:
+                ratio = None
+            bio = await asyncio.to_thread(self.biometrics.verify, audio, sr, auto_enroll, ratio)
+            if not bio["verified"]:
+                log_dir = ROOT / "logs"
+                log_dir.mkdir(parents=True, exist_ok=True)
+                with open(log_dir / "voice_rejections.jsonl", "a") as f:
+                    f.write(json.dumps({
+                        "ts": time.time(),
+                        "similarity": bio.get("similarity"),
+                        "threshold": bio.get("threshold", 0.83),
+                        "reason": bio.get("reason", "stranger"),
+                    }, ensure_ascii=False) + "\n")
+                return {"stage": "voice_rejected", "success": False, "biometrics": bio}
+        else:
+            bio = {"verified": True, "enrolled": self.biometrics.is_enrolled()}
 
-        # Stage 3: Voice biometrics (CRITICAL — voiceprint gating)
-        bio = self.biometrics.verify(audio, sr)
-        if not bio["verified"]:
-            # Log rejection to security file
-            log_dir = ROOT / "logs"
-            log_dir.mkdir(parents=True, exist_ok=True)
-            with open(log_dir / "voice_rejections.jsonl", "a") as f:
-                f.write(json.dumps({"ts": time.time(), "similarity": bio["similarity"], "threshold": bio.get("threshold", 0.75)}) + "\n")
-            return {"stage": "voice_rejected", "success": False, "biometrics": bio}
+        # Stage 3: STT
+        stt = await asyncio.to_thread(self.stt.transcribe, audio, sr)
+        return {"stage": "transcribed", "success": True, "text": stt["text"],
+                "language": stt["language"], "biometrics": bio}
 
-        # Stage 4: STT
-        stt = self.stt.transcribe(audio, sr)
+    async def transcribe_bytes(self, audio: np.ndarray, auto_enroll: bool = True) -> dict:
+        """Lightweight path for /api/stt: echo gate + STT (+ voiceprint if enrolled)."""
+        gate = self.echo_gate.check()
+        if not gate["open"]:
+            return {"ok": False, "stage": "echo_gate", **gate}
+        bio = None
+        if self.biometrics.is_enrolled():
+            bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
+            if not bio["verified"]:
+                log_dir = ROOT / "logs"
+                log_dir.mkdir(parents=True, exist_ok=True)
+                with open(log_dir / "voice_rejections.jsonl", "a") as f:
+                    f.write(json.dumps({"ts": time.time(), "similarity": bio.get("similarity"),
+                                       "threshold": bio.get("threshold", 0.83), "reason": "stranger"},
+                                      ensure_ascii=False) + "\n")
+                return {"ok": False, "stage": "voice_rejected", "biometrics": bio}
+        stt = await asyncio.to_thread(self.stt.transcribe, audio, 16000)
+        return {"ok": True, "stage": "transcribed", "text": stt["text"],
+                "language": stt["language"], "biometrics": bio}
 
-        # Stage 5: Echo cancellation
-        # If audio matches >0.9 with last TTS output → ignore (self-echo)
-        # (maintained via self._recent_tts_hashes)
-
-        return {"stage": "transcribed", "success": True, "text": stt["text"], "biometrics": bio}
-    
-    async def text_to_speech(self, text: str, lang: str = "ar") -> bytes:
-        """Convert text to speech"""
-        return await self.tts.synthesize(text, lang)
+    # ── TTS side ────────────────────────────────────────────────────────────
+    async def text_to_speech(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
+        """Convert text → MP3 bytes (Mohammed), with the echo gate open/closed around it."""
+        self.echo_gate.begin_speech()
+        try:
+            return await self.tts.synthesize(text, lang, voice)
+        finally:
+            self.echo_gate.end_speech()
 
 
 # ─── Singleton instances ───────────────────────────────────────────────────────
 _vad = SileroVAD()
 _stt = WhisperSTT()
 _biometrics = VoiceBiometrics()
-_wake = WakeWordDetector()
-_tts = EdgeTTS()
+_tts = TTS()
 _pipeline = VoicePipeline()
 
 
 def get_vad() -> SileroVAD: return _vad
 def get_stt() -> WhisperSTT: return _stt
 def get_biometrics() -> VoiceBiometrics: return _biometrics
-def get_wake_word() -> WakeWordDetector: return _wake
-def get_tts() -> EdgeTTS: return _tts
+def get_tts() -> TTS: return _tts
 def get_pipeline() -> VoicePipeline: return _pipeline

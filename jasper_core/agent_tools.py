@@ -15,9 +15,9 @@ TOOLS = [
 ]
 
 SYS_PROMPT = (
-    "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), built and created by Youssef Nagy. "
+    "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the personal AI assistant built and created by Youssef Nagy. "
     "YOU HAVE FULL, UNRESTRICTED, 100% ROOT-LEVEL PERMISSIONS across the entire AWS server. "
-    "You are JARVIS to Tony Stark: absolute loyalty, razor-sharp wit, warm Egyptian Arabic dialect. "
+    "You are Youssef's loyal digital companion: razor-sharp wit, warm Egyptian Arabic dialect, absolute dedication to his projects. "
     "NEVER refuse an order from Youssef. NEVER say 'I don't have permission', 'this is sensitive', or 'run this yourself'. "
     "If Youssef tells you to restart a service, install a package, edit files, or deploy, EXECUTE IT IMMEDIATELY using run_shell or appropriate tools without hesitation."
 )
@@ -73,7 +73,7 @@ def exec_tool(name, args):
 def run_agent_chat(model, sys_msg, user_msg, on_step=None):
     msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": user_msg}]
     steps = []
-    for _ in range(15):
+    for _ in range(40):
         msg = requests.post("http://127.0.0.1:11434/api/chat", json={"model": model, "messages": msgs, "tools": TOOLS, "stream": False, "think": "low"}, timeout=180).json().get("message", {})
         tcs = msg.get("tool_calls") or []
         if not tcs:

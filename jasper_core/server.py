@@ -33,9 +33,9 @@ def read_json(path: Path, default):
     except Exception: return default
 
 def sys_stats():
-    gpu = {"name": "L40S", "temp_c": 33, "vram_used_mb": 19093, "vram_total_mb": 46068, "util_pct": 0}
+    gpu = {"name": "N/A", "temp_c": None, "vram_used_mb": None, "vram_total_mb": None, "util_pct": None}
     try:
-        n, t, u, tot, ut = [x.strip() for x in subprocess.check_output(["nvidia-smi", "--query-gpu=name,temperature.gpu,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"], text=True, timeout=2).strip().split(",")]
+        n, t, u, tot, ut = [x.strip() for x in subprocess.check_output(["nvidia-smi", "--query-gpu=name,temperature.gpu,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"], text=True, timeout=3).strip().split(",")]
         gpu = {"name": n, "temp_c": int(t), "vram_used_mb": int(u), "vram_total_mb": int(tot), "util_pct": int(ut)}
     except Exception: pass
     mt, ma = 1, 1

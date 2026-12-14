@@ -19,7 +19,14 @@ function detectApiUrl() {
   const fromUrl = sp.get('api');
   if (fromUrl) { const clean = fromUrl.trim().replace(/\/$/, ''); localStorage.setItem('jasper_api_url', clean); return clean; }
   const saved = localStorage.getItem('jasper_api_url');
-  if (saved) return saved;
+  if (saved) {
+    // Ignore stale trycloudflare.com tunnels that differ from the current DEFAULT_API_URL
+    if (saved.includes('trycloudflare.com') && saved !== DEFAULT_API_URL) {
+      localStorage.removeItem('jasper_api_url');
+    } else {
+      return saved;
+    }
+  }
   if (window.location.protocol === 'http:') return `http://${window.location.hostname}:8000`;
   return DEFAULT_API_URL;
 }
@@ -45,7 +52,7 @@ export const useJasperStore = create((set, get) => ({
   wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false, activeOverlay: null,
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
   messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
-  systemStats: { ram_pct: 4.9, load_1m: 0.0, gpu: { name: 'NVIDIA L40S', temp_c: 33, vram_used_mb: 19093, vram_total_mb: 46068, util_pct: 0 } },
+  systemStats: { ram_pct: null, load_1m: null, gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
   sharedMemories: [{ id: 1, date: '2026-12-13', kind: 'milestone', text: 'NVIDIA L40S 48GB Active' }],
   insideJokes: [{ id: 1, context: 'OOM', joke: 'Bye Kaggle T4, Hello L40S 46GB!' }],

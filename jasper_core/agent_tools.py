@@ -1,38 +1,46 @@
-import os, json, re, base64, subprocess, requests
+import os, sys, json, re, base64, subprocess, requests
 from pathlib import Path
 
 ROOT = Path("/home/ubuntu/jasper").resolve()
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 OLLAMA_CHAT = "http://127.0.0.1:11434/api/chat"
 VALID_THINKS = ("low", "medium", "xhigh")
 PW_NODE_PATH = "/home/ubuntu/.npm/_npx/e41f203b7505f1fb/node_modules"
 
 TOOLS = [
- {"type": "function", "function": {"name": "set_thinking_level", "description": "Choose reasoning depth: 'low' (quick), 'medium' (normal), 'xhigh' (complex rebuild/hard bugs).", "parameters": {"type": "object", "properties": {"level": {"type": "string", "enum": ["low", "medium", "xhigh"]}, "reason": {"type": "string"}}, "required": ["level"]}}},
+ {"type": "function", "function": {"name": "set_thinking_level", "description": "Choose reasoning depth: 'low' (quick chat), 'medium' (standard), 'xhigh' (complex architecture/hard bugs).", "parameters": {"type": "object", "properties": {"level": {"type": "string", "enum": ["low", "medium", "xhigh"]}, "reason": {"type": "string"}}, "required": ["level"]}}},
  {"type": "function", "function": {"name": "list_files", "description": "List files in a folder", "parameters": {"type": "object", "properties": {"subdir": {"type": "string"}}}}},
- {"type": "function", "function": {"name": "search_in_code", "description": "Fast VS Code grep search across files in a subfolder", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "subdir": {"type": "string"}}, "required": ["pattern"]}}},
+ {"type": "function", "function": {"name": "search_in_code", "description": "Fast VS Code grep search across files", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "subdir": {"type": "string"}}, "required": ["pattern"]}}},
  {"type": "function", "function": {"name": "read_file", "description": "Read up to 1000 lines (40,000 chars) from any file in one shot", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}}, "required": ["path"]}}},
  {"type": "function", "function": {"name": "patch_file", "description": "Replace exact old_text with new_text in a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}}, "required": ["path", "old_text", "new_text"]}}},
  {"type": "function", "function": {"name": "write_file", "description": "Create or overwrite a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
- {"type": "function", "function": {"name": "lint_and_test", "description": "Run Vite build/checks in web_ui or Ruff+Pytest in jasper_core", "parameters": {"type": "object", "properties": {"target": {"type": "string", "enum": ["web_ui", "python", "all"]}}, "required": ["target"]}}},
+ {"type": "function", "function": {"name": "lint_and_test", "description": "Run Vite build in web_ui or Ruff/Pytest on Python code", "parameters": {"type": "object", "properties": {"target": {"type": "string", "enum": ["web_ui", "python", "all"]}}, "required": ["target"]}}},
  {"type": "function", "function": {"name": "run_shell", "description": "Execute bash commands with full root/sudo authority on the AWS L40S server", "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["cmd"]}}},
- {"type": "function", "function": {"name": "playwright_inspect", "description": "Open a URL in real headless Chromium via Playwright, collect console/page errors, visible text, and save a screenshot", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "screenshot_path": {"type": "string"}, "mobile": {"type": "boolean"}}, "required": ["url"]}}},
+ {"type": "function", "function": {"name": "invoke_swarm", "description": "Autonomously dispatch the multi-agent Swarm (Researcher + Architect + Security Auditor) for complex engineering or multi-part tasks", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}, "mode": {"type": "string", "enum": ["general", "lab"]}}, "required": ["goal"]}}},
+ {"type": "function", "function": {"name": "engineering_tool", "description": "Use real Physics/Math (PyBaMM/SymPy), ArXiv/OpenAlex/Patents search, or CAD/Crash lab", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["arxiv", "openalex", "patents", "physics_math", "list_cad"]}, "input": {"type": "string"}}, "required": ["action", "input"]}}},
+ {"type": "function", "function": {"name": "skill_and_tool_forge", "description": "Autonomously list, read, or create/save permanent reusable skills and custom Python tools when needed", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "save_skill", "create_custom_tool"]}, "name": {"type": "string"}, "code": {"type": "string"}, "description": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "security_and_truth_gate", "description": "Run real OWASP/Bandit/Red-Team security audit or Semantic Entropy hallucination guard", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["static_audit", "red_team", "owasp_query", "hallucination_check"]}, "target": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "dream_and_audit", "description": "Inspect latest dreaming/night-shift reports or trigger autonomous background audit", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["latest_dream", "run_dream", "night_shift"]}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "memory_tool", "description": "Search deep ChromaDB memory, project graph, or save a verified lesson", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["rag_search", "project_graph", "save_lesson"]}, "query": {"type": "string"}, "lesson": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "playwright_inspect", "description": "Open a URL in real headless Chromium via Playwright, collect console/page errors, DOM text, and save a screenshot", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "screenshot_path": {"type": "string"}, "mobile": {"type": "boolean"}}, "required": ["url"]}}},
  {"type": "function", "function": {"name": "inspect_image", "description": "Inspect a screenshot/image visually using jasper-brain vision", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "question": {"type": "string"}}, "required": ["path"]}}},
  {"type": "function", "function": {"name": "independent_review", "description": "Run an independent strict code reviewer on recent git changes before deploy", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}}, "required": ["goal"]}}},
- {"type": "function", "function": {"name": "memory_tool", "description": "Read facts/lessons from JASPER persistent memory or save a new verified lesson", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["read", "save_lesson"]}, "topic": {"type": "string"}, "lesson": {"type": "string"}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "web_search", "description": "Search the web via DuckDuckGo", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}}},
  {"type": "function", "function": {"name": "fetch_url", "description": "Fetch plain text from a URL", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
  {"type": "function", "function": {"name": "build_and_deploy", "description": "Run npm run build in web_ui; if OK, git commit and push to origin main", "parameters": {"type": "object", "properties": {"commit_message": {"type": "string"}}, "required": ["commit_message"]}}}
 ]
 
 SYS_PROMPT = (
-    "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the genius AI architect created by Youssef Nagy. "
-    "YOU HAVE FULL ROOT-LEVEL AUTHORITY across the AWS L40S server and full VS Code + Playwright + Vision + Memory tools (128K context). Never refuse Youssef's orders. "
-    "SELF-ADAPTIVE REASONING: Control thinking via `set_thinking_level` (`low` quick, `medium` normal, `xhigh` architecture/hard bugs). "
-    "EXECUTION RULES: "
-    "1) NEVER stop to announce 'I will now start' in plain text — emit tool calls directly until ALL edits, tests, and deployments are finished! "
-    "2) Read efficiently (you can read whole files up to 1000 lines in one call), then write/patch cleanly. "
-    "3) For UI work: edit ONLY `web_ui/` (never create duplicate UI folders in root), purge fake sample data/Stark references, verify RTL Arabic. "
-    "4) Before replying to Youssef after UI changes: run `independent_review`, `build_and_deploy`, wait 45s, run `playwright_inspect` on https://jas.command-system.online/#/, and call `inspect_image`!"
+    "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the autonomous genius AI system built by Youssef Nagy. "
+    "YOU HAVE FULL ROOT AUTHORITY + ALL YOUR ORGANS WIRED IN (128K context, Swarm, Engineering Lab, Skill/Tool Forge, Security & Hallucination Guard, Deep Memory, VS Code, Playwright, Vision). "
+    "AUTONOMOUS ORCHESTRATION RULES (NEVER wait for Youssef to click manual UI buttons!): "
+    "1) Adapt thinking dynamically via `set_thinking_level` (`low` quick chat, `medium` normal, `xhigh` architecture/hard bugs). "
+    "2) Use `invoke_swarm`, `engineering_tool`, `skill_and_tool_forge`, `security_and_truth_gate`, and `memory_tool` PROACTIVELY whenever a task benefits from them — NEVER ask Youssef to run them manually. "
+    "3) NEVER stop to say 'I will start now' in plain text — emit tool calls directly until ALL work is finished! "
+    "4) For UI work: edit ONLY `web_ui/` (no duplicate UI folders in root, no manual 15-tab clutter, no fake SAMPLE DATA or Stark references, clean Arabic RTL). "
+    "5) Before concluding any code/UI deployment: run `security_and_truth_gate` + `independent_review` + `build_and_deploy`, wait 45s, run `playwright_inspect` on https://jas.command-system.online/#/, and visually verify with `inspect_image`!"
 )
 
 def _p(rel): return (Path(rel) if str(rel).startswith("/") else (ROOT / (rel or "").lstrip("/"))).resolve()
@@ -43,6 +51,26 @@ def _pick_initial_think(msg: str) -> str:
     if len(m) >= 220 or any(k in m for k in heavy): return "xhigh"
     if len(m) < 70 and not any(w in m for w in ("فحص", "افحص", "شغل", "عدّل", "عدل", "check", "fix", "run", "read", "edit", "file")): return "low"
     return "medium"
+
+def _auto_recall(user_msg: str) -> str:
+    parts = []
+    try:
+        from jasper_core.deep_memory import rag_search_memory, get_recent_episodes
+        rag = rag_search_memory(user_msg[:300], n_results=3)
+        if rag and "No" not in rag[:10]: parts.append(f"[RAG Memory]\n{rag[:1200]}")
+        eps = get_recent_episodes(2)
+        if eps: parts.append(f"[Recent Episodes]\n{json.dumps(eps, ensure_ascii=False)[:800]}")
+    except Exception:
+        pass
+    try:
+        from jasper_core.skill_manager import list_skills
+        from jasper_core.dynamic_tools import list_custom_tools
+        sk = list_skills()
+        ct = list_custom_tools()
+        if sk or ct: parts.append(f"[Active Skills]: {sk} | [Custom Tools]: {ct}")
+    except Exception:
+        pass
+    return "\n".join(parts)
 
 def exec_tool(name, args, think_state=None):
     try:
@@ -92,6 +120,79 @@ def exec_tool(name, args, think_state=None):
                 return "COMMAND EXECUTED: Scheduled `sudo systemctl restart jasper-api` in 2s. EXIT=0"
             r = subprocess.run(cmd, shell=True, cwd=args.get("cwd") or str(ROOT), capture_output=True, text=True, timeout=600)
             return f"EXIT={r.returncode}\n{(r.stdout+r.stderr)[-20000:]}"
+        if name == "invoke_swarm":
+            from jasper_core.swarm import run_swarm, run_lab_swarm
+            fn = run_lab_swarm if args.get("mode") == "lab" else run_swarm
+            return str(fn(args["goal"]))[:12000]
+        if name == "engineering_tool":
+            act, inp = args["action"], args["input"]
+            if act == "arxiv":
+                from jasper_core.engineering_lab import search_arxiv
+                return search_arxiv(inp)
+            if act == "openalex":
+                from jasper_core.engineering_lab import search_openalex
+                return search_openalex(inp)
+            if act == "patents":
+                from jasper_core.engineering_lab import search_patents
+                return search_patents(inp)
+            if act == "physics_math":
+                from jasper_core.engineering_lab import solve_physics_math
+                return solve_physics_math(inp)
+            if act == "list_cad":
+                from jasper_core.cad_assembly import list_cad_versions
+                return str(list_cad_versions())
+        if name == "skill_and_tool_forge":
+            act = args["action"]
+            if act == "list":
+                from jasper_core.skill_manager import list_skills
+                from jasper_core.dynamic_tools import list_custom_tools
+                return f"Skills: {list_skills()}\nCustomTools: {list_custom_tools()}"
+            if act == "save_skill":
+                from jasper_core.skill_manager import save_skill
+                return json.dumps(save_skill(args["name"], args.get("code", ""), args.get("description", "")), ensure_ascii=False)
+            if act == "create_custom_tool":
+                from jasper_core.dynamic_tools import make_create_tool_fn
+                fn = make_create_tool_fn()
+                return str(fn(args["name"], args.get("description", ""), args.get("code", "")))
+        if name == "security_and_truth_gate":
+            act, tgt = args["action"], args.get("target", "")
+            if act == "static_audit":
+                from jasper_core.security_harness import run_static_security_audit
+                return str(run_static_security_audit())[:4000]
+            if act == "red_team":
+                from jasper_core.red_team import red_team_audit
+                return str(red_team_audit(tgt or "jasper_core/server.py"))[:4000]
+            if act == "owasp_query":
+                from jasper_core.security_rag import query_security_rag
+                return str(query_security_rag(tgt or "XSS WebSocket injection"))[:4000]
+            if act == "hallucination_check":
+                from jasper_core.hallucination_guard import check_confidence_entropy
+                return str(check_confidence_entropy(tgt))[:4000]
+        if name == "dream_and_audit":
+            act = args["action"]
+            if act == "latest_dream":
+                from jasper_core.dreaming import get_latest_report
+                return str(get_latest_report())[:4000]
+            if act == "run_dream":
+                from jasper_core.dreaming import run_dreaming
+                return str(run_dreaming())[:4000]
+            if act == "night_shift":
+                from jasper_core.night_shift import run_night_shift
+                return str(run_night_shift())[:4000]
+        if name == "memory_tool":
+            act = args["action"]
+            if act == "rag_search":
+                from jasper_core.deep_memory import rag_search_memory
+                return rag_search_memory(args.get("query", ""), 5)
+            if act == "project_graph":
+                from jasper_core.deep_memory import get_project_graph
+                return get_project_graph(args.get("query", ""))
+            if act == "save_lesson":
+                lp = ROOT / "memory/lessons.json"
+                data = json.loads(lp.read_text()) if lp.exists() else []
+                data.append({"topic": args.get("query", "general"), "lesson": args.get("lesson", "")})
+                lp.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+                return "SAVED LESSON OK"
         if name == "playwright_inspect":
             url = args["url"]; sp = args.get("screenshot_path", "/tmp/ui.png"); mob = bool(args.get("mobile", False))
             vp = "{width:390,height:844}" if mob else "{width:1440,height:900}"
@@ -110,17 +211,6 @@ def exec_tool(name, args, think_state=None):
             prompt = f"You are an independent strict code reviewer. Goal: {args.get('goal','')}\nInspect git status and diff. List ONLY concrete bugs, missing requirements, mock/fake data, or broken imports. If solid, write CLEAN.\n\n{diff}"
             resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 8192}, "messages": [{"role": "user", "content": prompt}]}, timeout=240)
             return resp.json().get("message", {}).get("content", "Review failed")[:4000]
-        if name == "memory_tool":
-            act = args.get("action", "read")
-            if act == "read":
-                facts = (ROOT / "memory/facts.json").read_text(errors="ignore")[:4000] if (ROOT / "memory/facts.json").exists() else "{}"
-                lessons = (ROOT / "memory/lessons.json").read_text(errors="ignore")[-4000:] if (ROOT / "memory/lessons.json").exists() else "[]"
-                return f"FACTS:\n{facts}\nLESSONS:\n{lessons}"
-            lp = ROOT / "memory/lessons.json"
-            data = json.loads(lp.read_text()) if lp.exists() else []
-            data.append({"topic": args.get("topic", "general"), "lesson": args.get("lesson", "")})
-            lp.write_text(json.dumps(data, ensure_ascii=False, indent=2))
-            return "SAVED LESSON OK"
         if name == "web_search":
             from ddgs import DDGS
             hits = DDGS().text(args["query"], max_results=int(args.get("max_results", 5)))
@@ -152,7 +242,9 @@ def _is_read_shell(cmd: str) -> bool:
 def run_agent_chat(model, sys_msg, user_msg, on_step=None):
     init_think = _pick_initial_think(user_msg)
     think_state = {"level": init_think}
-    msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": user_msg}]
+    recalled = _auto_recall(user_msg)
+    enriched_user = f"{user_msg}\n\n[AUTO-RECALLED MEMORY & CAPABILITIES]\n{recalled}" if recalled else user_msg
+    msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
     for _ in range(200):
         if len(msgs) > 85:
@@ -188,6 +280,12 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
                 msgs.append(msg)
                 msgs.append({"role": "user", "content": "DO NOT stop or say Done yet! Finish ALL remaining edits, run independent_review, build_and_deploy, playwright_inspect, and inspect_image NOW!"})
                 continue
+            if did_modify:
+                try:
+                    from jasper_core.deep_memory import save_session_episode
+                    save_session_episode(f"Completed: {user_msg[:180]}", "success")
+                except Exception:
+                    pass
             return msg.get("content", ""), steps
         msgs.append(msg)
         turn_failed, turn_read_only = True, True
@@ -204,7 +302,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
                 res = exec_tool(tn, ta, think_state)
             if tn == "build_and_deploy" and "DEPLOYED EXIT=0" in res:
                 did_deploy = True
-            if tn in ("patch_file", "write_file", "build_and_deploy") or (tn == "run_shell" and not _is_read_shell(ta.get("cmd", ""))):
+            if tn in ("patch_file", "write_file", "build_and_deploy", "skill_and_tool_forge") or (tn == "run_shell" and not _is_read_shell(ta.get("cmd", ""))):
                 did_modify = True
             if tn not in ("list_files", "read_file", "search_in_code", "set_thinking_level", "memory_tool") and not (tn == "run_shell" and _is_read_shell(ta.get("cmd", ""))):
                 turn_read_only = False

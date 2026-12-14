@@ -2,8 +2,8 @@
   "positive": {
     "clap_detected": true,
     "clap_index": 6400,
-    "clap_db": 101.76,
-    "transcript": "جوزبور",
+    "clap_db": 102.9,
+    "transcript": "غوزبور",
     "wake_word_found": true,
     "woken": true
   },
@@ -18,7 +18,7 @@
   "neg_wrongword": {
     "clap_detected": true,
     "clap_index": 6400,
-    "clap_db": 103.62,
+    "clap_db": 102.87,
     "transcript": "صباح الخير يا يوسف",
     "wake_word_found": false,
     "woken": false

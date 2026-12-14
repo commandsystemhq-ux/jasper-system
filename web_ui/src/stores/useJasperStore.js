@@ -37,7 +37,7 @@ export const HOLOGRAMS = {
   skills:      { label: { ar: 'ساحة المهارات',  en: 'Skill Forge' },       icon: '✦' },
 };
 
-const DEFAULT_API_URL = 'https://vat-nicholas-charter-patches.trycloudflare.com';
+const DEFAULT_API_URL = 'https://pie-parking-exactly-touched.trycloudflare.com';
 const DEFAULT_API_KEY = '3736433d44dcdcee19161adc';
 
 function detectApiUrl() {

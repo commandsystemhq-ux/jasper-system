@@ -1,5 +1,5 @@
 /**
- * tailwind.config.js — Stark Industries Design Tokens.
+ * tailwind.config.js — JASPER Design Tokens.
  *
  * SINGLE SOURCE OF TRUTH for the visual identity. Components must use these
  * tokens (e.g. `text-arc`, `bg-void`) and NEVER hard-code hex values.
@@ -19,11 +19,7 @@ export default {
           dim: '#0891b2',
           glow: '#7df3ff',
         },
-        stark: {
-          gold: '#f5b301',
-          red: '#e11d2e',
-          titanium: '#9aa7b2',
-        },
+
         ok: '#22e58b',
         warn: '#ffb020',
         danger: '#ff3b4e',

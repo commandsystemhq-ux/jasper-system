@@ -15,7 +15,7 @@
  *
  * The idle heartbeat is the `arcpulse` keyframe from tailwind.config.js.
  * When `talking` is true it switches to `.reactor-talking` (fast pulse, see
- * styles/index.css). 6 `.stark-particle` sparks orbit the core; their radius
+ * styles/index.css). 6 `.arc-particle` sparks orbit the core; their radius
  * is driven by the `--orbit-r` CSS variable so it scales with `size`.
  *
  * @param {object} props
@@ -153,7 +153,7 @@ export default function ArcReactor({ size = 260, animated = true, talking = fals
         Array.from({ length: PARTICLES }, (_, i) => (
           <span
             key={i}
-            className="stark-particle"
+            className="arc-particle"
             style={{ animationDelay: `${-(i * 4) / PARTICLES}s` }}
             aria-hidden="true"
           />

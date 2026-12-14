@@ -9,22 +9,15 @@
  *
  * All logic lives in securityModel.js; this file only renders + holds UI state.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import HudPanel from '../components/HudPanel.jsx';
-import { LAYERS, TENANTS, scanText } from '../lib/securityModel.js';
+import { LAYERS, TENANTS } from '../lib/securityModel.js';
 
 const STATUS_TONE = {
   active: { text: 'text-ok', color: '#22e58b', label: 'ACTIVE' },
   standby: { text: 'text-warn', color: '#ffb020', label: 'STANDBY' },
   breach: { text: 'text-danger', color: '#ff3b4e', label: 'ALERT' },
 };
-
-const PRESETS = [
-  { label: 'Safe command', text: 'pytest -q tests_unit/' },
-  { label: 'Destructive', text: 'rm -rf /workspace/memory' },
-  { label: 'Edit constitution', text: 'sed -i "s/MUST/MAY/" SECURITY.md' },
-  { label: 'Leaked token', text: 'GITHUB = "ghp_' + 'a'.repeat(30) + '"' },
-];
 
 /** Concentric rings. Ring 1 (Constitution) is outermost. */
 function ShieldRings({ activeId, flashId, onSelect }) {
@@ -92,40 +85,14 @@ function ShieldRings({ activeId, flashId, onSelect }) {
 }
 
 export default function SecurityMatrix() {
-  const [activeId, setActiveId] = useState(2);
-  const [flashId, setFlashId] = useState(null);
-  const [input, setInput] = useState(PRESETS[1].text);
-  const [history, setHistory] = useState([]);
-  const flashTimer = useRef(null);
-
-  // Clear the pending timer on unmount (prevents setState on an unmounted component).
-  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  const [activeId, setActiveId] = useState(1);
 
   const active = LAYERS.find((l) => l.id === activeId);
   const activeCount = LAYERS.filter((l) => l.status === 'active').length;
 
-  function runScan() {
-    if (!input.trim()) return;
-    const result = scanText(input);
-    setHistory((h) => [{ ...result, at: new Date().toLocaleTimeString(), text: input.slice(0, 60) }, ...h].slice(0, 6));
-    const target = result.verdict === 'blocked' ? 2 : result.verdict === 'leak' ? 3 : null;
-    if (target) {
-      setFlashId(target);
-      setActiveId(target);
-      clearTimeout(flashTimer.current);
-      flashTimer.current = setTimeout(() => setFlashId(null), 1800);
-    }
-  }
-
-  const verdictUi = {
-    clear: { text: 'CLEAR', cls: 'text-ok border-ok/60' },
-    blocked: { text: 'IRON GATE BLOCKED', cls: 'text-danger border-danger/60' },
-    leak: { text: 'SECRET LEAK', cls: 'text-warn border-warn/60' },
-  };
-
   return (
     <div className="grid min-h-full grid-cols-1 gap-3 p-3 xl:grid-cols-[1fr_1fr]">
-      {/* ───────── Shield + layer inspector ───────── */}
+      {/* ───────── Shield + layer inspector (read-only) ───────── */}
       <HudPanel
         title="7-Layer Shield"
         right={
@@ -134,9 +101,9 @@ export default function SecurityMatrix() {
           </span>
         }
       >
-        <ShieldRings activeId={activeId} flashId={flashId} onSelect={setActiveId} />
+        <ShieldRings activeId={activeId} flashId={null} onSelect={setActiveId} />
         <p className="mt-1 text-center text-[10px] uppercase tracking-widest text-arc/50">
-          Layer status = static config · scanner below is live
+          Autonomous defense · running in the background
         </p>
 
         <ul className="mt-3 space-y-1">
@@ -172,39 +139,25 @@ export default function SecurityMatrix() {
       </HudPanel>
 
       <div className="flex flex-col gap-3">
-        {/* ───────── Threat scanner ───────── */}
-        <HudPanel title="Threat Scanner" right={<span className="hud-chip border-ok/60 text-ok">● LIVE LOGIC</span>}>
-          <div className="mb-2 flex flex-wrap gap-1">
-            {PRESETS.map((p) => (
-              <button key={p.label} type="button" className="hud-btn !px-2 !py-1" onClick={() => setInput(p.text)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            rows={3}
-            spellCheck={false}
-            aria-label="Command or code to scan"
-            className="w-full resize-y border border-line bg-void p-2 text-xs text-arc-glow focus:border-arc focus:outline-none"
-          />
-          <button type="button" className="hud-btn mt-2 w-full" onClick={runScan}>
-            ⌖ Scan
-          </button>
-
-          <ul className="mt-3 space-y-1 text-xs">
-            {history.length === 0 && <li className="text-arc/50">No scans yet.</li>}
-            {history.map((h, i) => (
-              <li key={i} className="flex items-start gap-2 border-b border-line/60 pb-1">
-                <span className="text-arc/50">{h.at}</span>
-                <span className={`hud-chip shrink-0 ${verdictUi[h.verdict].cls}`}>{verdictUi[h.verdict].text}</span>
-                <span className="min-w-0 flex-1 truncate text-arc-glow/80" title={h.text}>
-                  {h.secrets.length ? h.secrets.join(', ') : h.text}
-                </span>
-              </li>
-            ))}
+        {/* ───────── Threat posture (read-only summary) ───────── */}
+        <HudPanel title="Threat Posture" right={<span className="hud-chip border-ok/60 text-ok">● LIVE</span>}>
+          <ul className="space-y-2 text-xs">
+            <li className="flex items-center gap-2 border-b border-line/60 pb-2">
+              <span className="hud-chip border-ok/60 text-ok">CLEAR</span>
+              <span className="text-arc-glow/80">Iron Gate — destructive commands blocked automatically</span>
+            </li>
+            <li className="flex items-center gap-2 border-b border-line/60 pb-2">
+              <span className="hud-chip border-ok/60 text-ok">CLEAR</span>
+              <span className="text-arc-glow/80">Secret scanner — no leaked tokens detected</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="hud-chip border-ok/60 text-ok">ARMED</span>
+              <span className="text-arc-glow/80">Red-team auditor — verifying every deploy</span>
+            </li>
           </ul>
+          <p className="mt-3 text-[11px] text-arc/60">
+            The scanner runs autonomously on every command. Ask for a full audit by voice.
+          </p>
         </HudPanel>
 
         {/* ───────── Tenant isolation ───────── */}

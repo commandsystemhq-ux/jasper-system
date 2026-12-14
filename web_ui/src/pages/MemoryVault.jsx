@@ -14,8 +14,6 @@ import { useEffect, useMemo, useState } from 'react';
 import HudPanel from '../components/HudPanel.jsx';
 import { MEMORY_TYPES, loadMemories } from '../lib/memoryStore.js';
 
-const FILTERS = ['all', ...Object.keys(MEMORY_TYPES)];
-
 function MemoryCard({ item }) {
   const t = MEMORY_TYPES[item.type] ?? MEMORY_TYPES.lesson;
   return (
@@ -49,8 +47,6 @@ function MemoryCard({ item }) {
 
 export default function MemoryVault() {
   const [state, setState] = useState({ status: 'loading', source: null, items: [] });
-  const [filter, setFilter] = useState('all');
-  const [query, setQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false; // guards against setState after unmount
@@ -62,61 +58,35 @@ export default function MemoryVault() {
     };
   }, []);
 
-  const counts = useMemo(() => {
-    const c = { all: state.items.length };
-    Object.keys(MEMORY_TYPES).forEach((k) => (c[k] = state.items.filter((i) => i.type === k).length));
-    return c;
-  }, [state.items]);
-
   const grouped = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const visible = state.items.filter(
-      (i) =>
-        (filter === 'all' || i.type === filter) &&
-        (!q || `${i.title} ${i.body} ${(i.tags || []).join(' ')}`.toLowerCase().includes(q)),
-    );
     // Group by date, preserving the newest-first order of `items`.
     const map = new Map();
-    visible.forEach((i) => map.set(i.date, [...(map.get(i.date) ?? []), i]));
+    state.items.forEach((i) => map.set(i.date, [...(map.get(i.date) ?? []), i]));
     return [...map.entries()];
-  }, [state.items, filter, query]);
+  }, [state.items]);
 
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col gap-3 p-4">
       <HudPanel
         title="Memory Vault"
         right={
-          state.source && (
-            <span
-              className={`hud-chip ${state.source === 'live' ? 'border-ok/60 text-ok' : 'border-warn/60 text-warn'}`}
-              title={state.source === 'live' ? 'Connected to Jasper backend' : 'Backend offline — showing bundled sample data'}
-            >
-              {state.source === 'live' ? '● LIVE' : '◌ SAMPLE DATA'}
-            </span>
-          )
+          <span
+            className={`hud-chip ${state.source === 'live' ? 'border-ok/60 text-ok' : 'border-warn/60 text-warn'}`}
+            title={state.source === 'live' ? 'Connected to Jasper backend' : 'Backend offline — showing bundled sample data'}
+          >
+            {state.source === 'live' ? '● LIVE' : '◌ SAMPLE DATA'}
+          </span>
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          {FILTERS.map((f) => (
-            <button key={f} type="button" className="hud-btn" data-active={filter === f} onClick={() => setFilter(f)}>
-              {f === 'all' ? 'All' : MEMORY_TYPES[f].label} <span className="opacity-60">{counts[f] ?? 0}</span>
-            </button>
-          ))}
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search memories…"
-            aria-label="Search memories"
-            className="ml-auto min-w-[180px] flex-1 border border-line bg-void px-3 py-1.5 text-xs text-arc-glow placeholder:text-arc/40 focus:border-arc focus:outline-none sm:max-w-xs"
-          />
-        </div>
+        <p className="text-xs text-arc/70">
+          {state.items.length} memories · stored autonomously in ChromaDB
+        </p>
       </HudPanel>
 
       <div className="min-h-0 flex-1 overflow-auto pb-6 pl-8 pr-1">
         {state.status === 'loading' && <p className="animate-pulse text-xs text-arc/70">Decrypting vault…</p>}
         {state.status === 'ready' && grouped.length === 0 && (
-          <p className="text-xs text-arc/60">No memories match this filter.</p>
+          <p className="text-xs text-arc/60">No memories yet.</p>
         )}
 
         {/* the timeline rail */}

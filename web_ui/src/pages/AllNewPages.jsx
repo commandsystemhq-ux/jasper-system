@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Brain, Cpu, Terminal, Mic, Wrench, BarChart3, Smartphone, Settings, Info, Moon, Zap, Play, RefreshCw, Download } from 'lucide-react';
+import { Brain, Cpu, Terminal, Mic, Wrench, BarChart3, Smartphone, Settings, Info, Moon, Zap, Download } from 'lucide-react';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { tr } from '../i18n/translations.js';
 import { speakText } from '../hooks/useVoice.js';
@@ -9,7 +9,7 @@ function PageShell({ title, icon: Icon, children }) {
 }
 
 export function TrainingLab() {
-  const { lang, training, fetchTraining, curateTraining, startTraining } = useJasperStore();
+  const { lang, training, fetchTraining } = useJasperStore();
   useEffect(() => { fetchTraining(); }, []);
   return (
     <PageShell title={tr(lang, 'selfTrainTitle')} icon={Zap}>
@@ -19,9 +19,9 @@ export function TrainingLab() {
         <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800"><div className="text-xs text-zinc-400">Last QLoRA Loss</div><div className="text-2xl font-bold text-amber-400">{training.last_report?.final_loss ?? 2.1281}</div></div>
       </div>
       <div className="p-5 rounded-xl bg-zinc-950 border border-[var(--jasper-accent)]/50 space-y-4 hud-glow">
-        <div className="flex flex-wrap gap-3">
-          <button onClick={curateTraining} className="px-4 py-2 rounded-lg border border-zinc-700 hover:border-[var(--jasper-accent)] text-sm flex items-center gap-2"><RefreshCw className="w-4 h-4 accent-text" />{tr(lang, 'curateBtn')}</button>
-          <button onClick={startTraining} disabled={training.running} className="px-4 py-2 rounded-lg bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text text-sm font-bold flex items-center gap-2"><Play className="w-4 h-4" />{tr(lang, 'startTrainBtn')}</button>
+        <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <span className={`w-2 h-2 rounded-full ${training.running ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`} />
+          {training.running ? (lang === 'ar' ? 'التدريب جارٍ الآن' : 'Training in progress') : (lang === 'ar' ? 'جاهز للتدريب — اطلبه بصوتك' : 'Armed — request it by voice')}
         </div>
         <div><div className="flex justify-between text-xs text-zinc-400 mb-1"><span>Stage: {training.stage}</span><span>{training.progress}%</span></div><div className="w-full h-2 bg-zinc-900 rounded overflow-hidden"><div className="h-full bg-[var(--jasper-accent)] transition-all" style={{ width: `${training.progress || 0}%` }} /></div></div>
         {training.log && <pre className="text-[11px] bg-black p-3 rounded border border-zinc-800 overflow-x-auto text-zinc-300">{training.log}</pre>}
@@ -31,24 +31,59 @@ export function TrainingLab() {
 }
 
 export function SwarmControl() {
-  const { lang, sendChat, addToast } = useJasperStore();
-  const [task, setTask] = useState('');
-  const agents = [{ name: 'Researcher Agent', role: 'Deep web + ArXiv synthesis', status: 'READY' }, { name: 'Architect Agent', role: 'Code, 3D CAD & System design', status: 'READY' }, { name: 'Security Auditor', role: 'OWASP + Red-Team verification', status: 'ARMED' }];
+  const { lang } = useJasperStore();
+  const agents = [
+    { name: 'Researcher Agent', role: 'Deep web + ArXiv synthesis', status: 'READY' },
+    { name: 'Architect Agent', role: 'Code, 3D CAD & System design', status: 'READY' },
+    { name: 'Security Auditor', role: 'OWASP + Red-Team verification', status: 'ARMED' },
+  ];
   return (
     <PageShell title={tr(lang, 'swarm')} icon={Brain}>
-      <div className="grid md:grid-cols-3 gap-4">{agents.map((a) => (<div key={a.name} className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2"><div className="flex justify-between"><span className="font-bold accent-text text-sm">{a.name}</span><span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">{a.status}</span></div><p className="text-xs text-zinc-400">{a.role}</p></div>))}</div>
-      <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 flex gap-2"><input value={task} onChange={(e) => setTask(e.target.value)} placeholder={lang === 'ar' ? 'ابعت مهمة للسرب كله...' : 'Dispatch task...'} className="flex-1 bg-black border border-zinc-700 rounded px-3 py-2 text-sm" /><button onClick={async () => { if (!task.trim()) return; await sendChat(`[SWARM DISPATCH]: ${task}`, true); addToast('success', 'Swarm executed task'); setTask(''); }} className="px-4 py-2 rounded border border-[var(--jasper-accent)] accent-text text-sm">Dispatch</button></div>
+      <div className="grid md:grid-cols-3 gap-4">
+        {agents.map((a) => (
+          <div key={a.name} className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="font-bold accent-text text-sm">{a.name}</span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />{a.status}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-400">{a.role}</p>
+          </div>
+        ))}
+      </div>
+      <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-400 flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+        {lang === 'ar' ? 'السرب يعمل تلقائياً في الخلفية — اطلب أي مهمة بصوتك' : 'The swarm runs autonomously in the background — request any task by voice'}
+      </div>
     </PageShell>
   );
 }
 
 export function EngineeringLab() {
-  const { lang, sendChat } = useJasperStore();
-  const [prompt, setPrompt] = useState(''); const [out, setOut] = useState('');
+  const { lang } = useJasperStore();
+  const tools = [
+    { name: 'PyBaMM', desc: 'Battery simulation' },
+    { name: 'MuJoCo 4.1', desc: 'Physics engine' },
+    { name: 'CadQuery', desc: '3D STEP/STL design' },
+  ];
   return (
     <PageShell title={tr(lang, 'engineering')} icon={Cpu}>
-      <div className="grid md:grid-cols-3 gap-3 text-xs">{['PyBaMM Battery Sim', 'MuJoCo 4.1 Physics', 'CadQuery 3D STEP/STL'].map((t) => (<div key={t} className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 accent-text font-semibold">{t} · READY</div>))}</div>
-      <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3"><textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={lang === 'ar' ? 'اطلب معادلة، محاكاة، أو تصميم هندسي...' : 'Enter engineering task...'} className="w-full bg-black border border-zinc-700 rounded p-3 text-sm" /><button onClick={async () => setOut(await sendChat(`[ENGINEERING LAB]: ${prompt}`, false))} className="px-4 py-2 rounded bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text text-sm">Run Analysis</button>{out && <div className="p-3 rounded bg-black border border-zinc-800 text-sm whitespace-pre-wrap">{out}</div>}</div>
+      <div className="grid md:grid-cols-3 gap-3">
+        {tools.map((t) => (
+          <div key={t.name} className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="accent-text font-bold text-sm">{t.name}</span>
+            </div>
+            <p className="text-xs text-zinc-400">{t.desc} · READY</p>
+          </div>
+        ))}
+      </div>
+      <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-400 flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+        {lang === 'ar' ? 'المختبر جاهز — اطلب معادلة، محاكاة، أو تصميم هندسي بصوتك' : 'Lab ready — request an equation, simulation, or design by voice'}
+      </div>
     </PageShell>
   );
 }
@@ -65,10 +100,32 @@ export function VoiceEngine() {
 }
 
 export function SkillForge() {
-  const { lang, addToast } = useJasperStore();
-  const [skills, setSkills] = useState(['web_search_ddgs', 'cad_step_builder', 'qlora_self_trainer', 'security_red_team']);
-  const [name, setName] = useState('');
-  return (<PageShell title={tr(lang, 'skills')} icon={Wrench}><div className="flex gap-2"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="New skill name..." className="flex-1 bg-black border border-zinc-700 rounded px-3 py-2 text-sm" /><button onClick={() => { if (!name.trim()) return; setSkills([name.trim(), ...skills]); setName(''); addToast('success', 'Skill registered'); }} className="px-4 py-2 rounded border border-[var(--jasper-accent)] accent-text text-sm">Add Skill</button></div><div className="grid sm:grid-cols-2 gap-3">{skills.map((s) => <div key={s} className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-sm font-mono accent-text">{s}</div>)}</div></PageShell>);
+  const { lang } = useJasperStore();
+  const skills = [
+    { name: 'web_search_ddgs', desc: 'DuckDuckGo web search' },
+    { name: 'cad_step_builder', desc: '3D CAD STEP/STL generation' },
+    { name: 'qlora_self_trainer', desc: 'Autonomous QLoRA fine-tuning' },
+    { name: 'security_red_team', desc: 'OWASP + red-team audit' },
+  ];
+  return (
+    <PageShell title={tr(lang, 'skills')} icon={Wrench}>
+      <div className="grid sm:grid-cols-2 gap-3">
+        {skills.map((s) => (
+          <div key={s.name} className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-sm font-mono accent-text">{s.name}</span>
+            </div>
+            <p className="text-xs text-zinc-400">{s.desc}</p>
+          </div>
+        ))}
+      </div>
+      <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-400 flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+        {lang === 'ar' ? 'المهارات تُصنع تلقائياً عند الحاجة — اطلب مهارة جديدة بصوتك' : 'Skills are forged autonomously when needed — request a new one by voice'}
+      </div>
+    </PageShell>
+  );
 }
 
 export function Analytics() {

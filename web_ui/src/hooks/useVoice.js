@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useJasperStore } from '../stores/useJasperStore.js';
+import { useJasperStore, HOLOGRAMS } from '../stores/useJasperStore.js';
+import { detectMood } from '../lib/moodEngine.js';
 
 export function playHudTone(type = 'ping') {
   try {
@@ -20,10 +21,15 @@ export function playHudTone(type = 'ping') {
 /**
  * speakText — Primary: server TTS (voicetut-tts Egyptian Arabic).
  * Fallback: browser speechSynthesis.
+ * Drives the live waveform via voiceState ('speaking' → 'idle').
  */
 export async function speakText(text, lang = 'ar') {
   if (!text || text.length < 2) return;
-  const { apiUrl, apiKey } = useJasperStore.getState();
+  const store = useJasperStore.getState();
+  store.setVoiceState('speaking');
+  const { apiUrl, apiKey } = store;
+
+  const finish = () => { useJasperStore.getState().setVoiceState('idle'); };
 
   // Try server TTS first (natural Egyptian voice)
   if (apiUrl) {
@@ -38,14 +44,14 @@ export async function speakText(text, lang = 'ar') {
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audio.play().catch(() => {});
-        audio.onended = () => URL.revokeObjectURL(url);
+        audio.onended = () => { URL.revokeObjectURL(url); finish(); };
         return;
       }
     } catch { /* fall through to browser */ }
   }
 
   // Fallback: browser speechSynthesis
-  if (typeof window === 'undefined' || !window.speechSynthesis) return;
+  if (typeof window === 'undefined' || !window.speechSynthesis) { finish(); return; }
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -53,48 +59,38 @@ export async function speakText(text, lang = 'ar') {
     u.lang = lang === 'en' ? 'en-GB' : 'ar-EG';
     const match = voices.find((v) => v.lang.includes(lang === 'en' ? 'en-GB' : 'ar'));
     if (match) u.voice = match;
+    u.onend = finish;
     window.speechSynthesis.speak(u);
-  } catch {}
+  } catch { finish(); }
 }
 
-// ─── AutoMood Detection ─────────────────────────────────────────────────────────
-const moodKeywords = {
-  'يلا نشتغل': 'serious', 'شغل': 'serious', 'work': 'serious',
-  'تهريج': 'sarcastic', 'هزار': 'sarcastic', 'joke': 'sarcastic',
-  'تعبان': 'friend', 'مبسوط': 'friend', 'tired': 'friend',
-  'فكر': 'philosopher', 'فلسفة': 'philosopher', 'think': 'philosopher',
+// ─── Hologram open/close detection (voice-triggered, read-only windows) ───────
+const OPEN_PATTERNS = [
+  { id: 'workshop',    ar: ['افتح الورشة', 'الورشة', 'ورشة', 'هولوغرام', 'الورشة الهولوغرام'], en: ['open the workshop', 'workshop', 'hologram'] },
+  { id: 'memory',      ar: ['وريني الذاكرة', 'الذاكرة', 'خزنة الذاكرة', 'ذكريات'],           en: ['show me the memory', 'memory', 'memory vault'] },
+  { id: 'security',    ar: ['أخبار الأمان', 'الأمان', 'مصفوفة الأمان', 'حالة الأمان'],         en: ['security news', 'security', 'security matrix'] },
+  { id: 'training',    ar: ['التدريب', 'التدريب الذاتي', 'حالة التدريب'],                       en: ['training', 'self training', 'training status'] },
+  { id: 'swarm',       ar: ['السرب', 'تحكم السرب', 'حالة السرب'],                                en: ['swarm', 'swarm control', 'swarm status'] },
+  { id: 'engineering', ar: ['مختبر الهندسة', 'الهندسة', 'مختبر'],                                en: ['engineering lab', 'engineering', 'lab'] },
+  { id: 'skills',      ar: ['المهارات', 'ساحة المهارات', 'حالة المهارات'],                      en: ['skills', 'skill forge', 'skills status'] },
+];
+
+const CLOSE_PATTERNS = {
+  ar: ['اقفل', 'اقفل النافذة', 'اقفلها', 'اغلق', 'اقفل الورشة', 'اقفل الذاكرة', 'اقفل الأمان', 'ارجع', 'ارجع للوحة', 'العودة', 'إغلاق'],
+  en: ['close', 'close the window', 'close it', 'go back', 'back to home', 'back', 'dismiss'],
 };
 
-function detectMood(text) {
-  for (const [keyword, mood] of Object.entries(moodKeywords)) {
-    if (text.includes(keyword)) return mood;
-  }
-  return null; // autoMood من الـLLM
-}
-
-// ─── Overlay Detection ──────────────────────────────────────────────────────────
-const overlayKeywords = {
-  'ورشة': 'workshop', 'هولوغرام': 'workshop', 'workshop': 'workshop',
-  'ذاكرة': 'memory', 'memory': 'memory',
-  'أمان': 'security', 'security': 'security',
-  'تدريب': 'training', 'training': 'training',
-  'سرب': 'swarm', 'swarm': 'swarm',
-  'هندسة': 'engineering', 'engineering': 'engineering',
-  'ليلي': 'night-shift', 'night': 'night-shift',
-  'صوت': 'voice', 'voice': 'voice',
-  'مهارات': 'skills', 'skills': 'skills',
-  'تحليلات': 'analytics', 'analytics': 'analytics',
-  'سجلات': 'logs', 'logs': 'logs',
-  'آيفون': 'iphone', 'iphone': 'iphone',
-  'إعدادات': 'settings', 'settings': 'settings',
-  'حول': 'about', 'about': 'about',
-};
-
-function detectOverlay(text) {
-  for (const [keyword, overlay] of Object.entries(overlayKeywords)) {
-    if (text.includes(keyword)) return overlay;
+function detectHologramOpen(text) {
+  const l = text.toLowerCase();
+  for (const p of OPEN_PATTERNS) {
+    if (p.ar.some((k) => l.includes(k)) || p.en.some((k) => l.includes(k))) return p.id;
   }
   return null;
+}
+
+function detectHologramClose(text) {
+  const l = text.toLowerCase();
+  return CLOSE_PATTERNS.ar.some((k) => l.includes(k)) || CLOSE_PATTERNS.en.some((k) => l.includes(k));
 }
 
 // ─── Wake Response ──────────────────────────────────────────────────────────────
@@ -106,16 +102,19 @@ async function wakeResponse(lang) {
 // ─── Voice Loop Hook ────────────────────────────────────────────────────────────
 export function useVoiceLoop() {
   const navigate = useNavigate();
-  const { voiceEnabled, lang, setAwake, setRoutineModal, sendChat, addToast, setVoiceEnabled, setActiveOverlay, setMood } = useJasperStore();
+  const { voiceEnabled, lang, setAwake, setRoutineModal, sendChat, addToast, setVoiceEnabled, openHologram, closeHologram, autoMood } = useJasperStore();
   const recRef = useRef(null);
-  const wasAwakeRef = useRef(false);
 
   useEffect(() => {
-    if (!voiceEnabled) { try { recRef.current?.stop(); } catch {} return; }
+    if (!voiceEnabled) { try { recRef.current?.stop(); } catch {} useJasperStore.getState().setVoiceState('idle'); return; }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { addToast('warning', 'Web Speech API unavailable'); setVoiceEnabled(false); return; }
     const rec = new SR();
     rec.continuous = true; rec.interimResults = false; rec.lang = lang === 'ar' ? 'ar-EG' : 'en-US';
+
+    // Mic is live → the waveform shows "listening"
+    useJasperStore.getState().setVoiceState('listening');
+
     rec.onresult = async (ev) => {
       const txt = ev.results[ev.results.length - 1][0].transcript.trim();
       const l = txt.toLowerCase();
@@ -128,31 +127,43 @@ export function useVoiceLoop() {
         if (!isAwake) {
           setAwake(true);
           await wakeResponse(lang);
-          return;
+        } else {
+          playHudTone('wake');
         }
-        // Already awake — just acknowledge
-        playHudTone('wake');
         return;
       }
 
-      // ─── 2. Overlay detection (open pages by voice) ─────────────────────
-      const overlay = detectOverlay(txt);
-      if (overlay) {
-        setActiveOverlay(overlay);
-        addToast('info', `فتح ${overlay}`);
+      // ─── 2. Close hologram (voice) ──────────────────────────────────────
+      if (detectHologramClose(txt)) {
+        const { activeOverlay } = useJasperStore.getState();
+        if (activeOverlay) {
+          closeHologram();
+          playHudTone('ping');
+          speakText(lang === 'ar' ? 'تم الإغلاق.' : 'Closed.', lang);
+        } else {
+          navigate('/');
+        }
+        return;
+      }
+
+      // ─── 3. Open hologram (voice-triggered, read-only) ──────────────────
+      const holo = detectHologramOpen(txt);
+      if (holo) {
+        openHologram(holo);
         playHudTone('ping');
+        speakText(lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}.` : `Opened ${HOLOGRAMS[holo].label.en}.`, lang);
         return;
       }
 
-      // ─── 3. AutoMood detection ──────────────────────────────────────────
-      const mood = detectMood(txt);
+      // ─── 4. Auto-Mood (analyze words + tone) ────────────────────────────
+      const mood = detectMood(txt, lang);
       if (mood) {
-        setMood(mood);
+        autoMood(txt);
         playHudTone('ping');
         return;
       }
 
-      // ─── 4. Routine commands ────────────────────────────────────────────
+      // ─── 5. Routine commands ────────────────────────────────────────────
       if (l.includes('صباح الخير') || l.includes('good morning')) {
         playHudTone('wake'); setAwake(true); setRoutineModal('morning');
         speakText(lang === 'ar' ? 'صباح النور يا يوسف، كل الأنظمة جاهزة.' : 'Good morning, sir.', lang);
@@ -161,16 +172,14 @@ export function useVoiceLoop() {
         setRoutineModal('evening'); setAwake(false);
         speakText(lang === 'ar' ? 'تصبح على خير.' : 'Good night, sir.', lang);
       }
-      else if (l.includes('ارجع') || l.includes('home')) {
-        playHudTone('ping'); navigate('/');
-      }
-      // ─── 5. Fallback: LLM chat ──────────────────────────────────────────
+      // ─── 6. Fallback: LLM chat (also runs Auto-Mood inside sendChat) ────
       else {
         const rep = await sendChat(txt);
         speakText(rep.slice(0, 160), lang);
       }
     };
+
     try { rec.start(); recRef.current = rec; } catch {}
-    return () => { try { rec.stop(); } catch {} };
+    return () => { try { rec.stop(); } catch {} useJasperStore.getState().setVoiceState('idle'); };
   }, [voiceEnabled, lang]);
 }

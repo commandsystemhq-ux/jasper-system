@@ -67,8 +67,7 @@ export function scanText(text) {
  * every multi-tenant query MUST filter by organization_id / branch_id.
  */
 export const TENANTS = [
-  { org: 'org_stark_industries', branches: 4, isolation: 'enforced', lastAudit: '2026-12-11' },
-  { org: 'org_wayne_enterprises', branches: 2, isolation: 'enforced', lastAudit: '2026-12-11' },
-  { org: 'org_oscorp', branches: 3, isolation: 'enforced', lastAudit: '2026-12-10' },
-  { org: 'org_demo_sandbox', branches: 1, isolation: 'review', lastAudit: '2026-12-08' },
+  { org: 'org_jasper_core', branches: 1, isolation: 'enforced', lastAudit: 'live' },
+  { org: 'org_jasper_swarm', branches: 4, isolation: 'enforced', lastAudit: 'live' },
+  { org: 'org_jasper_skills', branches: 6, isolation: 'enforced', lastAudit: 'live' },
 ];

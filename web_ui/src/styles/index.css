@@ -104,15 +104,15 @@
 
 /*
  * ── Reactor states (pure CSS, no JS animation library) ─────────────────────
- *  .glow-stark        → static HUD glow for any panel/button.
+ *  .glow-arc        → static HUD glow for any panel/button.
  *  .reactor-alive     → idle heartbeat (1.8s).
  *  .reactor-talking   → fast pulse (0.35s) while Jasper is speaking.
- *  .stark-particle    → tiny spark orbiting the reactor centre.
+ *  .arc-particle    → tiny spark orbiting the reactor centre.
  *                       Orbit radius is set per particle via --orbit-r.
  * NOTE: the CRT scanlines are NOT here — they live in <ScanlineOverlay/>
  * so there is exactly ONE scanline layer (a second one doubles the lines).
  */
-.glow-stark {
+.glow-arc {
   box-shadow:
     0 0 15px rgba(0, 217, 255, 0.5),
     inset 0 0 10px rgba(0, 217, 255, 0.3);
@@ -147,7 +147,7 @@
   }
 }
 
-.stark-particle {
+.arc-particle {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -176,3 +176,67 @@
 body{background:#0a0a0a;font-family:"Cairo","Inter",sans-serif;}
 .hud-glow{box-shadow:0 0 18px var(--jasper-glow);border-color:var(--jasper-accent);}
 .accent-text{color:var(--jasper-accent);}
+
+/* Live audio waveform bars (CommandCenter) */
+@keyframes wave { from { transform: scaleY(0.12); } to { transform: scaleY(1); } }
+
+/*
+ * ── Hologram windows (on-demand, read-only, voice-triggered) ─────────────
+ *  .hologram-window → translucent, glowing, gently floating display panel.
+ *  .hologram-scan   → faint moving scanline over the content for a "projected" feel.
+ */
+.hologram-window {
+  border: 1px solid var(--jasper-accent);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(10, 14, 18, 0.92), rgba(8, 10, 14, 0.88));
+  box-shadow:
+    0 0 45px var(--jasper-glow),
+    inset 0 0 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+  animation: holoFloat 7s ease-in-out infinite;
+  position: relative;
+  overflow: hidden;
+}
+/* Top accent beam */
+.hologram-window::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 10%; right: 10%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--jasper-accent), transparent);
+  opacity: 0.8;
+}
+@keyframes holoFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.hologram-scan {
+  position: relative;
+}
+.hologram-scan::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 2px,
+    rgba(125, 243, 255, 0.02) 3px
+  );
+  animation: holoScan 8s linear infinite;
+}
+@keyframes holoScan {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 120px; }
+}
+/* Accessibility: respect reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .hologram-window,
+  .hologram-scan::after,
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
+}

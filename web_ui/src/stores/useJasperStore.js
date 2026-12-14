@@ -1,10 +1,40 @@
 import { create } from 'zustand';
+import { detectMood } from '../lib/moodEngine.js';
 
 export const MOOD_THEMES = {
   serious:     { color: '#00d9ff', glow: 'rgba(0, 217, 255, 0.35)' },
   friend:      { color: '#00ff88', glow: 'rgba(0, 255, 136, 0.35)' },
   philosopher: { color: '#aa00ff', glow: 'rgba(170, 0, 255, 0.35)' },
   sarcastic:   { color: '#ffaa00', glow: 'rgba(255, 170, 0, 0.35)' },
+};
+
+/**
+ * GUARDIANS — the silent background agents that run AUTONOMOUSLY.
+ * They are NOT manual buttons; they pulse quietly in the top bar.
+ *   swarm     → multi-agent research/architect/auditor
+ *   security  → OWASP + red-team verification
+ *   skills    → skill & tool forge
+ *   memory    → deep ChromaDB memory + project graph
+ */
+export const GUARDIANS = [
+  { id: 'swarm',    label: { ar: 'السرب',   en: 'Swarm' } },
+  { id: 'security', label: { ar: 'الأمان',  en: 'Security' } },
+  { id: 'skills',   label: { ar: 'المهارات', en: 'Skills' } },
+  { id: 'memory',   label: { ar: 'الذاكرة', en: 'Memory' } },
+];
+
+/**
+ * HOLOGRAMS — the on-demand read-only display windows.
+ * They open ONLY by voice (or the command palette) and close by voice or ✕.
+ */
+export const HOLOGRAMS = {
+  workshop:    { label: { ar: 'ورشة الهولوغرام', en: 'Hologram Workshop' }, icon: '◈' },
+  memory:      { label: { ar: 'خزنة الذاكرة',   en: 'Memory Vault' },      icon: '▤' },
+  security:    { label: { ar: 'مصفوفة الأمان',  en: 'Security Matrix' },   icon: '⊕' },
+  training:    { label: { ar: 'التدريب الذاتي',  en: 'Self-Training' },     icon: '⚡' },
+  swarm:       { label: { ar: 'تحكم السرب',      en: 'Swarm Control' },     icon: '⬡' },
+  engineering: { label: { ar: 'مختبر الهندسة',   en: 'Engineering Lab' },   icon: '⚙' },
+  skills:      { label: { ar: 'ساحة المهارات',  en: 'Skill Forge' },       icon: '✦' },
 };
 
 const DEFAULT_API_URL = 'https://vat-nicholas-charter-patches.trycloudflare.com';
@@ -51,6 +81,13 @@ export const useJasperStore = create((set, get) => ({
   apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
   wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false, activeOverlay: null,
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
+  // ── New: silent guardians (all running autonomously) ──
+  guardians: { swarm: true, security: true, skills: true, memory: true },
+  // ── New: Auto-Mood tracking ──
+  moodAuto: false,            // true = mood was set by the engine, not a manual click
+  lastMoodReason: null,       // the phrase that triggered the mood (for the UI)
+  // ── New: live voice state for the waveform ──
+  voiceState: 'idle',         // 'idle' | 'listening' | 'thinking' | 'speaking'
   messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
   systemStats: { ram_pct: null, load_1m: null, gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
@@ -58,12 +95,38 @@ export const useJasperStore = create((set, get) => ({
   insideJokes: [{ id: 1, context: 'OOM', joke: 'Bye Kaggle T4, Hello L40S 46GB!' }],
   setLang: (lang) => { localStorage.setItem('jasper_lang', lang); applyTheme(lang, get().mood); set({ lang }); },
   toggleLang: () => get().setLang(get().lang === 'ar' ? 'en' : 'ar'),
-  setMood: (mood) => {
-    localStorage.setItem('jasper_mood', mood); applyTheme(get().lang, mood); set({ mood });
-    get().addToast('info', `Mood: ${mood}`);
+  setMood: (mood, { auto = false, reason = null } = {}) => {
+    if (!mood || !MOOD_THEMES[mood]) return;
+    localStorage.setItem('jasper_mood', mood); applyTheme(get().lang, mood);
+    set({ mood, moodAuto: auto, lastMoodReason: reason });
+    if (auto) {
+      const { lang } = get();
+      const label = { serious: 'جاد', friend: 'صديق', philosopher: 'فيلسوف', sarcastic: 'ساخر' }[mood] || mood;
+      get().addToast('info', lang === 'ar' ? `المزاج تلقائياً: ${label}` : `Auto-mood: ${label}`);
+    } else {
+      get().addToast('info', `Mood: ${mood}`);
+    }
     const { apiUrl, apiKey } = get();
     if (apiUrl) fetch(`${apiUrl}/api/mood`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey }, body: JSON.stringify({ mood }) }).catch(() => {});
   },
+  // ── Auto-Mood: analyze Youssef's words/tone and set the mood automatically ──
+  autoMood: (text) => {
+    const detected = detectMood(text, get().lang);
+    if (detected && detected !== get().mood) {
+      get().setMood(detected, { auto: true, reason: (text || '').slice(0, 40) });
+      return detected;
+    }
+    return null;
+  },
+  setVoiceState: (voiceState) => set({ voiceState }),
+  // ── Hologram windows: open / close the on-demand read-only displays ──
+  openHologram: (id) => {
+    if (!HOLOGRAMS[id]) return;
+    set({ activeOverlay: id });
+    const { lang, addToast } = get();
+    addToast('info', lang === 'ar' ? `هولوغرام: ${HOLOGRAMS[id].label.ar}` : `Hologram: ${HOLOGRAMS[id].label.en}`);
+  },
+  closeHologram: () => set({ activeOverlay: null }),
   setApiConfig: (apiUrl, apiKey) => {
     const clean = (apiUrl || '').trim().replace(/\/$/, '');
     localStorage.setItem('jasper_api_url', clean); localStorage.setItem('jasper_api_key', apiKey || '');
@@ -101,7 +164,7 @@ export const useJasperStore = create((set, get) => ({
           if (msg.system) set({ systemStats: msg.system });
           if (msg.state) set((s) => ({ reactorState: s.isAwake ? (msg.state.reactor || 'idle') : 'sleep', feed: msg.state.feed?.length ? msg.state.feed : s.feed, training: { ...s.training, ...(msg.state.training || {}) } }));
           if (msg.type === 'chat_step' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, steps: [...(m.steps || []), msg.step] } : m) }));
-          if (msg.type === 'chat_done' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle' }));
+          if (msg.type === 'chat_done' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
         } catch {}
       };
     } catch { set({ wsConnected: false }); }
@@ -123,10 +186,12 @@ export const useJasperStore = create((set, get) => ({
   },
   sendChat: async (message, webSearch = false) => {
     const { apiUrl, apiKey, mood, lang } = get();
-    set((s) => ({ messages: [...s.messages.slice(-20), { role: 'user', text: message, ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: true, reactorState: 'thinking' }));
+    // ── Auto-Mood: analyze the user's words/tone before sending ──
+    get().autoMood(message);
+    set((s) => ({ messages: [...s.messages.slice(-20), { role: 'user', text: message, ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: true, reactorState: 'thinking', voiceState: 'thinking' }));
     if (!apiUrl) {
       const fb = lang === 'ar' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u062d\u0644\u064a \u0645\u0641\u0639\u0644. \u0627\u0631\u0628\u0637 \u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u064a\u0631\u0641\u0631!' : 'Local fallback mode.';
-      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: fb, ts: 'LOCAL' }], chatLoading: false, reactorState: 'idle' }));
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: fb, ts: 'LOCAL' }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return fb;
     }
     try {
@@ -144,7 +209,7 @@ export const useJasperStore = create((set, get) => ({
             if (jr.ok) {
               const jd = await jr.json();
               if (jd.done) {
-                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: jd.reply || 'Done.', steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle' }));
+                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: jd.reply || 'Done.', steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
                 return jd.reply || '';
               } else if (Array.isArray(jd.steps)) {
                 set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, steps: jd.steps } : m) }));
@@ -154,11 +219,11 @@ export const useJasperStore = create((set, get) => ({
         }
       }
       const reply = d.reply || 'No response';
-      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'idle' }));
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return reply;
     } catch {
       const err = lang === 'ar' ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0644\u0633\u064a\u0631\u0641\u0631.' : 'Server unreachable.';
-      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: err, ts: 'ERR' }], chatLoading: false, reactorState: 'idle' }));
+      set((s) => ({ messages: [...s.messages, { role: 'assistant', text: err, ts: 'ERR' }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return err;
     }
   },

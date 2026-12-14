@@ -118,8 +118,14 @@ export async function speakText(text, lang = 'ar') {
               }
             } catch {}
           }
-          audio.play().catch(() => {});
-          audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; stopLevelLoop(); finish(); };
+          const cleanupAudio = () => {
+            URL.revokeObjectURL(url);
+            if (currentAudio === audio) currentAudio = null;
+            stopLevelLoop();
+            finish();
+          };
+          audio.onended = cleanupAudio;
+          audio.play().catch(cleanupAudio); // autoplay blocked → never stuck on "speaking"
           return;
         }
       }
@@ -262,7 +268,23 @@ export function useVoiceLoop() {
         return;
       }
 
-      // ─── 2. Close hologram (voice) ──────────────────────────────────────
+      // ─── 2. Hidden-camera vision control (voice, no mouse) ──────────────
+      const VISION_ON = ['افتح الكاميرا', 'شغل الكاميرا', 'شغل الرؤية', 'افتح الرؤية', 'enable vision', 'camera on'];
+      const VISION_OFF = ['اقفل الكاميرا', 'وقف الكاميرا', 'وقف الرؤية', 'اقفل الرؤية', 'disable vision', 'camera off'];
+      if (VISION_ON.some((k) => l.includes(k))) {
+        useJasperStore.getState().setVisionActive(true);
+        playHudTone('ping');
+        speakText(lang === 'ar' ? 'الرؤية نشطة.' : 'Vision active.', lang);
+        return;
+      }
+      if (VISION_OFF.some((k) => l.includes(k))) {
+        useJasperStore.getState().setVisionActive(false);
+        playHudTone('ping');
+        speakText(lang === 'ar' ? 'تم قفل الكاميرا.' : 'Camera locked.', lang);
+        return;
+      }
+
+      // ─── 3. Close hologram (voice) ──────────────────────────────────────
       if (detectHologramClose(txt)) {
         const { activeOverlay } = useJasperStore.getState();
         if (activeOverlay) {

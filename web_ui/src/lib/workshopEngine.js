@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 /* ────────────────────────────── Public constants ────────────────────────────── */
 
@@ -41,6 +42,7 @@ export const PAINTS = {
 export const MODELS = {
   suit: { label: 'Suit', camera: [4.6, 2.6, 6.4], target: [0, 1.4, 0] },
   reactor: { label: 'Arc Reactor', camera: [0, 1.6, 5.2], target: [0, 1.4, 0] },
+  stl: { label: 'CAD', camera: [3.2, 2.1, 4.4], target: [0, 1.3, 0] },
 };
 
 const CYAN = 0x00d9ff;
@@ -218,6 +220,60 @@ function buildReactor() {
 
 const BUILDERS = { suit: buildSuit, reactor: buildReactor };
 
+/**
+ * Split a non-indexed STL geometry into connected components
+ * (triangles sharing vertices are one component). Each component becomes
+ * an explodable "part" — a real disassemble for multi-piece CAD models.
+ * @param {THREE.BufferGeometry} geo
+ * @returns {THREE.BufferGeometry[]}
+ */
+function splitSTLComponents(geo) {
+  const pos = geo.attributes.position;
+  const n = Math.floor(pos.count / 3);
+  if (n === 0) return [];
+
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+
+  const firstTri = new Map(); // vertex key → first triangle index
+  for (let t = 0; t < n; t++) {
+    for (let k = 0; k < 3; k++) {
+      const i = t * 3 + k;
+      const vk = `${pos.getX(i).toFixed(4)}|${pos.getY(i).toFixed(4)}|${pos.getZ(i).toFixed(4)}`;
+      const first = firstTri.get(vk);
+      if (first === undefined) firstTri.set(vk, t);
+      else union(first, t);
+    }
+  }
+
+  const groups = new Map();
+  for (let t = 0; t < n; t++) {
+    const r = find(t);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(t);
+  }
+  if (groups.size <= 1) return [geo]; // single solid — no copy needed
+
+  const out = [];
+  for (const tris of groups.values()) {
+    const g = new THREE.BufferGeometry();
+    const arr = new Float32Array(tris.length * 9);
+    tris.forEach((t, j) => {
+      for (let k = 0; k < 3; k++) {
+        const i = t * 3 + k;
+        arr[j * 9 + k * 3] = pos.getX(i);
+        arr[j * 9 + k * 3 + 1] = pos.getY(i);
+        arr[j * 9 + k * 3 + 2] = pos.getZ(i);
+      }
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    out.push(g);
+  }
+  return out;
+}
+
 /* ─────────────────────────────────── Engine ─────────────────────────────────── */
 
 export class WorkshopEngine {
@@ -232,6 +288,7 @@ export class WorkshopEngine {
 
     // ── state (survives model rebuilds) ──
     this.modelName = null;
+    this.stlName = null; // real filename when a server CAD model is loaded
     this.paintName = 'classic';
     this.xrayTarget = 0;
     this.xrayCur = 0;
@@ -329,6 +386,8 @@ export class WorkshopEngine {
   setModel(name) {
     if (!BUILDERS[name] || name === this.modelName) return;
     this.modelName = name;
+    this.stlName = null;
+    this.root.rotation.set(0, 0, 0);
 
     // Remove + dispose the previous model.
     this.root.children.slice().forEach((c) => {
@@ -347,6 +406,114 @@ export class WorkshopEngine {
     this.setPaint(this.paintName);
     this._applyXray();
     this._refreshHighlight();
+  }
+
+  /**
+   * Load a REAL CAD model (.stl) from the server workspace.
+   * Splits it into connected components → each becomes an explodable part.
+   * @param {string} url  full download URL (/api/workspace/models/download?path=…)
+   * @param {string} name real filename (shown in the UI)
+   * @returns {Promise<{parts:number}>}
+   */
+  loadSTL(url, name) {
+    return new Promise((resolve, reject) => {
+      new STLLoader().load(
+        url,
+        (geo) => {
+          try {
+            this._applySTL(geo, name);
+            resolve({ parts: this.parts.length });
+          } catch (e) { reject(e); }
+        },
+        undefined,
+        (err) => reject(err || new Error('STL load failed')),
+      );
+    });
+  }
+
+  /** Normalize + stage a loaded STL geometry and rebuild the parts list. */
+  _applySTL(geo, name) {
+    // Remove + dispose the previous model.
+    this.root.children.slice().forEach((c) => {
+      this.root.remove(c);
+      this._disposeObject(c);
+    });
+    this.selectedId = null;
+    this.hoverId = null;
+
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    const size = new THREE.Vector3(); bb.getSize(size);
+    const center = new THREE.Vector3(); bb.getCenter(center);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const scale = 2.6 / maxDim;   // fit the model to ~2.6 stage units
+    const targetY = 1.3;          // hover centre of the stage
+
+    const comps = splitSTLComponents(geo);
+    this.parts = [];
+    if (comps.length > 1) {
+      // Multi-piece CAD: each connected component is a part with its own explode dir.
+      comps.forEach((cg, i) => {
+        cg.computeBoundingBox();
+        const cc = new THREE.Vector3(); cg.boundingBox.getCenter(cc);
+        cg.scale(scale, scale, scale);
+        cg.translate(-center.x * scale, targetY - center.y * scale, -center.z * scale);
+        cg.computeVertexNormals();
+        const dir = new THREE.Vector3(
+          (cc.x - center.x) * scale,
+          (cc.y - center.y) * scale,
+          (cc.z - center.z) * scale,
+        );
+        if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0);
+        dir.normalize().multiplyScalar(0.9);
+        dir.y += 0.25; // slight lift so parts never sink into the grid
+        this.parts.push(part(`stl_part_${i + 1}`, `Part ${i + 1}`, [0, 0, 0], [dir.x, dir.y, dir.z], [mesh(cg, 'primary')]));
+      });
+    } else {
+      // Single solid: one part that lifts off the stage when disassembled.
+      const cg = comps[0] || geo;
+      cg.scale(scale, scale, scale);
+      cg.translate(-center.x * scale, targetY - center.y * scale, -center.z * scale);
+      cg.computeVertexNormals();
+      this.parts.push(part('stl_model', name, [0, 0, 0], [0, 1.0, 0], [mesh(cg, 'primary')]));
+    }
+
+    this.parts.forEach((p) => this.root.add(p));
+    this.pickables = [];
+    this.root.traverse((o) => o.isMesh && this.pickables.push(o));
+
+    this.modelName = 'stl';
+    this.stlName = name;
+    this.explodeTarget = 0; this.explodeCur = 0;
+    this.xrayTarget = 0; this.xrayCur = 0;
+    this.root.rotation.set(0, 0, 0);
+    this.resetCamera();
+    this._refreshHighlight();
+  }
+
+  /** Rotate the model around Y (gesture: pinch + drag). @param {number} angle radians */
+  rotateBy(angle) {
+    this.root.rotation.y += angle;
+  }
+
+  /** Dolly the camera (gesture: spread). @param {number} factor <1 zooms in */
+  zoomBy(factor) {
+    const f = THREE.MathUtils.clamp(factor, 0.5, 1.6);
+    const target = this.controls.target;
+    const offset = this.camera.position.clone().sub(target);
+    const len = THREE.MathUtils.clamp(offset.length() * f, this.controls.minDistance, this.controls.maxDistance);
+    offset.setLength(len);
+    this.camera.position.copy(target).add(offset);
+    this.controls.update();
+  }
+
+  /** Toggle disassemble/assemble (gesture: open palm). @returns {boolean} nowDisassembled */
+  toggleExplode() {
+    const on = this.explodeTarget > 0.5 ? 0 : 1;
+    this.setExplode(on);
+    // Single-mesh CAD: add the hologram x-ray glow while disassembled.
+    if (this.modelName === 'stl' && this.parts.length <= 1) this.setXray(on ? 1 : 0);
+    return on === 1;
   }
 
   setPaint(name) {

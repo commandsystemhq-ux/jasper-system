@@ -1,49 +1,71 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef } from 'react';
 import { useJasperStore } from '../stores/useJasperStore.js';
+import { playHudTone } from './useVoice.js';
 
 /**
- * useHandGestures — Background gesture detection (camera hidden)
- * 
- * FEATURES:
- *  - Real-time hand tracking via MediaPipe Hands (video hidden)
- *  - PINCH (thumb + index) = CLICK at cursor position
- *  - FIST = Emergency Sleep
- *  - SWIPE L/R = Navigation
- *  - SPREAD = Zoom/Scale gesture
- *  - NO visual output — camera is fully hidden
+ * useHandGestures — 100% hidden background camera + gesture engine.
+ *
+ * PRIVACY MODEL:
+ *  - The <video> element is created in JS, NEVER rendered in the DOM,
+ *    display:none + muted. No camera preview box exists anywhere.
+ *  - `visionActive` (store) = camera running + gestures live.
+ *    false  → camera tracks are STOPPED (hard lock).
+ *
+ * GESTURE GRAMMAR (per spec):
+ *  - FIST → OPEN  (1×)            : vision ON  (immediate) + toast + ping
+ *  - FIST → OPEN  (2× in 2.5s)    : vision OFF — camera tracks stopped
+ *  - FIST held ≥ 2.5s             : emergency sleep (App.jsx)
+ *  - PINCH                  : air-cursor click (global)
+ *  - PINCH + drag (dx)        : rotate model (Hologram Workshop)
+ *  - SPREAD (delta)           : zoom in/out (Hologram Workshop)
+ *  - OPEN PALM (stable, no fist): toggle disassemble/assemble (Workshop)
+ *  - SWIPE L/R                : navigation
+ *
+ * Emitted gesture objects: { type, ...payload } via the onGesture callback.
  */
 export function useHandGestures(onGesture) {
-  const { gestureEnabled, setGestureEnabled, addToast, lang } = useJasperStore();
-  const [gestureLabel, setGestureLabel] = useState('');
-
-  const lastSwipeX = useRef(null);
-  const lastTrigger = useRef(0);
-
-  // ─── Air Cursor: dispatch click at screen position ──────────────────────
-  const dispatchClick = useCallback((x, y) => {
-    const sx = x * window.innerWidth;
-    const sy = y * window.innerHeight;
-    const el = document.elementFromPoint(sx, sy);
-    if (el) {
-      el.dispatchEvent(new MouseEvent('click', {
-        bubbles: true, cancelable: true, view: window,
-        clientX: sx, clientY: sy,
-      }));
-    }
-  }, []);
+  const visionActive = useJasperStore((s) => s.visionActive);
+  const onGestureRef = useRef(onGesture);
+  onGestureRef.current = onGesture;
 
   useEffect(() => {
-    if (!gestureEnabled) {
-      setGestureLabel('');
-      return;
-    }
-    if (window.innerWidth < 768) {
-      addToast('info', lang === 'ar' ? 'الإيماءات معطلة على الموبايل' : 'Gestures off on mobile');
-      setGestureEnabled(false);
-      return;
-    }
+    const store = () => useJasperStore.getState();
+    const { addToast, lang } = store();
+    const isMobile = window.innerWidth < 768;
 
-    let active = true, stream = null, rafId = null;
+    if (isMobile) {
+      if (visionActive) {
+        store().setVisionActive(false);
+        addToast('info', lang === 'ar' ? 'الإيماءات معطلة على الموبايل' : 'Gestures off on mobile');
+      }
+      return undefined;
+    }
+    if (!visionActive) return undefined;
+
+    let active = true, stream = null, rafId = null, hands = null, vid = null;
+
+    // ── gesture state (refs inside the effect) ─────────────────────────────
+    const lastOpen = { t: 0 };            // last FIST→OPEN transition (double detection)
+    const fist = { start: null, fired: false };
+    let lastPinch = null;                 // {x, y} normalized, mirrored
+    let lastSpread = null;                // last spread distance
+    let lastSwipeX = null;
+    let lastTrigger = 0;
+    const openPalm = { stable: 0, fired: false };
+    let prevFist = false;
+
+    // ─── Air Cursor: dispatch click at screen position ──────────────────────
+    const dispatchClick = (x, y) => {
+      const sx = x * window.innerWidth;
+      const sy = y * window.innerHeight;
+      const el = document.elementFromPoint(sx, sy);
+      if (el) {
+        el.dispatchEvent(new MouseEvent('click', {
+          bubbles: true, cancelable: true, view: window,
+          clientX: sx, clientY: sy,
+        }));
+      }
+    };
 
     async function init() {
       try {
@@ -56,17 +78,19 @@ export function useHandGestures(onGesture) {
           });
         }
         stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
-        // Video element: fully hidden, never rendered in DOM
-        const vid = document.createElement('video');
+
+        // Video element: created in JS, fully hidden, NEVER rendered in the DOM.
+        vid = document.createElement('video');
+        vid.muted = true;
         vid.style.display = 'none';
         vid.style.position = 'absolute';
         vid.style.opacity = '0';
         vid.style.pointerEvents = 'none';
-        vid.style.zIndex = '-1';
-        vid.srcObject = stream; vid.playsInline = true;
+        vid.srcObject = stream;
+        vid.playsInline = true;
         await vid.play();
 
-        const hands = new window.Hands({
+        hands = new window.Hands({
           locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`,
         });
         hands.setOptions({
@@ -79,53 +103,99 @@ export function useHandGestures(onGesture) {
         hands.onResults((res) => {
           if (!active) return;
           const lm = res.multiHandLandmarks?.[0];
+          const now = Date.now();
           if (!lm) {
-            setGestureLabel('NO_HAND');
+            prevFist = false;
+            fist.start = null; fist.fired = false;
+            openPalm.stable = 0; openPalm.fired = false;
+            lastPinch = null; lastSpread = null;
             return;
           }
 
           const thumb = lm[4], idx = lm[8], mid = lm[12], wrist = lm[0];
           const pinch = Math.hypot(thumb.x - idx.x, thumb.y - idx.y);
           const open = Math.hypot(idx.y - wrist.y, mid.y - wrist.y);
-          const now = Date.now();
-          let g = 'TRACK';
+          const isFist = pinch > 0.055 && open < 0.22;
+          const isOpenPalm = open > 0.3 && pinch > 0.12;
 
-          // ─── AIR CURSOR: mirror X (camera is mirrored) ─────────────────
-          const cursorX = 1 - idx.x;
-          const cursorY = idx.y;
+          // ─── VISION CONTROL: FIST → OPEN transition ───────────────────────
+          if (prevFist && !isFist && open > 0.24) {
+            if (now - lastOpen.t < 2500) {
+              // 2× FIST→OPEN within 2.5s → hard lock: stop the camera itself
+              lastOpen.t = 0;
+              store().setVisionActive(false);
+              addToast('warning', lang === 'ar' ? 'الرؤية متوقفة — الكاميرا مقفلة' : 'Vision OFF — camera locked');
+            } else {
+              // 1× FIST→OPEN → vision ON immediately + ping
+              lastOpen.t = now;
+              store().setVisionActive(true);
+              playHudTone('ping');
+              addToast('success', lang === 'ar' ? 'الرؤية نشطة' : 'Vision ON');
+            }
+          }
+          prevFist = isFist;
 
-          // ─── GESTURE DETECTION ─────────────────────────────────────────
-          if (pinch < 0.055) {
-            g = 'PINCH';
-            if (now - lastTrigger.current > 250) {
-              lastTrigger.current = now;
-              dispatchClick(cursorX, cursorY);
-              onGesture?.({ type: 'pinch', x: cursorX, y: cursorY });
+          // ─── FIST HOLD ≥ 2.5s → emergency sleep ───────────────────────────
+          if (isFist) {
+            if (!fist.start) fist.start = now;
+            else if (now - fist.start > 2500 && !fist.fired) {
+              fist.fired = true;
+              onGestureRef.current?.({ type: 'fist_hold' });
             }
           } else {
-            if (open < 0.22) {
-              g = 'FIST';
-              if (now - lastTrigger.current > 1200) {
-                lastTrigger.current = now;
-                onGesture?.({ type: 'fist' });
+            fist.start = null;
+            fist.fired = false;
+          }
+
+          // ─── PINCH: air-cursor click + drag delta (rotate in workshop) ────
+          if (pinch < 0.055) {
+            const cx = 1 - idx.x; // mirror: camera is mirrored
+            const cy = idx.y;
+            if (lastPinch) {
+              const dx = cx - lastPinch.x;
+              if (Math.abs(dx) > 0.012) onGestureRef.current?.({ type: 'pinch_drag', dx });
+            }
+            lastPinch = { x: cx, y: cy };
+            if (now - lastTrigger > 250) {
+              lastTrigger = now;
+              dispatchClick(cx, cy);
+              onGestureRef.current?.({ type: 'pinch', x: cx, y: cy });
+            }
+          } else {
+            lastPinch = null;
+            // ─── SPREAD: zoom delta ─────────────────────────────────────────
+            if (pinch > 0.24) {
+              if (lastSpread !== null) {
+                const delta = pinch - lastSpread;
+                if (Math.abs(delta) > 0.02) onGestureRef.current?.({ type: 'spread', dist: pinch, delta });
               }
-            } else if (pinch > 0.24) {
-              g = 'SPREAD';
-              onGesture?.({ type: 'spread', dist: pinch });
+              lastSpread = pinch;
+            } else {
+              lastSpread = null;
             }
           }
 
-          // Swipe detection
-          if (lastSwipeX.current !== null && now - lastTrigger.current > 1000) {
-            const dx = idx.x - lastSwipeX.current;
+          // ─── OPEN PALM (stable, not right after a fist) → disassemble ─────
+          if (isOpenPalm) {
+            if (!openPalm.stable) openPalm.stable = now;
+            else if (now - openPalm.stable > 350 && !openPalm.fired && now - lastOpen.t > 700) {
+              openPalm.fired = true;
+              onGestureRef.current?.({ type: 'open_palm' });
+            }
+          } else {
+            openPalm.stable = 0;
+            openPalm.fired = false;
+          }
+
+          // ─── SWIPE L/R ────────────────────────────────────────────────────
+          if (lastSwipeX !== null && now - lastTrigger > 1000) {
+            const dx = idx.x - lastSwipeX;
             if (Math.abs(dx) > 0.16) {
-              g = dx > 0 ? 'SWIPE_L' : 'SWIPE_R';
-              lastTrigger.current = now;
-              onGesture?.({ type: g.toLowerCase() });
+              lastTrigger = now;
+              onGestureRef.current?.({ type: dx > 0 ? 'swipe_l' : 'swipe_r' });
             }
           }
-          lastSwipeX.current = idx.x;
-          setGestureLabel(g);
+          lastSwipeX = idx.x;
         });
 
         const loop = async () => {
@@ -137,8 +207,8 @@ export function useHandGestures(onGesture) {
         };
         loop();
       } catch {
-        addToast('warning', 'Camera unavailable');
-        setGestureEnabled(false);
+        addToast('warning', lang === 'ar' ? 'الكاميرا غير متاحة — الرؤية متوقفة' : 'Camera unavailable — vision off');
+        store().setVisionActive(false);
       }
     }
 
@@ -146,9 +216,11 @@ export function useHandGestures(onGesture) {
     return () => {
       active = false;
       if (rafId) cancelAnimationFrame(rafId);
+      try { hands?.close(); } catch {}
       stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
     };
-  }, [gestureEnabled]);
+  }, [visionActive]);
 
-  return { gestureLabel };
+  return { visionActive };
 }

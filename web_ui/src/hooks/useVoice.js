@@ -3,6 +3,58 @@ import { useNavigate } from 'react-router-dom';
 import { useJasperStore, HOLOGRAMS } from '../stores/useJasperStore.js';
 import { detectMood } from '../lib/moodEngine.js';
 
+// ─── Live audio level (Web Audio API AnalyserNode) ────────────────────────────
+// audioBus.level (0..1) is updated EVERY FRAME while TTS / mic audio flows.
+// ArcReactor + Waveform read it via their own rAF loops → zero React re-renders.
+export const audioBus = { level: 0 };
+
+let audioCtx = null;
+let analyser = null;
+let freqBuf = null;
+let levelRaf = 0;
+let levelFrame = 0;
+let currentAudio = null; // last TTS <audio> element (cancelled on new speech)
+
+function getAnalyser() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (!analyser) {
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.72;
+    freqBuf = new Uint8Array(analyser.frequencyBinCount);
+  }
+  return analyser;
+}
+
+function startLevelLoop() {
+  if (levelRaf || !analyser) return;
+  levelFrame = 0;
+  const tick = () => {
+    if (!analyser) return;
+    analyser.getByteFrequencyData(freqBuf);
+    let sum = 0;
+    for (let i = 0; i < freqBuf.length; i++) sum += freqBuf[i];
+    const raw = sum / freqBuf.length / 255;
+    audioBus.level = Math.min(1, Math.pow(raw * 1.9, 1.25));
+    levelFrame++;
+    if (levelFrame % 6 === 0) {
+      try { useJasperStore.getState().setAudioLevel(audioBus.level); } catch {}
+    }
+    levelRaf = requestAnimationFrame(tick);
+  };
+  levelRaf = requestAnimationFrame(tick);
+}
+
+function stopLevelLoop() {
+  if (levelRaf) cancelAnimationFrame(levelRaf);
+  levelRaf = 0;
+  audioBus.level = 0;
+  try { useJasperStore.getState().setAudioLevel(0); } catch {}
+}
+
 export function playHudTone(type = 'ping') {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -29,6 +81,9 @@ export async function speakText(text, lang = 'ar') {
   store.setVoiceState('speaking');
   const { apiUrl, apiKey } = store;
 
+  // Cancel any previous TTS so lines never overlap.
+  if (currentAudio) { try { currentAudio.pause(); currentAudio = null; } catch {} }
+
   const finish = () => { useJasperStore.getState().setVoiceState('idle'); };
 
   // Try server TTS first (natural Egyptian voice)
@@ -43,8 +98,20 @@ export async function speakText(text, lang = 'ar') {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
+        currentAudio = audio;
+        // Route TTS through the AnalyserNode → live audioLevel drives the Arc Reactor.
+        const an = getAnalyser();
+        if (an) {
+          try {
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+            const src = audioCtx.createMediaElementSource(audio);
+            src.connect(an);
+            an.connect(audioCtx.destination);
+            startLevelLoop();
+          } catch {}
+        }
         audio.play().catch(() => {});
-        audio.onended = () => { URL.revokeObjectURL(url); finish(); };
+        audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; stopLevelLoop(); finish(); };
         return;
       }
     } catch { /* fall through to browser */ }
@@ -97,6 +164,59 @@ function detectHologramClose(text) {
 async function wakeResponse(lang) {
   playHudTone('wake');
   await speakText(lang === 'ar' ? 'نعم يا أستاذ يوسف؟' : 'Yes, sir?', lang);
+}
+
+// ─── Smart wake-up briefing (GET /api/briefing) ────────────────────────────────
+// Two clear Egyptian lines: L40S temp + VRAM, last git commit, last training.
+let lastBriefingTs = 0;
+
+export async function fetchBriefing() {
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) return null;
+  try {
+    const r = await fetch(`${apiUrl}/api/briefing`, { headers: { 'x-jasper-key': apiKey } });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d && d.ok ? d : null;
+  } catch { return null; }
+}
+
+export function briefingLines(data, lang) {
+  const gpu = data?.gpu || {};
+  const temp = gpu.temp_c != null ? `${Math.round(gpu.temp_c)}` : null;
+  const vram = gpu.vram_used_mb != null ? `${Math.round(gpu.vram_used_mb / 1024)}` : null;
+  const commit = data?.last_commit?.subject ? String(data.last_commit.subject).slice(0, 48) : null;
+  const train = data?.last_training || {};
+  const hasTrain = Object.keys(train).length > 0;
+  const loss = train.final_loss != null ? ` (loss ${Number(train.final_loss).toFixed(2)})` : '';
+
+  if (lang === 'en') {
+    return [
+      `Good morning, sir! The L40S is at ${temp ?? 'steady'} degrees with ${vram ?? 'stable'} GB of VRAM in use${commit ? `, and the last commit was "${commit}"` : ''}.`,
+      hasTrain ? `The last training run finished successfully${loss} — all systems are ready.` : 'No new training report yet — all systems are ready.',
+    ];
+  }
+  return [
+    `صباح النور يا يوسف! الـ L40S حرارتها ${temp ?? 'مستقرة'} درجة${vram ? ` والذاكرة مستخدمة ${vram} جيجا` : ''}${commit ? `، وآخر كوميّت كان "${commit}"` : ''}.`,
+    hasTrain ? `وأخر تدريب خلص بنجاح${loss} — كل الأنظمة جاهزة يا أستاذ.` : 'ومفيش تقرير تدريب جديد لسه — كل الأنظمة جاهزة يا أستاذ.',
+  ];
+}
+
+/**
+ * Fetch + speak + return the morning briefing lines.
+ * Deduped: never speaks twice within 60s (wake sequence + routine + voice can all fire).
+ */
+export async function runMorningBriefing({ speak = true } = {}) {
+  const { lang } = useJasperStore.getState();
+  const data = await fetchBriefing();
+  const lines = data
+    ? briefingLines(data, lang)
+    : [lang === 'ar' ? 'صباح النور يا يوسف، كل الأنظمة جاهزة.' : 'Good morning, sir. All systems ready.'];
+  if (speak && Date.now() - lastBriefingTs > 60000) {
+    lastBriefingTs = Date.now();
+    speakText(lines.join(' '), lang);
+  }
+  return lines;
 }
 
 // ─── Voice Loop Hook ────────────────────────────────────────────────────────────
@@ -166,7 +286,7 @@ export function useVoiceLoop() {
       // ─── 5. Routine commands ────────────────────────────────────────────
       if (l.includes('صباح الخير') || l.includes('good morning')) {
         playHudTone('wake'); setAwake(true); setRoutineModal('morning');
-        speakText(lang === 'ar' ? 'صباح النور يا يوسف، كل الأنظمة جاهزة.' : 'Good morning, sir.', lang);
+        runMorningBriefing({ speak: true }); // speaks the 2 Egyptian briefing lines
       }
       else if (l.includes('نام') || l.includes('sleep')) {
         setRoutineModal('evening'); setAwake(false);
@@ -180,6 +300,27 @@ export function useVoiceLoop() {
     };
 
     try { rec.start(); recRef.current = rec; } catch {}
-    return () => { try { rec.stop(); } catch {} useJasperStore.getState().setVoiceState('idle'); };
+
+    // Feed the mic into the AnalyserNode (NOT connected to destination → zero
+    // feedback) so the Arc Reactor pulses with real voice frequencies.
+    let micStream = null;
+    (async () => {
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const an = getAnalyser();
+        if (an && audioCtx) {
+          if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+          audioCtx.createMediaStreamSource(micStream).connect(an);
+          startLevelLoop();
+        }
+      } catch {}
+    })();
+
+    return () => {
+      try { rec.stop(); } catch {}
+      if (micStream) micStream.getTracks().forEach((t) => t.stop());
+      stopLevelLoop();
+      useJasperStore.getState().setVoiceState('idle');
+    };
   }, [voiceEnabled, lang]);
 }

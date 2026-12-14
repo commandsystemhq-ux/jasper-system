@@ -48,7 +48,7 @@ function GuardianPulse() {
 }
 
 export default function Layout() {
-  const { lang, toggleLang, isAwake, setAwake, setRoutineModal, wsConnected, systemStats, voiceEnabled, setVoiceEnabled } = useJasperStore();
+  const { lang, toggleLang, isAwake, setAwake, setRoutineModal, wsConnected, systemStats, voiceEnabled, setVoiceEnabled, visionActive, setVisionActive } = useJasperStore();
   const [installPrompt, setInstallPrompt] = useState(null);
   const [now, setNow] = useState(() => new Date());
 
@@ -86,6 +86,18 @@ export default function Layout() {
           <GuardianPulse />
 
           <span className="flex-1" />
+
+          {/* Hidden-camera vision HUD (tiny, elegant — click to re-arm when locked) */}
+          <button
+            onClick={() => setVisionActive(!visionActive)}
+            title={visionActive
+              ? (lang === 'ar' ? 'الكاميرا الخفية نشطة — قبضة ثم فتح مرتين = قفل' : 'Hidden camera live — Fist→Open ×2 = lock')
+              : (lang === 'ar' ? 'الكاميرا مقفلة — اضغط للتشغيل' : 'Camera locked — click to enable')}
+            className={`flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full border transition ${visionActive ? 'border-emerald-500/50 text-emerald-300 bg-emerald-500/10' : 'border-zinc-700 text-zinc-500 hover:text-zinc-300'}`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${visionActive ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`} />
+            <span className="hidden sm:inline">{visionActive ? (lang === 'ar' ? 'الرؤية نشطة' : 'Vision ON') : (lang === 'ar' ? 'الرؤية متوقفة' : 'Vision OFF')}</span>
+          </button>
 
           {/* Voice toggle (small, subtle) */}
           <button

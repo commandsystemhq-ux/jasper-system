@@ -8,6 +8,7 @@ import { ErrorBoundary, LoadingSpinner, ToastContainer, MomentOverlay, RoutineMo
 import { useJasperStore, HOLOGRAMS } from './stores/useJasperStore.js';
 import { useVoiceLoop } from './hooks/useVoice.js';
 import { useHandGestures } from './hooks/useGestures.jsx';
+import { gestureBus } from './lib/gestureBus.js';
 
 const HologramWorkshop = lazy(() => import('./pages/HologramWorkshop.jsx'));
 const MemoryVault = lazy(() => import('./pages/MemoryVault.jsx'));
@@ -18,9 +19,11 @@ function AppShell() {
   const [showWake, setShowWake] = useState(true);
 
   useVoiceLoop();
-  // Gestures run in background — no visual output
+  // Gestures run in the background (100% hidden camera) — no visual output.
+  // Vision ON/OFF is gesture-driven (Fist→Open ×1 / ×2) inside the hook.
   useHandGestures((g) => {
-    if (g.type === 'fist') { setAwake(false); addToast('warning', lang === 'ar' ? 'نوم طارئ (قبضة)' : 'Emergency Sleep (Fist)'); }
+    gestureBus.emit(g); // forward to pages that need it (HologramWorkshop…)
+    if (g.type === 'fist_hold') { setAwake(false); addToast('warning', lang === 'ar' ? 'نوم طارئ (قبضة مطوّلة)' : 'Emergency Sleep (Fist hold)'); }
   });
 
   useEffect(() => {

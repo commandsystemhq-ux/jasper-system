@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, CheckCircle2, AlertTriangle, Info, X, Sparkles, Sun, Moon, Hand, Cpu, Zap, Activity } from 'lucide-react';
 import { useJasperStore } from '../stores/useJasperStore.js';
-import { speakText, playHudTone } from '../hooks/useVoice.js';
+import { speakText, playHudTone, runMorningBriefing } from '../hooks/useVoice.js';
 import ArcReactor from './ArcReactor.jsx';
 
 export class ErrorBoundary extends Component {
@@ -59,6 +59,16 @@ export function MomentOverlay() {
 export function RoutineModal() {
   const { routineModal, setRoutineModal, lang, setAwake, addSharedMemory } = useJasperStore();
   const [doneText, setDoneText] = useState('');
+  const [briefing, setBriefing] = useState(null);
+
+  // Morning: pull the smart briefing (L40S temp/VRAM + last commit + last training)
+  useEffect(() => {
+    if (routineModal !== 'morning') return undefined;
+    let cancelled = false;
+    runMorningBriefing({ speak: true }).then((lines) => { if (!cancelled && lines) setBriefing(lines); });
+    return () => { cancelled = true; };
+  }, [routineModal]);
+
   if (!routineModal) return null;
   const isMorning = routineModal === 'morning';
   return (
@@ -71,7 +81,13 @@ export function RoutineModal() {
         {isMorning ? (
           <div className="space-y-3 text-sm text-zinc-300">
             <p className="accent-text font-semibold">{lang === 'ar' ? 'صباح النور يا يوسف! كيف كان نومك؟' : 'Good morning, sir. All 12 modules and L40S core are online.'}</p>
-            <div className="p-3 rounded bg-black/60 border border-zinc-800 text-xs space-y-1"><div>• GPU: NVIDIA L40S (46 GB VRAM) Ready</div><div>• Brain: jasper-brain (0.35s latency)</div><div>• Self-Training: QLoRA Pipeline Armed</div></div>
+            {briefing ? (
+              <div className="p-3 rounded bg-black/60 border border-zinc-800 text-xs space-y-1.5">
+                {briefing.map((line, i) => (<p key={i} className="leading-relaxed">{line}</p>))}
+              </div>
+            ) : (
+              <div className="p-3 rounded bg-black/60 border border-zinc-800 text-xs space-y-1"><div>• GPU: NVIDIA L40S (46 GB VRAM) Ready</div><div>• Brain: jasper-brain (0.35s latency)</div><div>• Self-Training: QLoRA Pipeline Armed</div></div>
+            )}
             <button onClick={() => { setAwake(true); setRoutineModal(null); }} className="w-full py-2 rounded bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text font-semibold">{lang === 'ar' ? 'ابدأ اليوم بكامل القوة' : 'Engage Full Systems'}</button>
           </div>
         ) : (
@@ -149,10 +165,13 @@ export function GestureOverlay({ landmarks, label }) {
 export function JarvisWakeSequence({ show, onDone }) {
   const lang = useJasperStore((s) => s.lang);
   const [phase, setPhase] = useState(0);
+  const [briefing, setBriefing] = useState(null);
 
   useEffect(() => {
-    if (!show) { setPhase(0); return; }
+    if (!show) { setPhase(0); setBriefing(null); return undefined; }
     playHudTone('wake');
+    // Smart wake-up briefing: speak + display 2 Egyptian lines (L40S + git + training)
+    runMorningBriefing({ speak: true }).then((lines) => { if (lines) setBriefing(lines); });
     const t1 = setTimeout(() => setPhase(1), 800);
     const t2 = setTimeout(() => setPhase(2), 2000);
     const t3 = setTimeout(() => setPhase(3), 3200);
@@ -210,6 +229,20 @@ export function JarvisWakeSequence({ show, onDone }) {
         >
           {lang === 'ar' ? 'أهلاً يا يوسف. أنا جاهز.' : "Welcome back, sir. I'm ready."}
         </motion.p>
+      )}
+
+      {/* Smart briefing: 2 clear Egyptian lines (L40S + last commit + last training) */}
+      {phase >= 3 && briefing && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.4 }}
+          className="mt-4 space-y-1.5 w-80 max-w-[85vw] text-center"
+        >
+          {briefing.map((line, i) => (
+            <p key={i} className="text-xs text-zinc-300 leading-relaxed">{line}</p>
+          ))}
+        </motion.div>
       )}
 
       {/* Click to dismiss hint */}

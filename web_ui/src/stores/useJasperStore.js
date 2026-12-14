@@ -80,6 +80,10 @@ export const useJasperStore = create((set, get) => ({
   apiUrl: detectApiUrl(),
   apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
   wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false, activeOverlay: null,
+  // ── Hidden-camera vision: true = camera running + gestures live, false = camera locked ──
+  visionActive: true,
+  // ── Live audio level (0..1) from the Web Audio AnalyserNode — drives the Arc Reactor ──
+  audioLevel: 0,
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
   // ── New: silent guardians (all running autonomously) ──
   guardians: { swarm: true, security: true, skills: true, memory: true },
@@ -137,6 +141,8 @@ export const useJasperStore = create((set, get) => ({
   setActiveOverlay: (id) => set({ activeOverlay: id }),
   setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),
   setGestureEnabled: (gestureEnabled) => set({ gestureEnabled }),
+  setVisionActive: (visionActive) => set({ visionActive: !!visionActive }),
+  setAudioLevel: (audioLevel) => set({ audioLevel: Math.max(0, Math.min(1, audioLevel || 0)) }),
   setRoutineModal: (routineModal) => set({ routineModal }),
   addToast: (type, text) => {
     const id = Date.now() + Math.random();

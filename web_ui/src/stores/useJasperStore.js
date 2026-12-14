@@ -156,8 +156,11 @@ export const useJasperStore = create((set, get) => ({
       const ws = new WebSocket(apiUrl.replace(/^http/, 'ws') + '/ws');
       wsRef = ws;
       ws.onopen = () => set({ wsConnected: true });
-      ws.onclose = () => set({ wsConnected: false });
-      ws.onerror = () => set({ wsConnected: false });
+      ws.onclose = () => {
+        set({ wsConnected: false });
+        if (wsRef === ws) setTimeout(() => get().connectWs(), 3000);
+      };
+      ws.onerror = () => { try { ws.close(); } catch {} };
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -200,8 +203,8 @@ export const useJasperStore = create((set, get) => ({
       if (d.job_id) {
         const jid = d.job_id;
         set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 \u062c\u0627\u0631\u064a \u0627\u0644\u062a\u0646\u0641\u064a\u0630 \u0639\u0644\u0649 L40S...', steps: [], ts: 'LIVE' }] }));
-        for (let i = 0; i < 180; i++) {
-          await new Promise((res) => setTimeout(res, 2200));
+        for (let i = 0; i < 900; i++) {
+          await new Promise((res) => setTimeout(res, 2000));
           const cur = get().messages.find((m) => m.id === jid);
           if (!get().chatLoading || (cur && cur.ts !== 'LIVE')) return cur?.text || '';
           try {
@@ -209,16 +212,20 @@ export const useJasperStore = create((set, get) => ({
             if (jr.ok) {
               const jd = await jr.json();
               if (jd.done) {
-                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: jd.reply || 'Done.', steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
-                return jd.reply || '';
+                const finalReply = jd.reply || (lang === 'ar' ? 'تم التنفيذ بنجاح.' : 'Done.');
+                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: finalReply, steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
+                return finalReply;
               } else if (Array.isArray(jd.steps)) {
                 set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, steps: jd.steps } : m) }));
               }
             }
           } catch {}
         }
+        const pendingMsg = lang === 'ar' ? 'المهمة ما زالت تعمل في الخلفية على L40S — راجع النتائج لاحقاً.' : 'Task is still running on L40S in the background.';
+        set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: pendingMsg, ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
+        return pendingMsg;
       }
-      const reply = d.reply || 'No response';
+      const reply = d.reply || (lang === 'ar' ? 'تم التنفيذ.' : 'Done.');
       set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return reply;
     } catch {

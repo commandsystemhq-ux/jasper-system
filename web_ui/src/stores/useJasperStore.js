@@ -85,6 +85,10 @@ export const useJasperStore = create((set, get) => ({
   // ── Live audio level (0..1) from the Web Audio AnalyserNode — drives the Arc Reactor ──
   audioLevel: 0,
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
+  // ── True multi-tasking: live background jobs (chat + mic stay UNLOCKED while they run) ──
+  activeJobs: [],
+  upsertActiveJob: (job) => set((s) => ({ activeJobs: [...s.activeJobs.filter((j) => j.id !== job.id), job] })),
+  finishActiveJob: (id) => set((s) => ({ activeJobs: s.activeJobs.filter((j) => j.id !== id) })),
   // ── New: silent guardians (all running autonomously) ──
   guardians: { swarm: true, security: true, skills: true, memory: true },
   // ── New: Auto-Mood tracking ──
@@ -161,7 +165,22 @@ export const useJasperStore = create((set, get) => ({
     try {
       const ws = new WebSocket(apiUrl.replace(/^http/, 'ws') + '/ws');
       wsRef = ws;
-      ws.onopen = () => set({ wsConnected: true });
+      ws.onopen = () => {
+        set({ wsConnected: true });
+        // Restore live background jobs after a reload (true multi-tasking continuity)
+        const { apiUrl: u, apiKey: k } = get();
+        fetch(`${u}/api/jobs`, { headers: { 'x-jasper-key': k } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d && Array.isArray(d.active)) {
+              d.active.forEach((j) => get().upsertActiveJob({
+                id: j.job_id, started_at: Date.now() - (j.elapsed_s || 0) * 1000,
+                step_count: j.step_count || 0, last_tool: j.last_tool, status: 'running',
+              }));
+            }
+          })
+          .catch(() => {});
+      };
       ws.onclose = () => {
         set({ wsConnected: false });
         if (wsRef === ws) setTimeout(() => get().connectWs(), 3000);
@@ -172,8 +191,24 @@ export const useJasperStore = create((set, get) => ({
           const msg = JSON.parse(ev.data);
           if (msg.system) set({ systemStats: msg.system });
           if (msg.state) set((s) => ({ reactorState: s.isAwake ? (msg.state.reactor || 'idle') : 'sleep', feed: msg.state.feed?.length ? msg.state.feed : s.feed, training: { ...s.training, ...(msg.state.training || {}) } }));
-          if (msg.type === 'chat_step' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, steps: [...(m.steps || []), msg.step] } : m) }));
-          if (msg.type === 'chat_done' && msg.job_id) set((s) => ({ messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
+          if (msg.type === 'chat_step' && msg.job_id) set((s) => ({
+            messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, steps: [...(m.steps || []), msg.step] } : m),
+            activeJobs: s.activeJobs.map((j) => j.id === msg.job_id ? { ...j, last_tool: msg.step?.tool, step_count: (j.step_count || 0) + 1 } : j),
+          }));
+          if (msg.type === 'chat_done' && msg.job_id) set((s) => {
+            const rest = s.activeJobs.filter((j) => j.id !== msg.job_id);
+            return {
+              messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m),
+              activeJobs: rest,
+              reactorState: rest.length === 0 ? 'idle' : s.reactorState,
+              voiceState: 'idle',
+            };
+          });
+          // ── Proactive voice alert: server improvised the line (think=False) ──
+          if (msg.type === 'proactive_voice' && msg.text) {
+            get().addToast('info', msg.text);
+            import('../hooks/useVoice.js').then((m) => m.speakText(msg.text, get().lang)).catch(() => {});
+          }
         } catch {}
       };
     } catch { set({ wsConnected: false }); }
@@ -208,27 +243,40 @@ export const useJasperStore = create((set, get) => ({
       const d = await r.json();
       if (d.job_id) {
         const jid = d.job_id;
+        // Track it as a live background job — chat & mic stay UNLOCKED while it runs
+        get().upsertActiveJob({ id: jid, started_at: Date.now(), step_count: 0, last_tool: null, status: 'running' });
         set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 \u062c\u0627\u0631\u064a \u0627\u0644\u062a\u0646\u0641\u064a\u0630 \u0639\u0644\u0649 L40S...', steps: [], ts: 'LIVE' }] }));
         for (let i = 0; i < 900; i++) {
           await new Promise((res) => setTimeout(res, 2000));
           const cur = get().messages.find((m) => m.id === jid);
-          if (!get().chatLoading || (cur && cur.ts !== 'LIVE')) return cur?.text || '';
+          if (cur && cur.ts !== 'LIVE') return cur?.text || '';
           try {
             const jr = await fetch(`${apiUrl}/api/chat/job/${jid}`, { headers: { 'x-jasper-key': apiKey } });
             if (jr.ok) {
               const jd = await jr.json();
               if (jd.done) {
                 const finalReply = jd.reply || (lang === 'ar' ? 'تم التنفيذ بنجاح.' : 'Done.');
-                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: finalReply, steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
+                set((s) => {
+                  const rest = s.activeJobs.filter((j) => j.id !== jid);
+                  return {
+                    messages: s.messages.map((m) => m.id === jid ? { ...m, text: finalReply, steps: jd.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m),
+                    activeJobs: rest,
+                    reactorState: rest.length === 0 ? 'idle' : s.reactorState,
+                    voiceState: 'idle',
+                  };
+                });
                 return finalReply;
               } else if (Array.isArray(jd.steps)) {
-                set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, steps: jd.steps } : m) }));
+                set((s) => ({
+                  messages: s.messages.map((m) => m.id === jid ? { ...m, steps: jd.steps } : m),
+                  activeJobs: s.activeJobs.map((j) => j.id === jid ? { ...j, step_count: jd.steps?.length || j.step_count, last_tool: jd.steps?.length ? jd.steps[jd.steps.length - 1].tool : j.last_tool } : j),
+                }));
               }
             }
           } catch {}
         }
         const pendingMsg = lang === 'ar' ? 'المهمة ما زالت تعمل في الخلفية على L40S — راجع النتائج لاحقاً.' : 'Task is still running on L40S in the background.';
-        set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: pendingMsg, ts: new Date().toLocaleTimeString().slice(0, 5) } : m), chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
+        set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: pendingMsg, ts: new Date().toLocaleTimeString().slice(0, 5) } : m), voiceState: 'idle' }));
         return pendingMsg;
       }
       const reply = d.reply || (lang === 'ar' ? 'تم التنفيذ.' : 'Done.');

@@ -1,4 +1,4 @@
-import os, json, time, uuid, asyncio, subprocess, tempfile, base64
+import os, json, time, uuid, asyncio, subprocess, tempfile, base64, threading
 from pathlib import Path
 from datetime import datetime
 from typing import Optional
@@ -57,6 +57,49 @@ class MoodReq(BaseModel):
     mood: str
 class TTSReq(BaseModel):
     text: str; lang: str = "ar"; voice: Optional[str] = None
+
+# ─── Living Consciousness: ZERO hardcoded replies ─────────────────────────────
+# One spontaneous line improvised by jasper-brain (think=False → fast, <1s target).
+# Returns None on ANY failure so the UI keeps a tiny fallback line (server down).
+def react_line(event: str, context: str = "", mood: str = "friend", lang: str = "ar"):
+    try:
+        dialect = "natural English" if (lang or "ar") == "en" else "Egyptian Arabic (عامية مصرية)"
+        sysp = (
+            "You are JASPER, Youssef's AI companion. Reply with ONE short spontaneous sentence in "
+            f"{dialect}. Be casual, warm, human, in the moment — NEVER a canned or repeated phrase. "
+            "Max 15 words. No quotes, no emojis, no markdown, no lists."
+        )
+        user = f"Event: {event}\nContext: {(context or '')[:300]}\nMood: {mood}"
+        payload = {
+            "model": MODEL_NAME, "stream": False, "think": False, "keep_alive": "30m",
+            "options": {"num_ctx": 4096, "num_predict": 80},
+            "messages": [{"role": "system", "content": sysp}, {"role": "user", "content": user}],
+        }
+        for attempt in range(2):  # one retry: first call after idle can be a cold start
+            try:
+                resp = requests.post(OLLAMA_URL, json=payload, timeout=8 if attempt == 0 else 15)
+                if resp.status_code == 200:
+                    t = (resp.json().get("message", {}).get("content") or "").strip().strip('"')
+                    if t:
+                        return t[:200]
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None
+
+class ReactReq(BaseModel):
+    event: str
+    context: Optional[str] = ""
+    mood: Optional[str] = "friend"
+    lang: Optional[str] = "ar"
+
+@app.post("/api/react")
+async def react(body: ReactReq, req: Request):
+    """Fast improvised reaction (think=False). Returns {text: str|null, fallback: bool}."""
+    check_auth(req)
+    text = await asyncio.to_thread(react_line, body.event, body.context or "", body.mood or "friend", body.lang or "ar")
+    return {"text": text, "fallback": text is None}
 
 @app.get("/api/status")
 def get_status():
@@ -154,25 +197,84 @@ async def stt_transcribe(req: Request):
     except Exception as e:
         raise HTTPException(500, f"STT failed: {str(e)}")
 
+def _job_public(jid: str):
+    """Job dict minus non-JSON fields (cancel_event) + live elapsed time."""
+    j = JOBS.get(jid)
+    if not j:
+        return {"done": True, "reply": "Job not found", "steps": []}
+    out = {k: v for k, v in j.items() if k != "cancel_event"}
+    out["job_id"] = jid
+    out["elapsed_s"] = round(time.time() - j.get("started_at", time.time()), 1)
+    return out
+
 @app.get("/api/chat/job/{job_id}")
 def get_chat_job(job_id: str, req: Request):
     check_auth(req)
-    return JOBS.get(job_id, {"done": True, "reply": "Job not found", "steps": []})
+    return _job_public(job_id)
+
+@app.get("/api/jobs")
+def list_jobs(req: Request):
+    """All jobs (active first) — powers the UI's live multi-tasking badges."""
+    check_auth(req)
+    jobs = [_job_public(k) for k in JOBS]
+    jobs.sort(key=lambda j: j.get("started_at", 0), reverse=True)
+    return {"ok": True, "active": [j for j in jobs if not j["done"]], "recent": jobs[:10]}
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str, req: Request):
+    """Safely stop a running job (the agent loop checks the event and exits clean)."""
+    check_auth(req)
+    j = JOBS.get(job_id)
+    if not j:
+        return {"ok": False, "message": "Job not found"}
+    if j.get("done"):
+        return {"ok": False, "message": "Already finished"}
+    j["cancel_event"].set()
+    return {"ok": True, "message": f"Job {job_id} is stopping safely"}
 
 @app.post("/api/chat")
 async def chat(body: ChatReq, req: Request):
     check_auth(req)
     jid = str(uuid.uuid4())[:8]
-    JOBS[jid] = {"done": False, "steps": [], "reply": ""}
+    JOBS[jid] = {
+        "done": False, "steps": [], "reply": "",
+        "started_at": time.time(), "step_count": 0, "last_tool": None,
+        "summary": "brain is thinking", "cancel_event": threading.Event(),
+    }
+    # Keep JOBS bounded (only prune finished jobs)
+    if len(JOBS) > 50:
+        for k in sorted(JOBS, key=lambda x: JOBS[x].get("started_at", 0))[: len(JOBS) - 50]:
+            if JOBS[k].get("done"):
+                JOBS.pop(k, None)
     web_ctx = ""
     if body.web_search:
         try:
             from ddgs import DDGS
             web_ctx = "\n[Web]:\n" + "\n".join(f"- {r['title']}: {r['body'][:140]}" for r in DDGS().text(body.message, max_results=3))
         except Exception: pass
+    # ── True multi-tasking: inject live background-jobs context into the brain ──
+    jobs_ctx = ""
+    active = [(k, j) for k, j in JOBS.items() if not j.get("done") and k != jid]
+    if active:
+        lines = [
+            f"- job {k}: {j.get('summary') or j.get('last_tool') or 'working'} "
+            f"(elapsed {int(time.time() - j.get('started_at', time.time()))}s, steps {j.get('step_count', 0)})"
+            for k, j in active
+        ]
+        jobs_ctx = (
+            "\n\n[BACKGROUND JOBS RUNNING NOW — they are HEALTHY and progressing normally]\n" + "\n".join(lines) +
+            "\nYoussef is talking to you WHILE these run — he may ask about time left or progress, or ask to stop one. "
+            "Just answer his question directly (list_active_jobs / inspect_job / cancel_job are the ONLY tools for that). "
+            "NEVER try to 'fix', re-run, audit, or interfere with a healthy background job."
+        )
     loop = asyncio.get_running_loop()
     def on_step(st):
-        JOBS[jid]["steps"].append(st)
+        j = JOBS.get(jid)
+        if j is not None:
+            j["steps"].append(st)
+            j["step_count"] = len(j["steps"])
+            j["last_tool"] = st.get("tool")
+            j["summary"] = f"{st.get('tool')}: {str(st.get('args', ''))[:60]}"
         push_feed("tool", f"{st['tool']}: {str(st.get('args',''))[:35]}")
         asyncio.run_coroutine_threadsafe(broadcast({"type": "chat_step", "job_id": jid, "step": st, "state": STATE}), loop)
     async def runner():
@@ -180,15 +282,35 @@ async def chat(body: ChatReq, req: Request):
         await broadcast({"type": "state", "state": STATE})
         try:
             from jasper_core.agent_tools import run_agent_chat
-            reply, steps = await asyncio.to_thread(run_agent_chat, MODEL_NAME, "", body.message + web_ctx, on_step)
+            reply, steps = await asyncio.to_thread(
+                run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx, on_step,
+                JOBS[jid]["cancel_event"],
+            )
         except Exception as e:
             reply, steps = f"Error: {e}", JOBS[jid]["steps"]
-        JOBS[jid] = {"done": True, "reply": reply, "steps": steps}
+        cancelled = JOBS[jid]["cancel_event"].is_set()
+        JOBS[jid].update({"done": True, "reply": reply, "steps": steps,
+                          "summary": (reply or "")[:120], "finished_at": time.time()})
         with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": datetime.now().isoformat(), "user": body.message, "assistant": reply, "steps": len(steps)}, ensure_ascii=False) + "\n")
-        STATE["reactor"] = "idle"
+        # Reactor only idles when NO jobs are left running (true multi-tasking)
+        if not any(not j.get("done") for j in JOBS.values()):
+            STATE["reactor"] = "idle"
         push_feed("chat", body.message[:45])
         await broadcast({"type": "chat_done", "job_id": jid, "reply": reply, "steps": steps, "state": STATE})
+        # ── Proactive voice alert: improvised (think=False), fire-and-forget AFTER done ──
+        async def _proactive_voice():
+            try:
+                alert = await asyncio.to_thread(
+                    react_line,
+                    "job_cancelled" if cancelled else "job_done",
+                    (reply or "")[:220], STATE.get("mood", "friend"), "ar",
+                )
+                if alert:
+                    await broadcast({"type": "proactive_voice", "text": alert, "job_id": jid})
+            except Exception:
+                pass
+        asyncio.create_task(_proactive_voice())
     asyncio.create_task(runner())
     return {"ok": True, "job_id": jid}
 

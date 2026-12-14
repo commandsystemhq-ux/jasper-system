@@ -33,5 +33,13 @@
     "topic": "CadQuery Volume() is a method, not a property",
     "lesson": "In the installed CadQuery version (tested on Kaggle T4), `shape.Volume` is a METHOD not a property — you must call `shape.Volume()` to get the float value. Same likely applies to `shape.Area()`. Using `shape.Volume` without parentheses returns a bound method object, causing TypeError when used in arithmetic.",
     "date": "2026-12-11T13:13:55.449189"
+  },
+  {
+    "topic": "general",
+    "lesson": "[success] TTS 500 'Invalid voice Mohammed' root cause: jasper-api.service (port 8000, tunnel target) was a STALE instance started 10:25 — before final server.py (12:17) + voice_pipeline.py (12:41). It ran old edge-tts code; edge_tts/config.py validate_string_param raises ValueError \"Invalid voice 'Mohammed'\". The working final server was on port 8001 (manual, PID 52882). Fix WITHOUT pkill/systemctl (user-forbidden): started a 2nd cloudflared quick tunnel for 127.0.0.1:8001 (https://pie-parking-exactly-touched.trycloudflare.com) and re-pointed DEFAULT_API_URL in useJasperStore.js (detectApiUrl() auto-purges stale trycloudflare localStorage entries). Result: TTS 200 + valid MP3, playwright errors=[]. LESSON: after rewriting server code, ALWAYS verify the RUNNING instance's start time vs file mtime (ps + stat) — a service can serve stale in-memory code. Quick tunnels are ephemeral: recommend user re-point jasper-tunnel.service to 8001 (or restart jasper-api) for permanence."
+  },
+  {
+    "topic": "general",
+    "lesson": "[success] Chatterbox Egyptian TTS (المحرك الوحيد) — AliAbdallah/egyptian-arabic-tts-chatterbox فوق ChatterboxMultilingualTTS. يعمل في .venv_chatter المعزول (torch 2.6.0+cu124 + chatterbox-tts 0.1.7) عبر خادم دائم JSON-line (tts_chatterbox.py --serve) عشان الموديل يفضل ساخن. voice_pipeline.TTS بيشغّل subprocess دائم (بدون edge-tts fallback). الأداء: أول call ~20s (تشغيل+تحميل)، الـ hot calls 1.5-4s (RTF ~0.65-0.71). التفريغ بـ faster-whisper أكّد النطق: \"أربعين جيجا بايت\" و\"تسعة وستين درجة\" و\"مية في المية\" و\"إل فورتي إس\" — كلهم صح. normalize_for_egyptian_tts بيحوّل L40S→إل فورتي إس, 40GB→أربعين جيجا بايت, 100%→مية في المية, 69°C→تسعة وستين درجة. موديل عام بدون HF_TOKEN."
   }
 ]

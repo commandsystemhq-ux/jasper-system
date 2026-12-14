@@ -214,10 +214,36 @@ function detectHologramClose(text) {
   return CLOSE_PATTERNS.ar.some((k) => l.includes(k)) || CLOSE_PATTERNS.en.some((k) => l.includes(k));
 }
 
+// ─── Living Consciousness: ZERO hardcoded replies ─────────────────────────────
+// Ask the server brain (think=False, <1s) for ONE spontaneous line for the moment.
+// Returns null when the server is unreachable → the caller keeps a tiny fallback.
+export async function reactLine(event, context = '', mood = 'friend', lang = 'ar') {
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) return null;
+  try {
+    const r = await fetch(`${apiUrl}/api/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+      body: JSON.stringify({ event, context, mood, lang }),
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d.text || null;
+  } catch { return null; }
+}
+
+/** Improvise the line, then speak it. Canned fallback ONLY when the server is down. */
+export async function speakReact(event, context, fallback, lang = 'ar') {
+  const { mood } = useJasperStore.getState();
+  const text = (await reactLine(event, context, mood, lang)) || fallback;
+  await speakText(text, lang);
+  return text;
+}
+
 // ─── Wake Response ──────────────────────────────────────────────────────────────
 async function wakeResponse(lang) {
   playHudTone('wake');
-  await speakText(lang === 'ar' ? 'نعم يا أستاذ يوسف؟' : 'Yes, sir?', lang);
+  await speakReact('wake', '', lang === 'ar' ? 'نعم يا أستاذ يوسف؟' : 'Yes, sir?', lang);
 }
 
 // ─── Smart wake-up briefing (GET /api/briefing) ────────────────────────────────
@@ -323,13 +349,13 @@ export function useVoiceLoop() {
       if (VISION_ON.some((k) => l.includes(k))) {
         useJasperStore.getState().setVisionActive(true);
         playHudTone('ping');
-        speakText(lang === 'ar' ? 'الرؤية نشطة.' : 'Vision active.', lang);
+        speakReact('vision_on', '', lang === 'ar' ? 'الرؤية نشطة.' : 'Vision active.', lang);
         return;
       }
       if (VISION_OFF.some((k) => l.includes(k))) {
         useJasperStore.getState().setVisionActive(false);
         playHudTone('ping');
-        speakText(lang === 'ar' ? 'تم قفل الكاميرا.' : 'Camera locked.', lang);
+        speakReact('vision_off', '', lang === 'ar' ? 'تم قفل الكاميرا.' : 'Camera locked.', lang);
         return;
       }
 
@@ -339,7 +365,7 @@ export function useVoiceLoop() {
         if (activeOverlay) {
           closeHologram();
           playHudTone('ping');
-          speakText(lang === 'ar' ? 'تم الإغلاق.' : 'Closed.', lang);
+          speakReact('hologram_close', '', lang === 'ar' ? 'تم الإغلاق.' : 'Closed.', lang);
         } else {
           navigate('/');
         }
@@ -351,7 +377,8 @@ export function useVoiceLoop() {
       if (holo) {
         openHologram(holo);
         playHudTone('ping');
-        speakText(lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}.` : `Opened ${HOLOGRAMS[holo].label.en}.`, lang);
+        speakReact('hologram_open', HOLOGRAMS[holo].label[lang === 'ar' ? 'ar' : 'en'],
+          lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}.` : `Opened ${HOLOGRAMS[holo].label.en}.`, lang);
         return;
       }
 
@@ -370,7 +397,7 @@ export function useVoiceLoop() {
       }
       else if (l.includes('نام') || l.includes('sleep')) {
         setRoutineModal('evening'); setAwake(false);
-        speakText(lang === 'ar' ? 'تصبح على خير.' : 'Good night, sir.', lang);
+        speakReact('goodnight', '', lang === 'ar' ? 'تصبح على خير.' : 'Good night, sir.', lang);
       }
       // ─── 6. Fallback: LLM chat (also runs Auto-Mood inside sendChat) ────
       else {

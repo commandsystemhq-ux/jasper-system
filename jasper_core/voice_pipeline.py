@@ -2,15 +2,17 @@
 JASPER Voice Pipeline
 Wake Word → VAD → STT → LLM → TTS
 
-- TTS  : VoiceTut-TTS speaker "Mohammed" (Egyptian Arabic + English code-switching,
-         100% local weights) with a clean edge-tts fallback.
+- TTS  : Chatterbox Egyptian Arabic — SOLE engine.
+         AliAbdallah/egyptian-arabic-tts-chatterbox (120h clean Egyptian,
+         fine-tuned on ChatterboxMultilingualTTS) running in the isolated
+         .venv_chatter via a persistent hot subprocess (main .venv untouched).
 - STT  : faster-whisper large-v3-turbo (vad_filter=True + Egyptian/English prompt).
 - Gate : HalfDuplexEchoGate — mic input is REJECTED while JASPER speaks and for
          450ms after the audio ends (JASPER can never hear itself).
 - Auth : VoiceBiometrics (resemblyzer GE2E) — strangers are rejected once
          Youssef's voiceprint is enrolled; safe Auto-Enroll on first run.
 """
-import os, io, json, time, asyncio, threading
+import os, io, json, time, asyncio, threading, base64
 from pathlib import Path
 from typing import Optional
 import numpy as np
@@ -329,67 +331,73 @@ def _wav_to_mp3(wav_bytes: bytes) -> Optional[bytes]:
     return None
 
 
-# ─── TTS Engine (VoiceTut-TTS "Mohammed" primary, edge-tts fallback) ─────────
+# ─── TTS Engine (Chatterbox Egyptian — المحرك الوحيد) ─────────────────────────
 class TTS:
     """
-    Text-to-Speech:
-    - Primary: VoiceTut-TTS speaker "Mohammed" — Egyptian Arabic + English
-      code-switching, 100% local weights (no cloud, no token).
-    - Fallback: edge-tts (only if the local engine fails).
+    Text-to-Speech — المحرك الوحيد: Chatterbox المصري
+    (AliAbdallah/egyptian-arabic-tts-chatterbox فوق ChatterboxMultilingualTTS).
+
+    - يعمل داخل .venv_chatter المعزول عبر subprocess دائم (JSON-line protocol)
+      — الموديل بيتحمّل مرة واحدة ويفضل "ساخن" → استجابات ~2-4 ث.
+    - الـ .venv الأساسي مش بيتلمس خالص (مفيش torch/chatterbox جواه).
+    - النص بيمر على normalize_for_egyptian_tts جوه المحرك (أرقام/وحدات/رموز
+      → نطق مصري صريح) قبل التوليد.
     """
-    PRIMARY_SPEAKER = "Mohammed"
-    FALLBACK_VOICE = {"ar": "ar-EG-SalmaNeural", "en": "en-GB-RyanNeural"}
-    _LANG_MAP = {"ar": "arz", "en": "en"}
+    CHATTER_PY = ROOT / ".venv_chatter" / "bin" / "python"
+    CHATTER_SCRIPT = ROOT / "jasper_core" / "tts_chatterbox.py"
 
     def __init__(self):
-        self._engine = None
+        self._proc = None
         self._lock = threading.Lock()
+        self._req_id = 0
 
-    def _engine_loaded(self):
+    def _ensure_proc(self):
+        """شغّل الخادم الدائم لو مش شغال (الموديل يفضل محمّل ساخن)."""
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        import subprocess
+        print("[TTS] Starting Chatterbox Egyptian TTS server (.venv_chatter) ...")
+        self._proc = subprocess.Popen(
+            [str(self.CHATTER_PY), str(self.CHATTER_SCRIPT), "--serve"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, bufsize=1, cwd=str(ROOT),
+        )
+        return self._proc
+
+    def _request(self, text: str) -> bytes:
+        """طلب توليد واحد → WAV bytes. (thread-safe)"""
         with self._lock:
-            if self._engine is None:
-                from voicetut_tts import VoiceTutTTS
-                print("[TTS] Loading VoiceTut-TTS (Mohammed) ...")
-                self._engine = VoiceTutTTS.from_pretrained(device="cuda", dtype="float16")
-                print("[TTS] VoiceTut-TTS ready.")
-            return self._engine
+            proc = self._ensure_proc()
+            self._req_id += 1
+            rid = self._req_id
+            try:
+                proc.stdin.write(json.dumps({"id": rid, "text": text}, ensure_ascii=False) + "\n")
+                proc.stdin.flush()
+                line = proc.stdout.readline()
+            except (BrokenPipeError, OSError) as e:
+                raise RuntimeError(f"chatterbox TTS process error: {e}")
+            if not line:
+                raise RuntimeError("chatterbox TTS process died (no response)")
+            resp = json.loads(line)
+            if not resp.get("ok"):
+                raise RuntimeError(f"chatterbox TTS failed: {resp.get('error')}")
+            return base64.b64decode(resp["wav_b64"])
 
     def synthesize_wav(self, text: str, lang: str = "ar") -> tuple[bytes, str]:
-        """Local synthesis → (WAV bytes, engine tag). Thread-safe."""
-        import soundfile as sf
-        engine = self._engine_loaded()
-        with self._lock:
-            wav = engine.synthesize(
-                text,
-                speaker=self.PRIMARY_SPEAKER,
-                language=self._LANG_MAP.get(lang, "arz"),
-            )
-        buf = io.BytesIO()
-        sf.write(buf, np.ascontiguousarray(wav, dtype=np.float32), engine.sampling_rate, format="WAV")
-        return buf.getvalue(), f"voicetut-tts/{self.PRIMARY_SPEAKER}"
+        """توليد محلي → (WAV bytes, engine tag). Thread-safe."""
+        wav_bytes = self._request(text)
+        return wav_bytes, "chatterbox/egyptian-arabic"
 
     async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
         """
         Generate MP3 bytes + engine tag.
-        Primary: local Mohammed. Fallback: edge-tts (only on local failure).
+        المحرك الوحيد: Chatterbox المصري (بدون أي fallback سحابي).
         """
-        try:
-            wav_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang)
-            mp3 = await asyncio.to_thread(_wav_to_mp3, wav_bytes)
-            if mp3:
-                return mp3, engine
-            raise RuntimeError("ffmpeg mp3 encode failed")
-        except Exception as e:
-            print(f"[TTS] local engine failed: {e} → edge-tts fallback")
-
-        import edge_tts
-        voice = voice or self.FALLBACK_VOICE.get(lang, self.FALLBACK_VOICE["ar"])
-        communicate = edge_tts.Communicate(text, voice, rate="+5%", pitch="+0Hz")
-        audio_bytes = b""
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                audio_bytes += chunk["data"]
-        return audio_bytes, f"edge-tts/{voice}"
+        wav_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang)
+        mp3 = await asyncio.to_thread(_wav_to_mp3, wav_bytes)
+        if mp3:
+            return mp3, engine
+        raise RuntimeError("ffmpeg mp3 encode failed")
 
 
 # ─── Full Voice Pipeline ──────────────────────────────────────────────────────
@@ -472,7 +480,7 @@ class VoicePipeline:
 
     # ── TTS side ────────────────────────────────────────────────────────────
     async def text_to_speech(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
-        """Convert text → MP3 bytes (Mohammed), with the echo gate open/closed around it."""
+        """Convert text → MP3 bytes (Chatterbox Egyptian — sole engine), echo gate around it."""
         self.echo_gate.begin_speech()
         try:
             return await self.tts.synthesize(text, lang, voice)

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, CheckCircle2, AlertTriangle, Info, X, Sparkles, Sun, Moon, Hand, Cpu, Zap, Activity } from 'lucide-react';
 import { useJasperStore } from '../stores/useJasperStore.js';
-import { speakText, playHudTone, runMorningBriefing } from '../hooks/useVoice.js';
+import { speakText, playHudTone, runMorningBriefing, speakReact } from '../hooks/useVoice.js';
 import ArcReactor from './ArcReactor.jsx';
 
 export class ErrorBoundary extends Component {
@@ -40,8 +40,9 @@ export function MomentOverlay() {
   const lang = useJasperStore((s) => s.lang);
   useEffect(() => {
     if (!moment) return;
-    if (moment.type === 'success') { playHudTone('wake'); speakText(lang === 'ar' ? 'أحسنت يا يوسف' : 'You did it, sir.', lang); }
-    else { playHudTone('error'); speakText(lang === 'ar' ? 'عفواً يا يوسف، حدث خطأ' : "I'm sorry, sir.", lang); }
+    // Zero hardcoded replies: improvise the line live (canned fallback only if server down)
+    if (moment.type === 'success') { playHudTone('wake'); speakReact('moment_success', moment.text || '', lang === 'ar' ? 'أحسنت يا يوسف' : 'You did it, sir.', lang); }
+    else { playHudTone('error'); speakReact('moment_error', moment.text || '', lang === 'ar' ? 'عفواً يا يوسف، حدث خطأ' : "I'm sorry, sir.", lang); }
   }, [moment]);
   return (
     <AnimatePresence>

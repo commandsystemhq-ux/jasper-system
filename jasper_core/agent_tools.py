@@ -1,4 +1,4 @@
-import os, sys, json, re, base64, subprocess, requests
+import os, sys, json, re, base64, subprocess, requests, time, threading
 from pathlib import Path
 
 ROOT = Path("/home/ubuntu/jasper").resolve()
@@ -7,10 +7,16 @@ if str(ROOT) not in sys.path:
 
 OLLAMA_CHAT = "http://127.0.0.1:11434/api/chat"
 VALID_THINKS = ("low", "medium", "xhigh")
+
+# Live cancel handle for the job currently running in THIS process (set by run_agent_chat).
+# Lets long tools (e.g. run_shell) stop mid-flight when Youssef cancels the job.
 PW_NODE_PATH = "/home/ubuntu/.npm/_npx/e41f203b7505f1fb/node_modules"
 
 TOOLS = [
  {"type": "function", "function": {"name": "set_thinking_level", "description": "Choose reasoning depth: 'low' (quick), 'medium' (tool execution), 'xhigh' (deep planning/hard bugs).", "parameters": {"type": "object", "properties": {"level": {"type": "string", "enum": ["low", "medium", "xhigh"]}, "reason": {"type": "string"}}, "required": ["level"]}}},
+ {"type": "function", "function": {"name": "list_active_jobs", "description": "List background jobs currently running: id, elapsed time, last step, progress.", "parameters": {"type": "object", "properties": {}}}},
+ {"type": "function", "function": {"name": "inspect_job", "description": "Inspect details and progress of a specific job by job_id.", "parameters": {"type": "object", "properties": {"job_id": {"type": "string"}}, "required": ["job_id"]}}},
+ {"type": "function", "function": {"name": "cancel_job", "description": "Immediately and safely stop a running background job by job_id.", "parameters": {"type": "object", "properties": {"job_id": {"type": "string"}}, "required": ["job_id"]}}},
  {"type": "function", "function": {"name": "list_files", "description": "List files in a folder", "parameters": {"type": "object", "properties": {"subdir": {"type": "string"}}}}},
  {"type": "function", "function": {"name": "search_in_code", "description": "Fast VS Code grep search across files", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "subdir": {"type": "string"}}, "required": ["pattern"]}}},
  {"type": "function", "function": {"name": "read_file", "description": "Read up to 1000 lines (40,000 chars) from any file in one shot", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}}, "required": ["path"]}}},
@@ -36,6 +42,7 @@ SYS_PROMPT = (
     "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the autonomous genius AI system built by Youssef Nagy. "
     "YOU HAVE FULL ROOT AUTHORITY + ALL YOUR ORGANS WIRED IN (128K context, Swarm, Engineering Lab, Skill/Tool Forge, Security & Hallucination Guard, Deep Memory, VS Code, Playwright, Vision). "
     "AUTONOMOUS ORCHESTRATION RULES: "
+    "0) QUESTIONS vs TASKS: if Youssef is just ASKING (status, time left, what's running, opinions, small talk), answer directly and fast in Egyptian Arabic — at most ONE quick lookup (list_active_jobs / inspect_job) if needed. NEVER chain heavy tools (run_shell, security gates, swarm, builds) to answer a simple question. "
     "1) Start complex multi-step coding tasks at `medium` thinking for fast reliable tool calls, and escalate to `xhigh` when solving tricky bugs or architecture decisions. "
     "2) Use `invoke_swarm`, `engineering_tool`, `skill_and_tool_forge`, `security_and_truth_gate`, and `memory_tool` PROACTIVELY — NEVER ask Youssef to click manual UI buttons. "
     "3) NEVER emit empty text or stop to say 'I will start now' — emit tool calls directly until ALL work is finished! "
@@ -70,13 +77,38 @@ def _auto_recall(user_msg: str) -> str:
         pass
     return "\n".join(parts)
 
-def exec_tool(name, args, think_state=None):
+def exec_tool(name, args, think_state=None, cancel_event=None):
     try:
         if name == "set_thinking_level":
             lvl = str(args.get("level", "medium")).lower()
             if lvl not in VALID_THINKS: return f"ERROR: invalid level {lvl}"
             if think_state is not None: think_state["level"] = lvl
             return f"THINKING LEVEL SET TO: {lvl} ({args.get('reason','')})"
+        # ── True multi-tasking: natural job-management tools ─────────────────
+        if name == "list_active_jobs":
+            from jasper_core import server
+            now = time.time()
+            active = [
+                {"job_id": k, "elapsed_s": round(now - j.get("started_at", now), 1),
+                 "step_count": j.get("step_count", 0), "last_tool": j.get("last_tool"),
+                 "summary": j.get("summary", "")}
+                for k, j in server.JOBS.items() if not j.get("done")
+            ]
+            return json.dumps(active, ensure_ascii=False) if active else "No active jobs — all clear."
+        if name == "inspect_job":
+            from jasper_core import server
+            j = server.JOBS.get(args.get("job_id", ""))
+            if not j: return "ERROR: job not found"
+            out = {k: v for k, v in j.items() if k != "cancel_event"}
+            out["elapsed_s"] = round(time.time() - j.get("started_at", time.time()), 1)
+            return json.dumps(out, ensure_ascii=False)[:4000]
+        if name == "cancel_job":
+            from jasper_core import server
+            j = server.JOBS.get(args.get("job_id", ""))
+            if not j: return "ERROR: job not found"
+            if j.get("done"): return f"Job {args.get('job_id')} already finished."
+            j["cancel_event"].set()
+            return f"CANCELLED: job {args.get('job_id')} is stopping safely."
         if name == "list_files":
             out = []; base = _p(args.get("subdir", "web_ui/src"))
             for rd, ds, fs in os.walk(base):
@@ -116,8 +148,38 @@ def exec_tool(name, args, think_state=None):
             if "systemctl restart jasper-api" in cmd:
                 subprocess.Popen("sleep 2 && sudo systemctl restart jasper-api", shell=True)
                 return "COMMAND EXECUTED: Scheduled `sudo systemctl restart jasper-api` in 2s. EXIT=0"
-            r = subprocess.run(cmd, shell=True, cwd=args.get("cwd") or str(ROOT), capture_output=True, text=True, timeout=600)
-            return f"EXIT={r.returncode}\n{(r.stdout+r.stderr)[-20000:]}"
+            ev = cancel_event
+            p = subprocess.Popen(cmd, shell=True, cwd=args.get("cwd") or str(ROOT),
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            chunks = []
+            def _drain():
+                try:
+                    for line in p.stdout: chunks.append(line)
+                except Exception: pass
+            rt = threading.Thread(target=_drain, daemon=True)
+            rt.start()
+            deadline = time.time() + 600
+            cancelled = False
+            while rt.is_alive():
+                if ev is not None and ev.is_set():
+                    try: p.kill()
+                    except Exception: pass
+                    try: p.wait(timeout=5)
+                    except Exception: pass
+                    cancelled = True
+                    break
+                if time.time() > deadline:
+                    try: p.kill()
+                    except Exception: pass
+                    try: p.wait(timeout=5)
+                    except Exception: pass
+                    break
+                rt.join(timeout=0.5)
+            rt.join(timeout=2)
+            text = "".join(chunks)
+            if cancelled:
+                return "CANCELLED: command stopped safely by user."
+            return f"EXIT={p.returncode}\n{text[-20000:]}"
         if name == "invoke_swarm":
             from jasper_core.swarm import run_swarm, run_lab_swarm
             fn = run_lab_swarm if args.get("mode") == "lab" else run_swarm
@@ -241,7 +303,12 @@ def _needs_action(msg: str) -> bool:
     m = (msg or "").lower()
     return len(m) >= 180 or any(k in m for k in ("بناء", "إعادة", "تصميم", "تطوير", "امسح", "ثبت", "ارفع", "صلح", "build_and_deploy", "playwright"))
 
-def run_agent_chat(model, sys_msg, user_msg, on_step=None):
+def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, progress_cb=None):
+    """Agent loop. `cancel_event` (threading.Event) stops the loop cleanly at the
+    next safe point; `progress_cb` (or on_step) gets every tool step live."""
+    cb = progress_cb or on_step
+    if cb is not None and not callable(cb):
+        cb = None
     init_think = _pick_initial_think(user_msg)
     think_state = {"level": init_think}
     recalled = _auto_recall(user_msg)
@@ -249,7 +316,14 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
     msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
     action_required = _needs_action(user_msg)
-    for _ in range(200):
+    def _cancelled():
+        return cancel_event is not None and cancel_event.is_set()
+    def _cancel_reply():
+        return "تم إيقاف المهمة بأمان — كنت في نص الشغل وقفلتها فوراً زي ما طلبت.", steps
+    try:
+      for _ in range(200):
+        if _cancelled():
+            return _cancel_reply()
         if len(msgs) > 85:
             cut = len(msgs) - 70
             while cut < len(msgs) and msgs[cut].get("role") == "tool":
@@ -299,6 +373,8 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
         msgs.append(msg)
         turn_failed, turn_read_only = True, True
         for tc in tcs:
+            if _cancelled():
+                return _cancel_reply()
             fn = tc.get("function", {}); tn = fn.get("name", ""); ta = fn.get("arguments", {})
             if isinstance(ta, str):
                 try: ta = json.loads(ta)
@@ -308,7 +384,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
             if seen_calls[sig] > 1 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
                 res = f"DUPLICATE CALL BLOCKED: Already ran {tn} with same args. Move to writing/patching!"
             else:
-                res = exec_tool(tn, ta, think_state)
+                res = exec_tool(tn, ta, think_state, cancel_event)
             if tn == "build_and_deploy" and "DEPLOYED EXIT=0" in res:
                 did_deploy = True
             if tn in ("patch_file", "write_file", "build_and_deploy", "skill_and_tool_forge") or (tn == "run_shell" and not _is_read_shell(ta.get("cmd", ""))):
@@ -319,7 +395,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
                 turn_failed = False
             st = {"tool": tn, "args": ta, "result": res[:350]}
             steps.append(st)
-            if on_step: on_step(st)
+            if cb: cb(st)
             msgs.append({"role": "tool", "content": res})
         read_streak = (read_streak + 1) if turn_read_only else 0
         consecutive_failures = (consecutive_failures + 1) if turn_failed else 0
@@ -331,4 +407,6 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
             msgs.append({"role": "user", "content": "CIRCUIT BREAKER: 3 consecutive failures (thinking=xhigh). Diagnose root cause and pivot!"})
         elif read_streak >= 8:
             msgs.append({"role": "user", "content": "STOP READING NOW: You have enough context—start patching/writing code IMMEDIATELY."})
-    return "Reached 200-step safety limit.", steps
+      return "Reached 200-step safety limit.", steps
+    finally:
+      pass

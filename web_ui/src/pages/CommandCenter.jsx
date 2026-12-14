@@ -36,10 +36,10 @@ function Waveform({ state }) {
  * VoiceStatus — the current voice state + auto-mood, shown under the reactor.
  */
 function VoiceStatus() {
-  const { voiceState, mood, moodAuto, lang, voiceEnabled, chatLoading, reactorState } = useJasperStore();
-  // While the brain is working (chat in flight / reactor thinking) the badge
-  // stays "يفكر" — it must NOT flip to "بانتظار" the moment the TTS voice ends.
-  const thinking = chatLoading || reactorState === 'thinking';
+  const { voiceState, mood, moodAuto, lang, voiceEnabled, activeJobs, reactorState } = useJasperStore();
+  // While ANY background job runs (true multi-tasking) the badge stays "يفكر" —
+  // chat & mic remain fully open, Youssef can talk about anything else meanwhile.
+  const thinking = activeJobs.length > 0 || reactorState === 'thinking';
   const effectiveState = thinking ? 'thinking' : voiceState;
   const stateLabel = {
     idle:      lang === 'ar' ? 'بانتظار' : 'STANDBY',
@@ -65,7 +65,7 @@ function VoiceStatus() {
 }
 
 export default function CommandCenter() {
-  const { lang, messages, chatLoading, sendChat, voiceEnabled, setVoiceEnabled, voiceState } = useJasperStore();
+  const { lang, messages, activeJobs, sendChat, voiceEnabled, setVoiceEnabled, voiceState } = useJasperStore();
   const [input, setInput] = useState('');
   const [webSearch, setWebSearch] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -73,11 +73,11 @@ export default function CommandCenter() {
 
   useEffect(() => {
     if (chatOpen) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, chatLoading, chatOpen]);
+  }, [messages, activeJobs.length, chatOpen]);
 
   const sendPrompt = async (txt) => {
     const clean = (txt ?? input).trim();
-    if (!clean || chatLoading) return;
+    if (!clean) return; // NO lock: chat stays open even while jobs run in the background
     if (txt === undefined) setInput('');
     await sendChat(clean, webSearch);
   };
@@ -90,7 +90,7 @@ export default function CommandCenter() {
       <div className="relative">
         <ArcReactor
           size="min(46vw, 38vh, 400px)"
-          talking={voiceState === 'speaking' || chatLoading}
+          talking={voiceState === 'speaking' || activeJobs.length > 0}
         />
       </div>
 
@@ -128,7 +128,12 @@ export default function CommandCenter() {
           <span className="flex-1 text-[11px] text-zinc-500 truncate text-start">
             {lastMsg ? `${lastMsg.role === 'user' ? (lang === 'ar' ? 'أنت' : 'You') : (lang === 'ar' ? 'جاسبر' : 'Jasper')}: ${lastMsg.text.slice(0, 60)}` : (lang === 'ar' ? 'الشات النصي الاختياري' : 'Optional text chat')}
           </span>
-          {chatLoading && <Terminal className="w-3.5 h-3.5 accent-text animate-pulse" />}
+          {activeJobs.length > 0 && (
+            <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-[var(--jasper-accent)]/60 accent-text bg-[var(--jasper-accent)]/10">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" />
+              {lang === 'ar' ? `${activeJobs.length} مهمة شغالة` : `${activeJobs.length} job${activeJobs.length > 1 ? 's' : ''} running`}
+            </span>
+          )}
           {chatOpen ? <ChevronDown className="w-4 h-4 text-zinc-500" /> : <ChevronUp className="w-4 h-4 text-zinc-500" />}
         </button>
 
@@ -159,9 +164,9 @@ export default function CommandCenter() {
                   <div className="whitespace-pre-wrap leading-relaxed">{m.text}</div>
                 </div>
               ))}
-              {chatLoading && (
+              {activeJobs.length > 0 && (
                 <div className="flex items-center gap-2 text-xs accent-text animate-pulse p-2">
-                  <Terminal className="w-4 h-4" /> {lang === 'ar' ? 'جاسبر ينفذ الأمر…' : 'J.A.S.P.E.R. is working…'}
+                  <Terminal className="w-4 h-4" /> {lang === 'ar' ? 'جاسبر بيشغل مهام في الخلفية — تقدر تكلمه في أي حاجة تانية' : 'J.A.S.P.E.R. is running background jobs — talk to him about anything'}
                 </div>
               )}
               <div ref={bottomRef} />
@@ -184,8 +189,7 @@ export default function CommandCenter() {
               />
               <button
                 type="submit"
-                disabled={chatLoading}
-                className="px-4 py-2.5 rounded-lg bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text flex items-center gap-2 text-sm font-bold disabled:opacity-50"
+                className="px-4 py-2.5 rounded-lg bg-[var(--jasper-accent)]/20 border border-[var(--jasper-accent)] accent-text flex items-center gap-2 text-sm font-bold"
               >
                 <Send className="w-4 h-4" />
               </button>

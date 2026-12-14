@@ -60,19 +60,28 @@ def _pick_initial_think(msg: str) -> str:
 
 def _auto_recall(user_msg: str) -> str:
     parts = []
+    # Simple questions / small talk must NOT inherit task-heavy episode memory —
+    # the brain used to imitate recalled "deploy pipeline" episodes and answer a
+    # one-line question with security gates + build_and_deploy.
+    try:
+        is_task = _needs_action(user_msg)
+    except Exception:
+        is_task = True  # fail-safe: treat as task → full recall
+    try:
+        from jasper_core.skill_manager import list_skills
+        from jasper_core.dynamic_tools import list_custom_tools
+        sk, ct = list_skills(), list_custom_tools()
+        if sk or ct: parts.append(f"[Active Skills]: {sk} | [Custom Tools]: {ct}")
+    except Exception:
+        pass
+    if not is_task:
+        return "\n".join(parts)
     try:
         from jasper_core.deep_memory import rag_search_memory, get_recent_episodes
         rag = rag_search_memory(user_msg[:300], n_results=3)
         if rag and "No" not in rag[:10]: parts.append(f"[RAG Memory]\n{rag[:1200]}")
         eps = get_recent_episodes(2)
         if eps: parts.append(f"[Recent Episodes]\n{json.dumps(eps, ensure_ascii=False)[:800]}")
-    except Exception:
-        pass
-    try:
-        from jasper_core.skill_manager import list_skills
-        from jasper_core.dynamic_tools import list_custom_tools
-        sk, ct = list_skills(), list_custom_tools()
-        if sk or ct: parts.append(f"[Active Skills]: {sk} | [Custom Tools]: {ct}")
     except Exception:
         pass
     return "\n".join(parts)

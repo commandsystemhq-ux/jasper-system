@@ -273,6 +273,15 @@ export function DeepSleepScene() {
   const prewake = useJasperStore((s) => s.cinemaPhase === 'prewake');
   return (
     <div className="fixed inset-0 z-[100] bg-black overflow-hidden select-none">
+      {/* Quick manual wake button on the bottom left — no clapping needed */}
+      <button
+        type="button"
+        onClick={() => useJasperStore.getState().triggerWake('manual')}
+        className="absolute bottom-6 left-6 z-50 flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[var(--jasper-accent)]/60 bg-black/90 text-xs accent-text hover:bg-[var(--jasper-accent)]/25 transition shadow-[0_0_20px_var(--jasper-glow)] cursor-pointer font-bold"
+        title="إفاقة فورية"
+      >
+        <span>⚡ إفاقة فورية</span>
+      </button>
       {/* Pre-wake beam: a 2px vertical ray from the dot to the top of the screen */}
       {prewake && (
         <div

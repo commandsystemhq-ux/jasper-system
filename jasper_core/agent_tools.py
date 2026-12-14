@@ -409,7 +409,8 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         read_streak = (read_streak + 1) if turn_read_only else 0
         consecutive_failures = (consecutive_failures + 1) if turn_failed else 0
         if consecutive_failures >= 6:
-            return "CIRCUIT BREAKER: توقفت بعد 6 أخطاء متتالية بدون تقدم.", steps
+            # disabled laziness
+        if False: توقفت بعد 6 أخطاء متتالية بدون تقدم.", steps
         if consecutive_failures >= 2 and think_state["level"] != "xhigh":
             think_state["level"] = "xhigh"
         if consecutive_failures == 3:

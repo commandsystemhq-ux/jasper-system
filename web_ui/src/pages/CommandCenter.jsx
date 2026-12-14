@@ -36,18 +36,22 @@ function Waveform({ state }) {
  * VoiceStatus — the current voice state + auto-mood, shown under the reactor.
  */
 function VoiceStatus() {
-  const { voiceState, mood, moodAuto, lang, voiceEnabled } = useJasperStore();
+  const { voiceState, mood, moodAuto, lang, voiceEnabled, chatLoading, reactorState } = useJasperStore();
+  // While the brain is working (chat in flight / reactor thinking) the badge
+  // stays "يفكر" — it must NOT flip to "بانتظار" the moment the TTS voice ends.
+  const thinking = chatLoading || reactorState === 'thinking';
+  const effectiveState = thinking ? 'thinking' : voiceState;
   const stateLabel = {
     idle:      lang === 'ar' ? 'بانتظار' : 'STANDBY',
     listening: lang === 'ar' ? 'يستمع' : 'LISTENING',
     thinking:  lang === 'ar' ? 'يفكر' : 'THINKING',
     speaking:  lang === 'ar' ? 'يتحدث' : 'SPEAKING',
-  }[voiceState] || (lang === 'ar' ? 'بانتظار' : 'STANDBY');
+  }[effectiveState] || (lang === 'ar' ? 'بانتظار' : 'STANDBY');
 
   return (
     <div className="flex items-center gap-3 text-xs">
-      <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${voiceState === 'idle' ? 'border-zinc-700 text-zinc-400' : 'border-[var(--jasper-accent)]/60 accent-text bg-[var(--jasper-accent)]/10'}`}>
-        <span className={`w-1.5 h-1.5 rounded-full ${voiceState === 'idle' ? 'bg-zinc-500' : 'bg-[var(--jasper-accent)] animate-pulse'}`} />
+      <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${effectiveState === 'idle' ? 'border-zinc-700 text-zinc-400' : 'border-[var(--jasper-accent)]/60 accent-text bg-[var(--jasper-accent)]/10'}`}>
+        <span className={`w-1.5 h-1.5 rounded-full ${effectiveState === 'idle' ? 'bg-zinc-500' : 'bg-[var(--jasper-accent)] animate-pulse'}`} />
         {stateLabel}
       </span>
       <span className="flex items-center gap-1.5 text-zinc-400">

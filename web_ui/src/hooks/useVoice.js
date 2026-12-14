@@ -8,9 +8,9 @@ import { detectMood } from '../lib/moodEngine.js';
 // ArcReactor + Waveform read it via their own rAF loops → zero React re-renders.
 export const audioBus = { level: 0 };
 
-// Working Edge-TTS voices (server default ar-EG-SanaNeural is deprecated by
-// Microsoft → 0-byte stream; we override with verified-working voices).
-const TTS_VOICES = { ar: 'ar-EG-SalmaNeural', en: 'en-GB-RyanNeural' };
+// Working TTS voices: ar = local VoiceTut-TTS "Mohammed" (Egyptian, on the L40S
+// server), en = Edge. (ar-EG-SalmaNeural is deprecated by Microsoft → 0-byte stream.)
+const TTS_VOICES = { ar: 'Mohammed', en: 'en-GB-RyanNeural' };
 
 let audioCtx = null;
 let analyser = null;
@@ -18,6 +18,19 @@ let freqBuf = null;
 let levelRaf = 0;
 let levelFrame = 0;
 let currentAudio = null; // last TTS <audio> element (cancelled on new speech)
+
+// ─── Half-Duplex Echo Gate ────────────────────────────────────────────────────
+// While JASPER is speaking, the mic is muted so he never hears his own voice.
+// After TTS ends, the mic stays muted for a 450ms cooldown before restarting.
+let activeRec = null;    // current SpeechRecognition instance (set by useVoiceLoop)
+let echoGateUntil = 0;   // mic stays muted until this timestamp (ms)
+
+function restartRecAfterGate() {
+  const st = useJasperStore.getState();
+  if (!st.voiceEnabled || st.voiceState === 'speaking') return;
+  if (Date.now() < echoGateUntil) return;
+  try { activeRec?.start(); } catch {}
+}
 
 function getAnalyser() {
   if (typeof window === 'undefined') return null;
@@ -83,12 +96,23 @@ export async function speakText(text, lang = 'ar') {
   if (!text || text.length < 2) return;
   const store = useJasperStore.getState();
   store.setVoiceState('speaking');
+
+  // Half-Duplex Echo Gate: mute the mic while JASPER speaks (no self-echo).
+  echoGateUntil = Date.now() + 450;
+  try { activeRec?.stop(); } catch {}
+
   const { apiUrl, apiKey } = store;
 
   // Cancel any previous TTS so lines never overlap.
   if (currentAudio) { try { currentAudio.pause(); currentAudio = null; } catch {} }
 
-  const finish = () => { clearTimeout(safety); useJasperStore.getState().setVoiceState('idle'); };
+  const finish = () => {
+    clearTimeout(safety);
+    useJasperStore.getState().setVoiceState('idle');
+    // Half-Duplex Echo Gate: 450ms cooldown, then the mic wakes up again.
+    echoGateUntil = Date.now() + 450;
+    setTimeout(restartRecAfterGate, 460);
+  };
   // Safety watchdog: voiceState must NEVER hang on 'speaking' (blocked autoplay,
   // stalled <audio> with no sink, dead speechSynthesis utterance, hanging TTS fetch).
   // Only skipped when the TTS element is GENUINELY progressing (currentTime > 1s).
@@ -100,6 +124,8 @@ export async function speakText(text, lang = 'ar') {
     try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
     stopLevelLoop();
     useJasperStore.getState().setVoiceState('idle');
+    echoGateUntil = Date.now() + 450;
+    setTimeout(restartRecAfterGate, 460);
   }, 25000);
 
   // Try server TTS first (natural Egyptian voice)
@@ -259,11 +285,21 @@ export function useVoiceLoop() {
     if (!SR) { addToast('warning', 'Web Speech API unavailable'); setVoiceEnabled(false); return; }
     const rec = new SR();
     rec.continuous = true; rec.interimResults = false; rec.lang = lang === 'ar' ? 'ar-EG' : 'en-US';
+    activeRec = rec;
 
     // Mic is live → the waveform shows "listening"
     useJasperStore.getState().setVoiceState('listening');
 
+    // Chrome auto-stops recognition; restart it unless we're mid-speech (Half-Duplex).
+    rec.onend = () => {
+      const st = useJasperStore.getState();
+      if (st.voiceEnabled && st.voiceState !== 'speaking' && Date.now() >= echoGateUntil) {
+        try { rec.start(); } catch {}
+      }
+    };
+
     rec.onresult = async (ev) => {
+      if (Date.now() < echoGateUntil) return; // Half-Duplex Echo Gate: ignore stale results
       const txt = ev.results[ev.results.length - 1][0].transcript.trim();
       const l = txt.toLowerCase();
       addToast('info', txt);
@@ -362,6 +398,7 @@ export function useVoiceLoop() {
 
     return () => {
       try { rec.stop(); } catch {}
+      if (activeRec === rec) activeRec = null;
       if (micStream) micStream.getTracks().forEach((t) => t.stop());
       stopLevelLoop();
       useJasperStore.getState().setVoiceState('idle');

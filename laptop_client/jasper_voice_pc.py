@@ -2,39 +2,106 @@
 JASPER Windows Laptop Voice Client (تشتغل على لابتوبك HP في أوضتك بعد ربط السيرفر)
 - يسمعك بالمصري (faster-whisper)
 - يتأكد من بصمتك متعددة النبرات (voice_auth.py) + PIN للأوامر الحساسة
-- ينطق الرد بصوت شاكر المصري (edge-tts ar-EG-ShakirNeural)
+- ينطق الرد بصوت Mohammed المحلي (VoiceTut-TTS عبر /api/tts) — fallback edge-tts
+- WakeDaemon: تسقيفة + "جاسبر" + بصمتك → يفتح Command Center وينطق "أنا هنا"
 """
-import os, asyncio, tempfile, requests
+import os, asyncio, tempfile, threading, webbrowser, requests
 import numpy as np
 import sounddevice as sd
 import edge_tts
 from faster_whisper import WhisperModel
 from voice_auth import MultiMoodVoiceAuth
+from wake_detector import detect_wake
 
 JASPER_SERVER_URL = os.getenv("JASPER_SERVER_URL", "http://127.0.0.1:11434/api/chat")
 JASPER_MODEL = os.getenv("JASPER_MODEL", "jasper-brain")
+COMMAND_CENTER_URL = os.getenv("JASPER_WEB_URL", "https://jas.command-system.online/#/")
+JASPER_TTS_URL = os.getenv("JASPER_TTS_URL", "https://jas.command-system.online/api/tts")
 WAKE_WORD = "جاسبر"
 SR = 16000
 
+# One mic at a time: the interactive loop and the WakeDaemon share the input device.
+rec_lock = threading.Lock()
+
 def record_phrase(seconds: float = 5.0) -> np.ndarray:
     print(f"🎙️ اتكلم الآن ({seconds} ثواني)...")
-    audio = sd.rec(int(seconds * SR), samplerate=SR, channels=1, dtype="float32")
-    sd.wait()
+    with rec_lock:
+        audio = sd.rec(int(seconds * SR), samplerate=SR, channels=1, dtype="float32")
+        sd.wait()
     return audio.flatten()
 
-def speak_out(text: str):
-    out_mp3 = os.path.join(tempfile.gettempdir(), "jasper_pc_reply.mp3")
-    asyncio.run(edge_tts.Communicate(text, "ar-EG-ShakirNeural").save(out_mp3))
+def _play_mp3(path: str):
     try:
         import pygame
         pygame.mixer.init()
-        pygame.mixer.music.load(out_mp3)
+        pygame.mixer.music.load(path)
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
             sd.sleep(100)
         pygame.mixer.quit()
     except Exception:
-        os.startfile(out_mp3)  # على Windows يفتحها فوراً لو pygame مش متثبتة
+        os.startfile(path)  # على Windows يفتحها فوراً لو pygame مش متثبتة
+
+def speak_out(text: str):
+    """نطق بصوت Mohammed المحلي (VoiceTut-TTS على السيرفر) — fallback edge-tts."""
+    out_mp3 = os.path.join(tempfile.gettempdir(), "jasper_pc_reply.mp3")
+    try:
+        r = requests.post(JASPER_TTS_URL, json={"text": text, "lang": "ar", "voice": "Mohammed"}, timeout=30)
+        if r.ok and r.content:
+            with open(out_mp3, "wb") as f:
+                f.write(r.content)
+            _play_mp3(out_mp3)
+            return
+    except Exception:
+        pass
+    # Fallback: edge-tts (صوت شاكر المصري)
+    asyncio.run(edge_tts.Communicate(text, "ar-EG-ShakirNeural").save(out_mp3))
+    _play_mp3(out_mp3)
+
+class WakeDaemon:
+    """Background listener: clap + "جاسبر" + Youssef's voiceprint → open Command Center."""
+    def __init__(self, auth: MultiMoodVoiceAuth, whisper: WhisperModel, chunk_sec: float = 3.0):
+        self.auth = auth
+        self.whisper = whisper
+        self.chunk_sec = chunk_sec
+        self._stop = threading.Event()
+
+    def stop(self):
+        self._stop.set()
+
+    def _handle_wake(self, audio: np.ndarray):
+        try:
+            check = self.auth.verify(audio, SR)
+        except Exception as e:
+            print(f"⛔ 'جاسبر' اتقال بس فحص البصمة فشل: {e}")
+            return
+        if not check["authorized"]:
+            print(f"⛔ 'جاسبر' اتقال بس الصوت مش متطابق (score={check['score']}) — متفتحش.")
+            return
+        print(f"✅ Wake confirmed ({check['matched_mood']} | score={check['score']})")
+        webbrowser.open(COMMAND_CENTER_URL)
+        speak_out("أنا هنا يا أستاذ يوسف، اتفضل.")
+
+    def run(self):
+        print(f"👂 WakeDaemon active — تسقيفة + '{WAKE_WORD}' يفعّل جاسبر")
+        while not self._stop.is_set():
+            if rec_lock.locked():
+                self._stop.wait(0.5)  # interactive loop is recording — don't fight for the mic
+                continue
+            try:
+                audio = sd.rec(int(self.chunk_sec * SR), samplerate=SR, channels=1, dtype="float32")
+                sd.wait()
+                audio = audio.flatten()
+            except Exception:
+                break
+            if self._stop.is_set():
+                break
+            try:
+                r = detect_wake(audio, SR, whisper_model=self.whisper)
+                if r["woken"]:
+                    self._handle_wake(audio)
+            except Exception as e:
+                print(f"[WakeDaemon] error: {e}")
 
 def enroll_youssef_4_moods(auth: MultiMoodVoiceAuth):
     moods = [
@@ -56,6 +123,11 @@ def main():
         enroll_youssef_4_moods(auth)
 
     whisper = WhisperModel("small", device="cpu", compute_type="int8")
+
+    # WakeDaemon: clap + "جاسبر" + voiceprint → opens the Command Center
+    daemon = WakeDaemon(auth, whisper)
+    threading.Thread(target=daemon.run, daemon=True).start()
+
     print(f"\n🟢 JASPER مستعد على اللابتوب! (اضغط Enter للتكلم، أو اكتب q للخروج)")
 
     while True:
@@ -69,6 +141,7 @@ def main():
             continue
 
         segs, _ = whisper.transcribe(audio, language="ar", beam_size=3)
+        segs = list(segs)
         text = " ".join(s.text.strip() for s in segs).strip()
         print(f"👂 سمعتك ({check['matched_mood']} | score={check['score']}): {text}")
         if not text:
@@ -85,6 +158,8 @@ def main():
         reply = r.json()["message"]["content"].strip()
         print(f"🤖 JASPER: {reply}")
         speak_out(reply)
+
+    daemon.stop()
 
 if __name__ == "__main__":
     main()

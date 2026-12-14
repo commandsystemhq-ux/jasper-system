@@ -1,3 +1,12 @@
+
+// Suppress noisy MediaPipe internal warnings in console
+if (typeof console !== 'undefined') {
+  const origWarn = console.warn;
+  console.warn = (...args) => {
+    if (args[0] && typeof args[0] === 'string' && (args[0].includes('dependency:') || args[0].includes('tflite') || args[0].includes('wasm'))) return;
+    origWarn(...args);
+  };
+}
 import { useEffect, useRef } from 'react';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { playHudTone } from './useVoice.js';

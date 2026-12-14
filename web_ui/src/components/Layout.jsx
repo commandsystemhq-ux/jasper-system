@@ -14,7 +14,7 @@ function GuardianPulse() {
   const icons = { swarm: '⬡', security: '⊕', skills: '✦', memory: '▤' };
   return (
     <div
-      className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full border border-zinc-800/80 bg-black/40"
+      className="hidden md:flex items-center gap-2.5 px-3.5 py-1 rounded-full border border-zinc-800/80 bg-black/40"
       title={lang === 'ar' ? 'الحراس الصامتون — يعملون تلقائياً في الخلفية' : 'Silent guardians — running autonomously in the background'}
     >
       <span className="text-[9px] uppercase tracking-[0.2em] text-zinc-500">
@@ -70,7 +70,7 @@ export default function Layout() {
           {/* Brand */}
           <span className="flex items-center gap-2 font-bold tracking-[0.18em] accent-text" style={{ fontFamily: 'Orbitron, sans-serif' }}>
             <Cpu className="w-4 h-4" />
-            <span className="text-sm">J.A.S.P.E.R.</span>
+            <span dir="ltr" className="text-sm">J.A.S.P.E.R.</span>
           </span>
 
           {/* Connection + real nvidia-smi */}
@@ -131,7 +131,7 @@ export default function Layout() {
       <main className="flex-1 w-full mx-auto"><Outlet /></main>
 
       {/* ── Minimal footer ── */}
-      <footer className="border-t border-zinc-900/60 py-1.5 px-4 text-[10px] text-zinc-600 flex justify-between items-center">
+      <footer className="border-t border-zinc-900/60 py-1.5 px-4 text-[10px] text-zinc-500 flex justify-between items-center">
         <span>J.A.S.P.E.R. v3.2 · {tr(lang, 'subtitle')}</span>
         <span className="font-mono tabular-nums">{now.toLocaleTimeString()}</span>
       </footer>

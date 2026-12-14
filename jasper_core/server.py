@@ -19,6 +19,10 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"running": False, "stage": "idle", "progress": 0}, "feed": []}
 CLIENTS = set()
 JOBS = {}
+# ── Constitution: resource lock (no GPU drain) ───────────────────────────────
+JOB_TIMEOUT_S = 15 * 60   # any background job is hard-stopped after 15 minutes
+WS_IDLE_GRACE_S = 120     # no WebSocket client for 2 minutes → stop all jobs
+WS_STATE = {"cleanup_task": None}
 
 def push_feed(kind: str, text: str):
     STATE["feed"] = ([{"id": int(time.time()*1000), "kind": kind, "text": text, "ts": datetime.now().strftime("%H:%M:%S")}] + STATE["feed"])[:12]
@@ -433,12 +437,22 @@ async def chat(body: ChatReq, req: Request):
     async def runner():
         STATE["reactor"] = "thinking"
         await broadcast({"type": "state", "state": STATE})
+        timed_out = False
         try:
             from jasper_core.agent_tools import run_agent_chat
-            reply, steps = await asyncio.to_thread(
-                run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx + mem_ctx, on_step,
-                JOBS[jid]["cancel_event"],
+            reply, steps = await asyncio.wait_for(
+                asyncio.to_thread(
+                    run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx + mem_ctx, on_step,
+                    JOBS[jid]["cancel_event"],
+                ),
+                timeout=JOB_TIMEOUT_S,  # Constitution: 15-minute hard cap on any background job
             )
+        except asyncio.TimeoutError:
+            # Hard cap hit → stop the agent loop safely and free the L40S.
+            timed_out = True
+            JOBS[jid]["cancel_event"].set()
+            reply = "انتهت المهلة القصوى (15 دقيقة) فأوقفت المهمة بأمان لتفريغ الـ L40S."
+            steps = JOBS[jid]["steps"]
         except Exception as e:
             reply, steps = f"Error: {e}", JOBS[jid]["steps"]
         cancelled = JOBS[jid]["cancel_event"].is_set()
@@ -456,7 +470,7 @@ async def chat(body: ChatReq, req: Request):
             try:
                 alert = await asyncio.to_thread(
                     react_line,
-                    "job_cancelled" if cancelled else "job_done",
+                    "job_cancelled" if cancelled else ("job_timeout" if timed_out else "job_done"),
                     (reply or "")[:220], STATE.get("mood", "friend"), "ar",
                 )
                 if alert:
@@ -604,9 +618,35 @@ def download_workspace_model(req: Request, path: str):
 # Proactive heat warning — at most once per 10 minutes (module-level clock).
 _last_temp_warn = {"ts": 0.0}
 
+def _schedule_idle_cleanup():
+    """Constitution: if NO WebSocket client is connected for 2 minutes,
+    safely stop every active job so the L40S never burns power for nobody."""
+    task = WS_STATE.get("cleanup_task")
+    if task is not None and not task.done():
+        return  # already scheduled
+    async def _cleanup():
+        await asyncio.sleep(WS_IDLE_GRACE_S)
+        if CLIENTS:
+            return  # a client reconnected in time — keep the jobs alive
+        stopped = 0
+        for j in list(JOBS.values()):
+            if not j.get("done") and j.get("cancel_event") is not None:
+                j["cancel_event"].set()
+                stopped += 1
+        if stopped:
+            push_feed("system", f"Idle cleanup: stopped {stopped} job(s) — no client for 2 min")
+            print(f"[IdleCleanup] No WebSocket clients for {WS_IDLE_GRACE_S}s → stopped {stopped} active job(s) to free the L40S.")
+    WS_STATE["cleanup_task"] = asyncio.create_task(_cleanup())
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     await ws.accept(); CLIENTS.add(ws)
+    # A live client arrived → cancel any pending idle cleanup.
+    task = WS_STATE.get("cleanup_task")
+    if task is not None and not task.done():
+        task.cancel()
+    WS_STATE["cleanup_task"] = None
     try:
         await ws.send_json({"type": "init", "state": STATE, "system": sys_stats()})
         while True:
@@ -625,4 +665,9 @@ async def ws_endpoint(ws: WebSocket):
                 except Exception:
                     pass
                 await ws.send_json({"type": "proactive_voice", "text": line})
-    except WebSocketDisconnect: CLIENTS.discard(ws)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        CLIENTS.discard(ws)
+        if not CLIENTS:
+            _schedule_idle_cleanup()

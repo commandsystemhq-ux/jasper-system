@@ -325,6 +325,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
     action_required = _needs_action(user_msg)
+    deadline = time.time() + 900  # Constitution: hard 15-minute cap on any background task
     def _cancelled():
         return cancel_event is not None and cancel_event.is_set()
     def _cancel_reply():
@@ -333,6 +334,8 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
       for _ in range(200):
         if _cancelled():
             return _cancel_reply()
+        if time.time() > deadline:
+            return "انتهت المهلة القصوى (15 دقيقة) للمهمة الخلفية — أوقفتها بأمان لتفريغ الـ L40S.", steps
         if len(msgs) > 85:
             cut = len(msgs) - 70
             while cut < len(msgs) and msgs[cut].get("role") == "tool":
@@ -409,8 +412,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         read_streak = (read_streak + 1) if turn_read_only else 0
         consecutive_failures = (consecutive_failures + 1) if turn_failed else 0
         if consecutive_failures >= 6:
-            # disabled laziness
-        if False: توقفت بعد 6 أخطاء متتالية بدون تقدم.", steps
+            pass  # "disabled laziness" — the 6-failure hard stop is intentionally disabled
         if consecutive_failures >= 2 and think_state["level"] != "xhigh":
             think_state["level"] = "xhigh"
         if consecutive_failures == 3:

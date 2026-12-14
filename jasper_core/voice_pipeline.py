@@ -504,20 +504,12 @@ def _wav_to_mp3(wav_bytes: bytes) -> Optional[bytes]:
     return None
 
 
-# ─── TTS Engine (Chatterbox Egyptian — المحرك الوحيد) ─────────────────────────
-class TTS:
-    """
-    Text-to-Speech — المحرك الوحيد: Chatterbox المصري
-    (AliAbdallah/egyptian-arabic-tts-chatterbox فوق ChatterboxMultilingualTTS).
 
-    - يعمل داخل .venv_chatter المعزول عبر subprocess دائم (JSON-line protocol)
-      — الموديل بيتحمّل مرة واحدة ويفضل "ساخن" → استجابات ~2-4 ث.
-    - الـ .venv الأساسي مش بيتلمس خالص (مفيش torch/chatterbox جواه).
-    - النص بيمر على normalize_for_egyptian_tts جوه المحرك (أرقام/وحدات/رموز
-      → نطق مصري صريح) قبل التوليد.
-    """
-    CHATTER_PY = ROOT / ".venv_chatter" / "bin" / "python"
-    CHATTER_SCRIPT = ROOT / "jasper_core" / "tts_chatterbox.py"
+# ─── QwenCleo-ASR STT (.venv_asr hot worker) ─────────────────────────────────
+class QwenCleoSTT:
+    """Speech-to-Text using mohammedaly22/QwenCleo-ASR via isolated .venv_asr."""
+    ASR_PY = ROOT / ".venv_asr" / "bin" / "python"
+    ASR_SCRIPT = ROOT / "jasper_core" / "stt_qwencleo.py"
 
     def __init__(self):
         self._proc = None
@@ -525,48 +517,124 @@ class TTS:
         self._req_id = 0
 
     def _ensure_proc(self):
-        """شغّل الخادم الدائم لو مش شغال (الموديل يفضل محمّل ساخن)."""
         if self._proc is not None and self._proc.poll() is None:
             return self._proc
         import subprocess
-        print("[TTS] Starting Chatterbox Egyptian TTS server (.venv_chatter) ...")
+        print("[STT] Starting QwenCleo-ASR server (.venv_asr)...")
         self._proc = subprocess.Popen(
-            [str(self.CHATTER_PY), str(self.CHATTER_SCRIPT), "--serve"],
+            [str(self.ASR_PY), "-u", str(self.ASR_SCRIPT)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, bufsize=1, cwd=str(ROOT),
         )
         return self._proc
 
-    def _request(self, text: str) -> bytes:
-        """طلب توليد واحد → WAV bytes. (thread-safe)"""
+    def transcribe(self, audio: np.ndarray, sr: int = 16000, language: Optional[str] = None) -> dict:
+        import wave
+        arr = np.asarray(audio, dtype=np.float32).ravel()
+        dur = round(float(len(arr)) / float(sr), 2)
+        pcm16 = (np.clip(arr, -1.0, 1.0) * 32767.0).astype(np.int16)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm16.tobytes())
+        b64 = base64.b64encode(buf.getvalue()).decode()
+
         with self._lock:
-            proc = self._ensure_proc()
-            self._req_id += 1
-            rid = self._req_id
+            for attempt in range(2):
+                proc = self._ensure_proc()
+                self._req_id += 1
+                rid = self._req_id
+                try:
+                    proc.stdin.write(json.dumps({"id": rid, "wav_b64": b64}) + "\n")
+                    proc.stdin.flush()
+                    line = proc.stdout.readline()
+                    if not line:
+                        raise BrokenPipeError("worker closed")
+                    resp = json.loads(line)
+                    if not resp.get("ok"):
+                        raise RuntimeError(resp.get("error", "unknown error"))
+                    return {
+                        "text": resp.get("text", ""),
+                        "language": resp.get("language", "ar"),
+                        "language_probability": 1.0,
+                        "duration": dur,
+                    }
+                except (BrokenPipeError, OSError) as e:
+                    self._proc = None
+                    if attempt == 1:
+                        raise RuntimeError(f"QwenCleo-ASR process error: {e}")
+
+    def transcribe_file(self, filepath: str, language: Optional[str] = None) -> dict:
+        audio = _decode_audio_16k(Path(filepath).read_bytes())
+        return self.transcribe(audio, 16000, language)
+
+
+# ─── TTS Engine (Chatterbox Egyptian — المحرك الوحيد) ─────────────────────────
+class TTS:
+    """
+    Text-to-Speech — VoiceTut-TTS (Mohammed, Egyptian Arabic + English).
+    Runs directly inside .venv with lazy loading + thread-safe synthesis.
+    """
+    SPEAKER = "Mohammed"
+    REPO = "mohammedaly22/VoiceTut-TTS"
+
+    def __init__(self):
+        self._model = None
+        self._lock = threading.Lock()
+
+    def _ensure_model(self):
+        if self._model is None:
+            from voicetut_tts import VoiceTutTTS
+            print(f"[TTS] Loading VoiceTut-TTS ({self.SPEAKER})...", flush=True)
+            self._model = VoiceTutTTS.from_pretrained(self.REPO)
+            print("[TTS] VoiceTut-TTS ready.", flush=True)
+        return self._model
+
+    def _synth_wav_sync(self, text: str) -> bytes:
+        import tempfile
+        tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") else None
+        with self._lock:
+            model = self._ensure_model()
+            tmp_path = None
             try:
-                proc.stdin.write(json.dumps({"id": rid, "text": text}, ensure_ascii=False) + "\n")
-                proc.stdin.flush()
-                line = proc.stdout.readline()
-            except (BrokenPipeError, OSError) as e:
-                raise RuntimeError(f"chatterbox TTS process error: {e}")
-            if not line:
-                raise RuntimeError("chatterbox TTS process died (no response)")
-            resp = json.loads(line)
-            if not resp.get("ok"):
-                raise RuntimeError(f"chatterbox TTS failed: {resp.get('error')}")
-            return base64.b64decode(resp["wav_b64"])
+                with tempfile.NamedTemporaryFile(suffix=".wav", dir=tmp_dir, delete=False) as tf:
+                    tmp_path = tf.name
+                model.synthesize(text, speaker=self.SPEAKER, normalize=True, output=tmp_path)
+                return Path(tmp_path).read_bytes()
+            finally:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
 
     def synthesize_wav(self, text: str, lang: str = "ar") -> tuple[bytes, str]:
-        """توليد محلي → (WAV bytes, engine tag). Thread-safe."""
-        wav_bytes = self._request(text)
-        return wav_bytes, "chatterbox/egyptian-arabic"
+        chunks = self.split_sentences(text, max_len=240)
+        if not chunks:
+            raise ValueError("empty text")
+        if len(chunks) == 1:
+            return self._synth_wav_sync(chunks[0]), "voicetut/mohammed"
+        import wave
+        frames = []
+        params = None
+        for ch in chunks:
+            wb = self._synth_wav_sync(ch)
+            with wave.open(io.BytesIO(wb), "rb") as wf:
+                if params is None:
+                    params = wf.getparams()
+                frames.append(wf.readframes(wf.getnframes()))
+        out = io.BytesIO()
+        with wave.open(out, "wb") as wf:
+            wf.setparams(params)
+            for fr in frames:
+                wf.writeframes(fr)
+        return out.getvalue(), "voicetut/mohammed"
 
-    # ── Streaming TTS: الصوت يسبق الضوء ──────────────────────────────────────
-    # بمجرد اكتمال أول جملة يبدأ النطق فوراً — بدون انتظار اكتمال النص كله.
     _SENT_SPLIT = re.compile(r"(?<=[.!؟?،؛:])\s+|\n+")
 
     def split_sentences(self, text: str, max_len: int = 200) -> list:
-        """يقسم النص لجمل قصيرة (<= max_len) — كل جملة طلب توليد مستقل."""
         t = (text or "").strip()
         if not t:
             return []
@@ -599,20 +667,13 @@ class TTS:
         return chunks
 
     def stream_mp3_chunks(self, text: str):
-        """Generator: yields MP3 bytes sentence-by-sentence as each one is
-        synthesized (the client starts speaking the first sentence while the
-        GPU is still generating the rest)."""
         for chunk in self.split_sentences(text):
-            wav = self._request(chunk)
+            wav = self._synth_wav_sync(chunk)
             mp3 = _wav_to_mp3(wav)
             if mp3:
                 yield mp3
 
     async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
-        """
-        Generate MP3 bytes + engine tag.
-        المحرك الوحيد: Chatterbox المصري (بدون أي fallback سحابي).
-        """
         wav_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang)
         mp3 = await asyncio.to_thread(_wav_to_mp3, wav_bytes)
         if mp3:
@@ -627,7 +688,7 @@ class VoicePipeline:
     """
     def __init__(self):
         self.vad = SileroVAD()
-        self.stt = WhisperSTT(model_size="large-v3-turbo")
+        self.stt = QwenCleoSTT()
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
@@ -768,10 +829,10 @@ class VoicePipeline:
 
 # ─── Singleton instances ───────────────────────────────────────────────────────
 _vad = SileroVAD()
-_stt = WhisperSTT()
-_biometrics = VoiceBiometrics()
-_tts = TTS()
 _pipeline = VoicePipeline()
+_stt = _pipeline.stt
+_biometrics = _pipeline.biometrics
+_tts = _pipeline.tts
 
 
 def get_vad() -> SileroVAD: return _vad

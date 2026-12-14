@@ -14,7 +14,7 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 MODEL_NAME = os.getenv("JASPER_MODEL", "jasper-brain")
 API_KEY = os.getenv("JASPER_API_KEY", "")
 
-app = FastAPI(title="JASPER Self-Builder", version="3.3")
+app = FastAPI(title="J.A.R.V.I.S. Self-Builder", version="3.3")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"running": False, "stage": "idle", "progress": 0}, "feed": []}
 CLIENTS = set()
@@ -69,7 +69,7 @@ def react_line(event: str, context: str = "", mood: str = "friend", lang: str = 
     try:
         dialect = "natural English" if (lang or "ar") == "en" else "Egyptian Arabic (عامية مصرية)"
         sysp = (
-            "You are JASPER, Youssef's AI companion. Reply with ONE short spontaneous sentence in "
+            "You are J.A.R.V.I.S. (جارفيس), Youssef's AI companion. Reply with ONE short spontaneous sentence in "
             f"{dialect}. Be casual, warm, human, in the moment — NEVER a canned or repeated phrase. "
             "Max 15 words. No quotes, no emojis, no markdown, no lists."
         )
@@ -110,7 +110,7 @@ def get_status():
     ok = False
     try: ok = requests.get("http://127.0.0.1:11434/api/tags", timeout=1.5).ok
     except Exception: pass
-    return {"ok": True, "version": "JASPER v3.3", "ollama": ok, "model": MODEL_NAME, "state": STATE, "system": sys_stats()}
+    return {"ok": True, "version": "J.A.R.V.I.S. v3.3", "ollama": ok, "model": MODEL_NAME, "state": STATE, "system": sys_stats()}
 
 @app.post("/api/mood")
 async def set_mood(body: MoodReq, req: Request):

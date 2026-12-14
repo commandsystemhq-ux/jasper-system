@@ -1,6 +1,6 @@
 export const TRANSLATIONS = {
   ar: {
-    brand: 'جاسبر OS', subtitle: 'نظام يوسف ناجي · قيادة ذكية',
+    brand: 'جارفيس OS', subtitle: 'نظام يوسف ناجي · قيادة ذكية',
     online: 'متصل L40S', offline: 'وضع محلي', awake: 'نشط', sleeping: 'وضع السكون',
     commandCenter: 'مركز القيادة', workshop: 'ورشة الهولوغرام', memory: 'خزنة الذاكرة',
     security: 'مصفوفة الأمان', training: 'التدريب الذاتي', swarm: 'تحكم السرب',
@@ -9,14 +9,14 @@ export const TRANSLATIONS = {
     iphone: 'جسر الآيفون', settings: 'الإعدادات', about: 'عن النظام',
     moods: { serious: 'جاد', friend: 'صديق', philosopher: 'فيلسوف', sarcastic: 'ساخر' },
     wakeMorning: 'صباح الخير', sleepNight: 'وضع النوم', paletteHint: 'أوامر (Ctrl+K)',
-    askPlaceholder: 'كلم J.A.S.P.E.R. أو اكتب أمر (مثلاً: افتح الورشة، درّب نفسك)...',
+    askPlaceholder: 'كلم J.A.R.V.I.S. أو اكتب أمر (مثلاً: افتح الورشة، درّب نفسك)...',
     send: 'إرسال', webSearch: 'بحث ويب', gpuTemp: 'حرارة L40S', vram: 'ذاكرة الكارت', ram: 'الرام',
     selfTrainTitle: 'التدريب الذاتي المستمر (QLoRA)',
     curateBtn: 'استخراج دروس من المحادثات', startTrainBtn: 'بدء تدريب QLoRA على L40S',
     installApp: 'تثبيت كتطبيق',
   },
   en: {
-    brand: 'J.A.S.P.E.R. OS', subtitle: 'YOUSSEF NAGY · COMMAND CENTER',
+    brand: 'J.A.R.V.I.S. OS', subtitle: 'YOUSSEF NAGY · COMMAND CENTER',
     online: 'L40S LIVE', offline: 'LOCAL MODE', awake: 'AWAKE', sleeping: 'SLEEPING',
     commandCenter: 'Command Center', workshop: 'Hologram Workshop', memory: 'Memory Vault',
     security: 'Security Matrix', training: 'Self-Training', swarm: 'Swarm Control',
@@ -25,7 +25,7 @@ export const TRANSLATIONS = {
     iphone: 'iPhone Bridge', settings: 'Settings', about: 'About',
     moods: { serious: 'Serious', friend: 'Friend', philosopher: 'Philosopher', sarcastic: 'Sarcastic' },
     wakeMorning: 'Morning Brief', sleepNight: 'Sleep Mode', paletteHint: 'Search (Ctrl+K)',
-    askPlaceholder: 'Talk to J.A.S.P.E.R. or run a command (e.g. Open Workshop)...',
+    askPlaceholder: 'Talk to J.A.R.V.I.S. or run a command (e.g. Open Workshop)...',
     send: 'Send', webSearch: 'Web Search', gpuTemp: 'L40S Temp', vram: 'VRAM', ram: 'RAM',
     selfTrainTitle: 'Autonomous QLoRA Self-Training',
     curateBtn: 'Curate Conversations to Dataset', startTrainBtn: 'Start QLoRA Training on L40S',

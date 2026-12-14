@@ -70,7 +70,7 @@ export default function Layout() {
           {/* Brand */}
           <span className="flex items-center gap-2 font-bold tracking-[0.18em] accent-text" style={{ fontFamily: 'Orbitron, sans-serif' }}>
             <Cpu className="w-4 h-4" />
-            <span dir="ltr" className="text-sm">J.A.S.P.E.R.</span>
+            <span dir="ltr" className="text-sm">J.A.R.V.I.S.</span>
           </span>
 
           {/* Connection + real nvidia-smi */}
@@ -150,7 +150,7 @@ export default function Layout() {
 
       {/* ── Minimal footer ── */}
       <footer className="border-t border-zinc-900/60 py-1.5 px-4 text-[10px] text-zinc-500 flex justify-between items-center">
-        <span>J.A.S.P.E.R. v3.2 · {tr(lang, 'subtitle')}</span>
+        <span>J.A.R.V.I.S. v3.3 · {tr(lang, 'subtitle')}</span>
         <span className="font-mono tabular-nums">{now.toLocaleTimeString()}</span>
       </footer>
     </div>

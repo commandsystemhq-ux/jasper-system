@@ -34,3 +34,9 @@ dist_old_backup/
 # Runtime state (do not track)
 memory/chroma_db/
 cinematic_deploy_check.png
+
+.venv_asr/
+audition_samples/
+jasper_core/voice/*.npy
+jasper_core/voice/*.json
+*.bak

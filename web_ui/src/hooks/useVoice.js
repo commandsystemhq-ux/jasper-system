@@ -390,7 +390,7 @@ function stopVadLoop() {
 }
 
 // ─── Voice command dispatch (same rules as before, now async) ───────────────
-const WAKE_WORDS = ['جاسبر', 'jasper', 'يلا نبدأ', 'يلا نبدا', 'نبدأ'];
+const WAKE_WORDS = ['جارفيس', 'يا جارفيس', 'jarvis', 'جاسبر', 'jasper', 'يلا نبدأ', 'يلا نبدا', 'نبدأ'];
 
 async function dispatchVoiceCommand(txt) {
   const st = useJasperStore.getState();

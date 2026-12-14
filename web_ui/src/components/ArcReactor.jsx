@@ -28,6 +28,8 @@
  * @param {number|string} [props.size=260] CSS size of the square SVG.
  * @param {boolean} [props.animated=true] Disable for static thumbnails.
  * @param {boolean} [props.talking=false] Jasper is speaking → fast pulse.
+ * @param {boolean} [props.inhale=false] Inhale Pulse: contract to 0.92 for
+ *        150ms right before the voice, then spring back with a glow.
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { audioBus } from '../hooks/useVoice.js';
@@ -48,7 +50,7 @@ function sectorPath(rIn, rOut, startDeg, endDeg) {
 
 const PARTICLES = 6;
 
-export default function ArcReactor({ size = 260, animated = true, talking = false }) {
+export default function ArcReactor({ size = 260, animated = true, talking = false, inhale = false }) {
   const dim = typeof size === 'number' ? `${size}px` : size;
   const haloRef = useRef(null);
   const coreRef = useRef(null);
@@ -94,6 +96,15 @@ export default function ArcReactor({ size = 260, animated = true, talking = fals
   }, [animated]);
 
   return (
+    // Inhale Pulse wrapper: contracts to 0.92 (150ms) before the voice, then
+    // springs back with a slight overshoot as the audio starts. Kept on a
+    // separate wrapper so it never fights the arcpulse keyframe transform.
+    <div
+      style={{
+        transform: inhale ? 'scale(0.92)' : 'scale(1)',
+        transition: 'transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+      }}
+    >
     <div
       className={`relative ${talking ? 'reactor-talking' : animated ? 'animate-arcpulse' : ''}`}
       style={{ width: size, height: size, '--orbit-r': `calc(${dim} * 0.4)` }}
@@ -193,6 +204,7 @@ export default function ArcReactor({ size = 260, animated = true, talking = fals
             aria-hidden="true"
           />
         ))}
+    </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { detectMood } from '../lib/moodEngine.js';
-import { voiceSpeak } from '../hooks/voiceBridge.js';
+import { voiceSpeak, voiceStop } from '../hooks/voiceBridge.js';
+import { playHudTone } from '../lib/hudTone.js';
 
 export const MOOD_THEMES = {
   serious:     { color: '#00d9ff', glow: 'rgba(0, 217, 255, 0.35)' },
@@ -77,10 +78,24 @@ applyTheme(initLang, initMood);
 let wsRef = null;
 
 export const useJasperStore = create((set, get) => ({
-  lang: initLang, mood: initMood, isAwake: true, reactorState: 'idle',
+  lang: initLang, mood: initMood, isAwake: false, reactorState: 'sleep',
   apiUrl: detectApiUrl(),
   apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
-  wsConnected: false, paletteOpen: false, voiceEnabled: false, gestureEnabled: false, activeOverlay: null,
+  wsConnected: false, paletteOpen: false, voiceEnabled: true, gestureEnabled: false, activeOverlay: null,
+  // ── Cinematic state machine: sleep → prewake → rising → bloom → awake ──
+  //   sleep   : pitch-black screen, one tiny blue dot pulsing at the bottom edge
+  //   prewake : a clap was caught → the dot flashes + a thin beam shoots up
+  //   rising  : the light mass rises from the bottom to the centre (0.5s, accelerating)
+  //   bloom   : white-sky light explosion (rings + sparks), reactor settles
+  //   awake   : the Arc Reactor heart + one clean command line
+  cinemaPhase: 'sleep',
+  wakeSource: null,      // 'voice' | 'gaze' | 'clap' | 'manual'
+  gazeFacing: false,     // Youssef's face is facing the camera (gaze awareness)
+  faceDetected: false,   // a face is in frame
+  clapArmedAt: 0,        // last clap ts — arms a response for 4s when NOT facing
+  inhale: false,         // Inhale Pulse: reactor contracts (0.92) 150ms before the voice
+  liveLine: '',          // the sentence currently being spoken (typewriter text)
+  voiceLive: false,      // true while TTS audio is actually playing (typewriter sync)
   // ── Hidden-camera vision: true = camera running + gestures live, false = camera locked ──
   visionActive: true,
   // ── Live audio level (0..1) from the Web Audio AnalyserNode — drives the Arc Reactor ──
@@ -142,6 +157,7 @@ export const useJasperStore = create((set, get) => ({
     return null;
   },
   setVoiceState: (voiceState) => set({ voiceState }),
+  setReactorState: (reactorState) => set({ reactorState }),
   // ── Hologram windows: open / close the on-demand read-only displays ──
   openHologram: (id) => {
     if (!HOLOGRAMS[id]) return;
@@ -155,7 +171,64 @@ export const useJasperStore = create((set, get) => ({
     localStorage.setItem('jasper_api_url', clean); localStorage.setItem('jasper_api_key', apiKey || '');
     set({ apiUrl: clean, apiKey: apiKey || '' }); get().connectWs();
   },
-  setAwake: (isAwake) => set({ isAwake, reactorState: isAwake ? 'idle' : 'sleep' }),
+  setAwake: (isAwake) => set({ isAwake, reactorState: isAwake ? 'idle' : 'sleep', cinemaPhase: isAwake ? 'awake' : 'sleep' }),
+  // ── Cinematic state machine actions ──────────────────────────────────────
+  setCinemaPhase: (cinemaPhase) => set({ cinemaPhase }),
+  setWakeSource: (wakeSource) => set({ wakeSource }),
+  setGazeFacing: (gazeFacing) => set({ gazeFacing }),
+  setFaceDetected: (faceDetected) => set({ faceDetected }),
+  setClapArmedAt: (clapArmedAt) => set({ clapArmedAt }),
+  setInhale: (inhale) => set({ inhale }),
+  setLiveLine: (liveLine) => set({ liveLine }),
+  setVoiceLive: (voiceLive) => set({ voiceLive }),
+  /**
+   * Clap (صفقة اليد): a sharp loud transient caught by the ambient mic.
+   *  • in deep sleep  → pre-wake: the dot flashes + a beam shoots up (readiness)
+   *  • always         → arms a response for 4s (valid trigger when NOT facing)
+   */
+  triggerClap: () => {
+    const st = get();
+    st.setClapArmedAt(Date.now());
+    if (st.cinemaPhase === 'sleep') {
+      st.setCinemaPhase('prewake');
+      playHudTone('ping');
+    }
+  },
+  /**
+   * The full wake sequence (voice "يلا نبدأ" / gaze / clap / manual):
+   *   t=0     rising  — light mass rises bottom → centre in 0.5s (accelerating)
+   *   t=500ms bloom   — white-sky light bloom, expanding rings, light sparks
+   *   t=1400ms awake  — the reactor settles; EXACTLY at this moment the hoarse
+   *                     voice speaks "أهلاً بك يا سيدي." (Inhale Pulse 150ms
+   *                     before the voice, typewriter synced to the live audio)
+   */
+  triggerWake: (source = 'manual') => {
+    const st = get();
+    if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') return; // already waking
+    if (st.cinemaPhase === 'awake') { playHudTone('wake'); return; }
+    const line = st.lang === 'ar' ? 'أهلاً بك يا سيدي.' : 'Welcome, sir.';
+    st.setWakeSource(source);
+    st.setLiveLine(line);
+    st.setCinemaPhase('rising');
+    playHudTone('wake');
+    setTimeout(() => get().setCinemaPhase('bloom'), 500);
+    setTimeout(() => {
+      const s = get();
+      s.setCinemaPhase('awake');
+      s.setAwake(true);
+      s.setReactorState('idle');
+      voiceSpeak(line, s.lang); // inhale pulse + voice live inside the engine
+    }, 1400);
+  },
+  /** Deep sleep: pitch-black screen + the tiny breathing dot. */
+  triggerSleep: () => {
+    voiceStop();
+    set({
+      cinemaPhase: 'sleep', isAwake: false, reactorState: 'sleep',
+      voiceState: 'idle', liveLine: '', voiceLive: false, inhale: false,
+      activeOverlay: null, routineModal: null,
+    });
+  },
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setActiveOverlay: (id) => set({ activeOverlay: id }),
   setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),

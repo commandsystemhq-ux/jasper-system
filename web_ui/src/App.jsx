@@ -7,7 +7,7 @@ import { TrainingLab, SwarmControl, EngineeringLab, NightShift, VoiceEngine, Ski
 import { ErrorBoundary, LoadingSpinner, ToastContainer, MomentOverlay, RoutineModal, CommandPalette, JarvisWakeSequence } from './components/CinematicOverlays.jsx';
 import { useJasperStore, HOLOGRAMS } from './stores/useJasperStore.js';
 import { useVoiceLoop } from './hooks/useVoice.js';
-import { useHandGestures } from './hooks/useGestures.jsx';
+import { useHandGestures, useGazeAwareness } from './hooks/useGestures.jsx';
 import { gestureBus } from './lib/gestureBus.js';
 
 const HologramWorkshop = lazy(() => import('./pages/HologramWorkshop.jsx'));
@@ -15,16 +15,21 @@ const MemoryVault = lazy(() => import('./pages/MemoryVault.jsx'));
 const SecurityMatrix = lazy(() => import('./pages/SecurityMatrix.jsx'));
 
 function AppShell() {
-  const { connectWs, setPaletteOpen, setAwake, addToast, gestureEnabled, lang, activeOverlay, closeHologram, fetchVoiceStatus } = useJasperStore();
-  const [showWake, setShowWake] = useState(true);
+  const { connectWs, setPaletteOpen, addToast, gestureEnabled, lang, activeOverlay, closeHologram, fetchVoiceStatus } = useJasperStore();
+  const [showWake, setShowWake] = useState(false);
 
   useVoiceLoop();
   // Gestures run in the background (100% hidden camera) — no visual output.
   // Vision ON/OFF is gesture-driven (Fist→Open ×1 / ×2) inside the hook.
   useHandGestures((g) => {
     gestureBus.emit(g); // forward to pages that need it (HologramWorkshop…)
-    if (g.type === 'fist_hold') { setAwake(false); addToast('warning', lang === 'ar' ? 'نوم طارئ (قبضة مطوّلة)' : 'Emergency Sleep (Fist hold)'); }
+    if (g.type === 'fist_hold') {
+      useJasperStore.getState().triggerSleep();
+      addToast('warning', lang === 'ar' ? 'نوم طارئ (قبضة مطوّلة)' : 'Emergency Sleep (Fist hold)');
+    }
   });
+  // Gaze awareness: face facing the camera → instant response / gaze wake.
+  useGazeAwareness();
 
   useEffect(() => {
     connectWs();
@@ -33,16 +38,14 @@ function AppShell() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(true); }
       if (ctrlShiftJ(e)) {
         e.preventDefault();
-        setShowWake(true);
-        setAwake(true);
+        useJasperStore.getState().triggerWake('manual');
         addToast('success', lang === 'ar' ? 'JARVIS مفعّل — في الخدمة يا سيدي' : 'JARVIS activated — At your service, Sir');
       }
       // Esc closes the hologram window
       if (e.key === 'Escape' && activeOverlay) closeHologram();
     };
     window.addEventListener('keydown', onKey);
-    const t = setTimeout(() => setShowWake(false), 4500);
-    return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
+    return () => { window.removeEventListener('keydown', onKey); };
   }, [activeOverlay]);
 
   // Overlay renderer — pages open as hologram windows (read-only, voice-triggered)

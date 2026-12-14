@@ -22,6 +22,9 @@ import { useEffect } from 'react';
 import { useJasperStore, HOLOGRAMS } from '../stores/useJasperStore.js';
 import { detectMood } from '../lib/moodEngine.js';
 import { registerVoiceBridge } from './voiceBridge.js';
+import { playHudTone } from '../lib/hudTone.js';
+
+export { playHudTone }; // re-export: existing importers keep working
 
 export const audioBus = { level: 0 };
 const TTS_VOICES = { ar: 'Mohammed', en: 'en-GB-RyanNeural' };
@@ -94,38 +97,32 @@ function stopLevelLoop() {
   if (st && typeof st.setAudioLevel === 'function') st.setAudioLevel(0);
 }
 
-// ─── HUD tones (Web Audio) ──────────────────────────────────────────────────
-export function playHudTone(kind = 'ping') {
-  if (typeof window === 'undefined') return;
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return;
-  const ctx = audioCtx || new Ctx();
-  if (!audioCtx) audioCtx = ctx; // store the fallback so we don't leak a new context each call
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  const presets = {
-    ping:  { f: 880,  d: 0.08, g: 0.05, type: 'sine' },
-    wake:  { f: 520,  d: 0.25, g: 0.08, type: 'triangle' },
-    error: { f: 180,  d: 0.3,  g: 0.08, type: 'sawtooth' },
-  };
-  const p = presets[kind] || presets.ping;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = p.type;
-  osc.frequency.value = p.f;
-  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(p.g, ctx.currentTime + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + p.d);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + p.d + 0.05);
-}
+// ─── HUD tones (Web Audio) — implementation lives in lib/hudTone.js ────────
 
 // ─── TTS: server Chatterbox (Mohammed) → <audio> ────────────────────────────
+/**
+ * Inhale Pulse — 150ms BEFORE the voice comes out the reactor contracts to
+ * scale 0.92, then springs back with a glow as the audio starts. The typewriter
+ * line starts EXACTLY when the audio is live (voiceLive flag).
+ */
+function inhalePulse() {
+  const s = useJasperStore.getState();
+  s.setInhale(true);
+  setTimeout(() => useJasperStore.getState().setInhale(false), 150);
+}
+function voiceLiveOn() { useJasperStore.getState().setVoiceLive(true); }
+function voiceLiveOff() {
+  const s = useJasperStore.getState();
+  s.setVoiceLive(false);
+  s.setVoiceState('idle');
+  s.setLiveLine('');
+}
+
 export async function speakText(text, lang = 'ar') {
   if (!text) return;
   const { apiUrl, apiKey } = useJasperStore.getState();
   useJasperStore.getState().setVoiceState('speaking');
+  useJasperStore.getState().setLiveLine(text);
   if (apiUrl) {
     try {
       const res = await fetch(`${apiUrl}/api/tts`, {
@@ -151,12 +148,14 @@ export async function speakText(text, lang = 'ar') {
           if (currentAudio === audio) currentAudio = null;
           if (currentCleanup === cleanup) currentCleanup = null;
           stopLevelLoop();
-          useJasperStore.getState().setVoiceState('idle');
+          voiceLiveOff();
           echoGateUntil = Date.now() + 450; // half-duplex tail safety
         };
         const cleanup = () => { try { audio.pause(); } catch {} finish(); };
         currentCleanup = cleanup;
         audio.onended = finish;
+        inhalePulse(); // inhale: 150ms contraction right before the voice
+        voiceLiveOn(); // typewriter starts with the live audio
         await audio.play();
         return;
       }
@@ -169,11 +168,13 @@ export async function speakText(text, lang = 'ar') {
     u.rate = 1.05;
     u.onend = () => {
       if (currentCleanup === cleanup) currentCleanup = null;
-      useJasperStore.getState().setVoiceState('idle');
+      voiceLiveOff();
       echoGateUntil = Date.now() + 450;
     };
     const cleanup = () => { try { window.speechSynthesis.cancel(); } catch {} };
     currentCleanup = cleanup;
+    inhalePulse();
+    voiceLiveOn();
     window.speechSynthesis.speak(u);
   }
 }
@@ -339,6 +340,8 @@ async function handleUtteranceEnd(startTs) {
 }
 
 // ─── VAD loop (20Hz) ────────────────────────────────────────────────────────
+let prevRms = 0;
+let lastClapTs = 0;
 function vadTick() {
   const st = useJasperStore.getState();
   if (!st.voiceEnabled || !micStream) return;
@@ -347,6 +350,13 @@ function vadTick() {
 
   const rms = micRms();
   const speaking = rms > speechThreshold();
+
+  // ── Clap (صفقة اليد): a sharp, loud transient → pre-wake beam / arms a response ──
+  if (rms > 0.26 && rms - prevRms > 0.1 && now - lastClapTs > 1500) {
+    lastClapTs = now;
+    try { useJasperStore.getState().triggerClap(); } catch {}
+  }
+  prevRms = rms;
 
   if (speaking) {
     lastSpeechTs = now;
@@ -380,16 +390,34 @@ function stopVadLoop() {
 }
 
 // ─── Voice command dispatch (same rules as before, now async) ───────────────
+const WAKE_WORDS = ['جاسبر', 'jasper', 'يلا نبدأ', 'يلا نبدا', 'نبدأ'];
+
 async function dispatchVoiceCommand(txt) {
   const st = useJasperStore.getState();
-  const { lang, setAwake, setRoutineModal, sendChat, openHologram, closeHologram, autoMood } = st;
+  const { lang, setRoutineModal, sendChat, openHologram, closeHologram, autoMood } = st;
   const l = txt.toLowerCase();
 
-  // 1. Wake word
-  const wakeWords = ['جاسبر', 'jasper', 'hey jasper'];
-  if (wakeWords.some((w) => l.includes(w))) {
-    if (!st.isAwake) { setAwake(true); await wakeResponse(lang); }
-    else playHudTone('wake');
+  // ── Gaze-awareness gate (وعي النظر) ──────────────────────────────────────
+  //  • Face FACING the camera  → respond immediately, no wake word needed.
+  //  • Face NOT facing         → only a hand clap (within 4s) or "يا جاسبر"
+  //    / "يلا نبدأ" gets through. Everything else is silently ignored.
+  const isWake = WAKE_WORDS.some((w) => l.includes(w));
+  const facing = st.gazeFacing;
+  const clapArmed = Date.now() - st.clapArmedAt < 4000;
+  const canRespond = facing || isWake || clapArmed;
+
+  if (!st.isAwake) {
+    // Deep sleep: only the wake triggers break the silence.
+    if (isWake) { st.triggerWake('voice'); return; }
+    if (facing) { st.triggerWake('gaze'); return; }
+    if (clapArmed) { st.triggerWake('clap'); return; }
+    return; // silently ignored — the dot keeps breathing
+  }
+  if (!canRespond) return; // not facing + no wake word + no clap → ignored
+
+  // 1. Wake word (already awake → just a ping)
+  if (isWake) {
+    playHudTone('wake');
     return;
   }
   // 2. Vision (hidden camera + gestures)
@@ -438,9 +466,8 @@ async function dispatchVoiceCommand(txt) {
     return;
   }
   if (l.includes('نام') || l.includes('sleep')) {
-    setAwake(false);
-    playHudTone('wake');
     await speakReact('sleep', '', lang === 'ar' ? 'نوم طارئ' : 'Emergency sleep');
+    st.triggerSleep();
     return;
   }
   // 7. Fallback → LLM chat

@@ -224,3 +224,116 @@ export function useHandGestures(onGesture) {
 
   return { visionActive };
 }
+
+/**
+ * useGazeAwareness — 100% hidden background face + gaze engine (MediaPipe FaceMesh).
+ *
+ *  • A face FACING the camera (nose centred between the eyes, close enough)
+ *    → `gazeFacing = true`  → Jasper responds IMMEDIATELY, no wake word.
+ *  • Face turned away / absent → `gazeFacing = false` → only a hand clap or
+ *    "يا جاسبر" / "يلا نبدأ" gets through (gate lives in useVoice.js).
+ *  • Gaze WAKE: while the cinematic state is sleep/prewake, a stable facing
+ *    face (~450ms) triggers the full light-bloom wake sequence.
+ *
+ *  The <video> is created in JS, never rendered — same privacy model as hands.
+ */
+export function useGazeAwareness() {
+  const visionActive = useJasperStore((s) => s.visionActive);
+
+  useEffect(() => {
+    if (window.innerWidth < 768) return undefined; // mobile: skip (same as hands)
+    if (!visionActive) return undefined;
+
+    let active = true, stream = null, rafId = null, faceMesh = null, vid = null;
+    let facingStreak = 0;
+    let lastEval = 0;
+
+    async function init() {
+      try {
+        if (!window.FaceMesh) {
+          await new Promise((res, rej) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js';
+            s.onload = res; s.onerror = rej;
+            document.head.appendChild(s);
+          });
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
+        if (!active) { stream.getTracks().forEach((t) => t.stop()); return; }
+
+        vid = document.createElement('video');
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.style.cssText = 'display:none;position:absolute;opacity:0;pointer-events:none;';
+        vid.srcObject = stream;
+        await vid.play();
+
+        faceMesh = new window.FaceMesh({
+          locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`,
+        });
+        faceMesh.setOptions({
+          maxNumFaces: 1,
+          refineLandmarks: false,
+          minDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.5,
+        });
+
+        faceMesh.onResults((res) => {
+          if (!active) return;
+          const now = Date.now();
+          if (now - lastEval < 150) return; // ~6.6 Hz is plenty for gaze
+          lastEval = now;
+          const st = useJasperStore.getState();
+          const lm = res.faceLandmarks?.[0];
+          if (!lm) {
+            facingStreak = 0;
+            if (st.gazeFacing) st.setGazeFacing(false);
+            if (st.faceDetected) st.setFaceDetected(false);
+            return;
+          }
+          if (!st.faceDetected) st.setFaceDetected(true);
+
+          // ── Gaze heuristic: nose-tip offset from the eye midpoint,
+          //    normalised by the eye width. |yaw| < 0.22 ⇒ facing the camera.
+          const leftEye = lm[33], rightEye = lm[263], nose = lm[1];
+          const eyeW = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
+          const facing = eyeW > 0.07 &&
+            Math.abs(nose.x - (leftEye.x + rightEye.x) / 2) / eyeW < 0.22;
+
+          if (facing) {
+            facingStreak += 1;
+            if (st.gazeFacing !== true) st.setGazeFacing(true);
+            // ── Gaze WAKE: stable facing face while asleep → light bloom ──
+            if (facingStreak >= 3 && (st.cinemaPhase === 'sleep' || st.cinemaPhase === 'prewake')) {
+              facingStreak = 0;
+              st.triggerWake('gaze');
+            }
+          } else {
+            facingStreak = 0;
+            if (st.gazeFacing) st.setGazeFacing(false);
+          }
+        });
+
+        const loop = async () => {
+          if (!active) return;
+          if (vid.readyState >= 2) {
+            try { await faceMesh.send({ image: vid }); } catch {}
+          }
+          rafId = requestAnimationFrame(loop);
+        };
+        loop();
+      } catch {
+        // camera unavailable → gaze stays off; voice + clap still work
+      }
+    }
+
+    init();
+    return () => {
+      active = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      try { faceMesh?.close(); } catch {}
+      stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
+    };
+  }, [visionActive]);
+}

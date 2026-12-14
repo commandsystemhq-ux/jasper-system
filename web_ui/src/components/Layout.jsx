@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
-import { Cpu, Globe, Mic, MicOff, Sun, Moon, Download, Activity } from 'lucide-react';
+import { Cpu, Globe, Sun, Moon, Download, Activity } from 'lucide-react';
 import { useJasperStore, GUARDIANS } from '../stores/useJasperStore.js';
 import { tr } from '../i18n/translations.js';
 
@@ -48,7 +48,7 @@ function GuardianPulse() {
 }
 
 export default function Layout() {
-  const { lang, toggleLang, isAwake, setAwake, setRoutineModal, wsConnected, systemStats, voiceEnabled, setVoiceEnabled, visionActive, setVisionActive } = useJasperStore();
+  const { lang, toggleLang, isAwake, setRoutineModal, wsConnected, systemStats, visionActive, setVisionActive } = useJasperStore();
   const [installPrompt, setInstallPrompt] = useState(null);
   const [now, setNow] = useState(() => new Date());
 
@@ -99,18 +99,24 @@ export default function Layout() {
             <span className="hidden sm:inline">{visionActive ? (lang === 'ar' ? 'الرؤية نشطة' : 'Vision ON') : (lang === 'ar' ? 'الرؤية متوقفة' : 'Vision OFF')}</span>
           </button>
 
-          {/* Voice toggle (small, subtle) */}
-          <button
-            onClick={() => setVoiceEnabled(!voiceEnabled)}
-            title={voiceEnabled ? (lang === 'ar' ? 'إيقاف المايك' : 'Stop mic') : (lang === 'ar' ? 'تفعيل المايك' : 'Enable mic')}
-            className={`p-1.5 rounded-md border transition ${voiceEnabled ? 'border-[var(--jasper-accent)] accent-text bg-[var(--jasper-accent)]/15' : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'}`}
+          {/* Voice: NO manual button — the mic listens continuously in the
+              background (Continuous Ambient Listening). The tiny pulse below
+              is a status indicator only, not a control. */}
+          <span
+            className="flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full border border-[var(--jasper-accent)]/40 accent-text bg-[var(--jasper-accent)]/10"
+            title={lang === 'ar' ? 'المايك يسمع دائماً في الخلفية بصمت' : 'Ambient listening — always on, silent'}
           >
-            {voiceEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-          </button>
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" />
+            <span className="hidden sm:inline">{lang === 'ar' ? 'استماع دائم' : 'Ambient'}</span>
+          </span>
 
           {/* Awake / sleep toggle (small, subtle) */}
           <button
-            onClick={() => { if (isAwake) { setRoutineModal('evening'); } else { setAwake(true); setRoutineModal('morning'); } }}
+            onClick={() => {
+              const st = useJasperStore.getState();
+              if (isAwake) { setRoutineModal('evening'); }
+              else { st.triggerWake('manual'); }
+            }}
             title={isAwake ? (lang === 'ar' ? 'وضع السكون' : 'Sleep') : (lang === 'ar' ? 'استيقاظ' : 'Wake')}
             className="p-1.5 rounded-md border border-zinc-800 text-zinc-400 hover:border-[var(--jasper-accent)]"
           >

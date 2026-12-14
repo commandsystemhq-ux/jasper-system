@@ -33,9 +33,19 @@ import numpy as np
 
 ROOT = Path("/home/ubuntu/jasper").resolve()
 MODEL_REPO = "AliAbdallah/egyptian-arabic-tts-chatterbox"
-EXAGGERATION = 0.65   # نبرة بشرية طبيعية (مش مبالغ فيها)
-CFG_WEIGHT = 0.4      # سرعة توليد أعلى + نبرة أهدأ
-MAX_CHUNK = 260       # أقصى طول فقرة للتوليد
+EXAGGERATION = 0.25  # CONSTITUTION: نبرة رجولية وقورة — أقل مبالغة = صوت أهدأ وأعمق
+CFG_WEIGHT = 0.6     # CONSTITUTION: التزام أعلى بالنبرة المرجعية (Baritone)
+MAX_CHUNK = 260      # أقصى طول فقرة للتوليد
+
+# ── CONSTITUTION: الصوت الأجش الرجولي الفخم (Baritone) ──────────────────────
+# عينة المرجع تخضع لـ:
+#   1) خفض Pitch بمقدار -4.5 semitones (مع الحفاظ على الطول الزمني)
+#   2) تعزيز ترددات الصدر والـ Bass العميق (100Hz–200Hz) — peaking EQ
+#   3) تطبيع ذروة إلى -1 dBFS
+BASS_SEMITONES = -4.5
+BASS_PEAK_HZ = 150.0    # مركز النطاق 100–200Hz
+BASS_PEAK_Q = 0.8
+BASS_PEAK_GAIN_DB = 6.0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -251,6 +261,53 @@ def split_for_tts(text: str, max_len: int = MAX_CHUNK) -> list:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 3.5) Baritone reference — الصوت الأجش الرجولي الفخم
+# ─────────────────────────────────────────────────────────────────────────────
+def _biquad_peaking_coeffs(sr: int, f0: float, Q: float, gain_db: float):
+    """RBJ Audio EQ Cookbook — peaking EQ → (b0,b1,b2,a1,a2) normalized."""
+    import math
+    A = 10 ** (gain_db / 40.0)
+    w0 = 2 * math.pi * f0 / sr
+    alpha = math.sin(w0) / (2 * Q)
+    b0 = 1 + alpha * A
+    b1 = -2 * math.cos(w0)
+    b2 = 1 - alpha * A
+    a0 = 1 + alpha / A
+    a1 = -2 * math.cos(w0)
+    a2 = 1 - alpha / A
+    return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+
+
+def build_baritone_reference(src_path: str, out_path: str) -> str:
+    """CONSTITUTION: عينة المرجع → Baritone أجش وقور:
+    -4.5 semitones pitch shift (الطول محفوظ) + chest/bass boost (100–200Hz)
+    + peak normalization. النتيجة بتتحفظ على القرص (cached) فبتتبنى مرة واحدة."""
+    import soundfile as sf
+    import librosa
+    from scipy.signal import lfilter
+
+    audio, sr = sf.read(src_path, dtype="float32")
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1).astype("float32")
+
+    # 1) خفض النبرة 4.5 semitones مع الحفاظ على الطول الزمني
+    audio = librosa.effects.pitch_shift(audio, sr=sr, n_steps=BASS_SEMITONES)
+
+    # 2) تعزيز الصدر والـ Bass العميق (100–200Hz)
+    b = _biquad_peaking_coeffs(sr, BASS_PEAK_HZ, BASS_PEAK_Q, BASS_PEAK_GAIN_DB)
+    audio = lfilter(b[0:3], b[3:5], audio).astype("float32")
+
+    # 3) تطبيع الذروة إلى -1 dBFS
+    peak = float(np.abs(audio).max())
+    if peak > 1e-9:
+        audio = (audio * (0.891 / peak)).astype("float32")
+
+    sf.write(out_path, audio, sr, format="WAV")
+    print(f"[Baritone] reference built: {BASS_SEMITONES} st + {BASS_PEAK_GAIN_DB}dB @ {BASS_PEAK_HZ}Hz → {out_path}", flush=True)
+    return out_path
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 4) محرك Chatterbox
 # ─────────────────────────────────────────────────────────────────────────────
 class ChatterboxTTS:
@@ -286,7 +343,21 @@ class ChatterboxTTS:
 
             # صوت المتحدث المصري المرجعي (من نفس الموديل) — يثبّت النبرة والصوت
             ref_path = hf_hub_download(MODEL_REPO, filename="reference_audio.wav")
-            model.prepare_conditionals(ref_path, exaggeration=self.EXAGGERATION)
+
+            # ── CONSTITUTION: Baritone الأجش — -4.5 st + chest/bass boost (cached) ──
+            voice_dir = ROOT / "jasper_core" / "voice"
+            voice_dir.mkdir(parents=True, exist_ok=True)
+            baritone_path = voice_dir / "reference_audio_baritone.wav"
+            cond_path = ref_path
+            try:
+                src_mtime = Path(ref_path).stat().st_mtime
+                if not baritone_path.exists() or baritone_path.stat().st_mtime < src_mtime:
+                    build_baritone_reference(ref_path, str(baritone_path))
+                cond_path = str(baritone_path)
+            except Exception as e:
+                print(f"[ChatterboxTTS] baritone build failed ({e}) — using raw reference", flush=True)
+
+            model.prepare_conditionals(cond_path, exaggeration=self.EXAGGERATION)
 
             model.t3.eval()
             model.s3gen.eval()

@@ -141,6 +141,46 @@ async def tts_synthesize(body: TTSReq, req: Request):
     except Exception as e:
         raise HTTPException(500, f"TTS failed: {str(e)}")
 
+
+@app.post("/api/tts/stream")
+async def tts_stream(body: TTSReq, req: Request):
+    """Streaming TTS — الصوت يسبق الضوء: JSON-lines of MP3 chunks, one per
+    sentence. The client starts speaking the FIRST sentence while the GPU is
+    still synthesizing the rest (no waiting for the full text)."""
+    check_auth(req)
+    text = (body.text or "")[:2000]
+    if not text.strip():
+        raise HTTPException(400, "empty text")
+    from jasper_core.voice_pipeline import get_pipeline
+    pipeline = get_pipeline()
+
+    async def gen():
+        import queue as _queue
+        q = _queue.Queue()
+
+        def worker():
+            try:
+                for mp3 in pipeline.stream_text_to_speech(text, body.lang, body.voice):
+                    q.put(("chunk", mp3))
+                q.put(("done", None))
+            except Exception as e:  # noqa: BLE001
+                q.put(("error", str(e)))
+
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            kind, payload = await asyncio.to_thread(q.get)
+            if kind == "chunk":
+                yield (json.dumps({"ok": True, "chunk": base64.b64encode(payload).decode(), "final": False}) + "\n").encode()
+            elif kind == "error":
+                yield (json.dumps({"ok": False, "error": payload, "final": True}) + "\n").encode()
+                break
+            else:
+                yield (json.dumps({"ok": True, "final": True}) + "\n").encode()
+                break
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-TTS-Engine": "chatterbox/egyptian-arabic/stream"})
+
 # ─── STT: faster-whisper large-v3-turbo (local, GPU) ──────────────────────────
 class STTReq(BaseModel):
     audio_b64: Optional[str] = None
@@ -254,10 +294,12 @@ async def voice_enroll(req: Request):
         audio = await asyncio.to_thread(_decode_audio_16k, audio_bytes)
         if len(audio) < 16000:  # <1s — too short for a stable voiceprint
             raise HTTPException(400, "audio too short (need >= 1s of speech)")
-        # Silero VAD primary (webrtcvad fallback) — reject silence/noise.
+        # Normalization + best-of VAD (Silero / webrtcvad / RMS energy).
+        # CONSTITUTION: the recording is NEVER rejected — a low ratio only
+        # logs a warning (fixes the `speech ratio: 0.00` hard-reject).
         ratio = await asyncio.to_thread(speech_ratio, audio, 16000)
         if ratio < 0.4:
-            raise HTTPException(400, f"no clean speech detected (speech ratio {ratio:.2f})")
+            print(f"[Enroll] WARNING: low speech ratio {ratio:.2f} — enrolling anyway (normalization + RMS fallback)")
         bio = get_biometrics()
         async with _voice_enroll_lock:  # no interleaved .npy/.json writes
             result = await asyncio.to_thread(bio.enroll, audio, 16000, "Youssef real voice")
@@ -352,6 +394,17 @@ async def chat(body: ChatReq, req: Request):
             from ddgs import DDGS
             web_ctx = "\n[Web]:\n" + "\n".join(f"- {r['title']}: {r['body'][:140]}" for r in DDGS().text(body.message, max_results=3))
         except Exception: pass
+    # ── Auto memory recall: link the current request to past decisions ──
+    mem_ctx = ""
+    try:
+        ep_path = MEM_DIR / "episodes.jsonl"
+        if ep_path.exists():
+            eps = [l for l in ep_path.read_text(encoding="utf-8", errors="ignore").splitlines()[-3:] if l.strip()]
+            if eps:
+                mem_ctx = ("\n\n[PAST DECISIONS FROM DEEP MEMORY — if relevant, link the current request to these]\n"
+                           + "\n".join(e[:220] for e in eps))
+    except Exception:
+        pass
     # ── True multi-tasking: inject live background-jobs context into the brain ──
     jobs_ctx = ""
     active = [(k, j) for k, j in JOBS.items() if not j.get("done") and k != jid]
@@ -383,7 +436,7 @@ async def chat(body: ChatReq, req: Request):
         try:
             from jasper_core.agent_tools import run_agent_chat
             reply, steps = await asyncio.to_thread(
-                run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx, on_step,
+                run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx + mem_ctx, on_step,
                 JOBS[jid]["cancel_event"],
             )
         except Exception as e:
@@ -502,9 +555,21 @@ def _workspace_models():
 
 @app.get("/api/briefing")
 def get_briefing(req: Request):
-    """L40S status + last git commit + last training — for the smart wake-up briefing."""
+    """L40S status + last git commit + last training — for the smart wake-up briefing.
+    + the ONE daily sarcastic line (السطر الساخر الواحد) + proactive warning."""
     check_auth(req)
     stats = sys_stats()
+    gpu = stats["gpu"]
+    # ── Proactive warning: heat BEFORE it becomes a problem ──
+    proactive = None
+    if isinstance(gpu.get("temp_c"), int) and gpu["temp_c"] >= 80:
+        proactive = f"الحرارة {gpu['temp_c']} يا sir، أقترح تهدئة 10 دقائق"
+    # ── The one dry sarcastic line of the day (improvised, never canned) ──
+    witty = None
+    try:
+        witty = react_line("daily_witty_line", "one dry sarcastic one-liner about the day, max 10 words", "sarcastic", "ar")
+    except Exception:
+        pass
     return {
         "ok": True,
         "gpu": stats["gpu"],
@@ -513,6 +578,8 @@ def get_briefing(req: Request):
         "last_commit": _git_last_commit(),
         "last_training": read_json(LOG_DIR / "lora_training_report.json", {}),
         "latest_model": _workspace_models()[0] if _workspace_models() else None,
+        "witty_line": witty,
+        "proactive": proactive,
     }
 
 @app.get("/api/workspace/models")
@@ -534,10 +601,28 @@ def download_workspace_model(req: Request, path: str):
     media = "model/stl" if fp.suffix.lower() == ".stl" else "application/octet-stream"
     return FileResponse(str(fp), media_type=media, filename=fp.name)
 
+# Proactive heat warning — at most once per 10 minutes (module-level clock).
+_last_temp_warn = {"ts": 0.0}
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     await ws.accept(); CLIENTS.add(ws)
     try:
         await ws.send_json({"type": "init", "state": STATE, "system": sys_stats()})
-        while True: await asyncio.sleep(2.5); await ws.send_json({"type": "telemetry", "state": STATE, "system": sys_stats()})
+        while True:
+            await asyncio.sleep(2.5)
+            stats = sys_stats()
+            await ws.send_json({"type": "telemetry", "state": STATE, "system": stats})
+            # ── Proactive warning: heat BEFORE it becomes a problem ──
+            t = stats.get("gpu", {}).get("temp_c")
+            if isinstance(t, int) and t >= 80 and time.time() - _last_temp_warn["ts"] > 600:
+                _last_temp_warn["ts"] = time.time()
+                line = f"الحرارة {t} يا sir، أقترح تهدئة 10 دقائق"
+                try:
+                    alt = await asyncio.to_thread(react_line, "gpu_hot_warning", f"GPU at {t}C", "serious", "ar")
+                    if alt:
+                        line = alt
+                except Exception:
+                    pass
+                await ws.send_json({"type": "proactive_voice", "text": line})
     except WebSocketDisconnect: CLIENTS.discard(ws)

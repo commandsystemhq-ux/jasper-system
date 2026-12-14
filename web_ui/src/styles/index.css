@@ -181,6 +181,27 @@ body{background:#0a0a0a;font-family:"Cairo","Inter",sans-serif;}
 @keyframes wave { from { transform: scaleY(0.12); } to { transform: scaleY(1); } }
 
 /*
+ * ── Cinematic sleep → wake (CommandCenter / CinematicOverlays) ─────────────
+ *  .sleepPulse  → the tiny blue dot breathing VERY slowly in the Deep Sleep.
+ *  .dotFlash    → the dot flashing fast once a clap is caught (pre-wake).
+ *  .beamUp      → the precise vertical beam shooting up the screen.
+ *  .caretBlink  → the typewriter caret.
+ */
+@keyframes sleepPulse {
+  0%, 100% { opacity: 0.3; transform: scale(1); }
+  50%      { opacity: 1;   transform: scale(1.45); }
+}
+@keyframes dotFlash {
+  0%, 100% { opacity: 1;    transform: scale(1.7); }
+  50%      { opacity: 0.45; transform: scale(1); }
+}
+@keyframes beamUp {
+  from { transform: scaleY(0); opacity: 0; }
+  to   { transform: scaleY(1); opacity: 1; }
+}
+@keyframes caretBlink { 50% { opacity: 0; } }
+
+/*
  * ── Hologram windows (on-demand, read-only, voice-triggered) ─────────────
  *  .hologram-window → translucent, glowing, gently floating display panel.
  *  .hologram-scan   → faint moving scanline over the content for a "projected" feel.

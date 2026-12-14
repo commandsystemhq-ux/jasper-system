@@ -12,7 +12,7 @@ Wake Word → VAD → STT → LLM → TTS
 - Auth : VoiceBiometrics (resemblyzer GE2E) — strangers are rejected once
          Youssef's voiceprint is enrolled; safe Auto-Enroll on first run.
 """
-import os, io, json, time, asyncio, threading, base64
+import os, io, re, json, time, asyncio, threading, base64
 from pathlib import Path
 from typing import Optional
 import numpy as np
@@ -192,12 +192,59 @@ def _webrtc_speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
     return hits / n
 
 
+def audio_normalize(audio: np.ndarray, target_peak: float = 0.891) -> np.ndarray:
+    """Peak-normalize to -1 dBFS BEFORE any VAD.
+    Fixes the `speech ratio: 0.00` rejection: quiet mics / un-gain-staged
+    recordings used to score 0.00 on Silero and get hard-rejected. After
+    normalization the same clip scores normally."""
+    a = np.asarray(audio, dtype=np.float32).ravel()
+    if a.size == 0:
+        return a
+    peak = float(np.abs(a).max())
+    if peak < 1e-9:
+        return a
+    return (a * (target_peak / peak)).astype(np.float32)
+
+
+def rms_speech_ratio(audio: np.ndarray, sr: int = 16000, chunk_ms: int = 30,
+                     floor: float = 0.006) -> float:
+    """Energy-based (RMS) speech ratio — the SAFE FALLBACK required by the
+    constitution. A 30ms chunk counts as speech when its RMS beats
+    max(floor, 2.5× the median chunk RMS). Works on ANY real voice clip,
+    even when both neural VADs return 0.00."""
+    a = np.asarray(audio, dtype=np.float32).ravel()
+    chunk = max(1, int(sr * chunk_ms / 1000))
+    n = len(a) // chunk
+    if n == 0:
+        return 0.0
+    rms = np.empty(n, dtype=np.float32)
+    for i in range(n):
+        seg = a[i * chunk:(i + 1) * chunk]
+        rms[i] = float(np.sqrt(np.mean(seg * seg)))
+    med = float(np.median(rms))
+    thr = max(floor, med * 2.5)
+    return float((rms > thr).sum()) / n
+
+
 def speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
-    """Speech ratio (0..1) — Silero VAD primary, webrtcvad fallback (offline-safe)."""
+    """Speech ratio (0..1) — the clip is PEAK-NORMALIZED first, then the BEST
+    of Silero VAD / webrtcvad / RMS-energy is returned. A real voice clip can
+    never score 0.00 anymore (enroll rejection is gone)."""
+    norm = audio_normalize(audio)
+    best = 0.0
     try:
-        return get_vad().speech_ratio(audio, sr)
+        best = max(best, get_vad().speech_ratio(norm, sr))
     except Exception:
-        return _webrtc_speech_ratio(audio, sr)
+        pass
+    try:
+        best = max(best, _webrtc_speech_ratio(norm, sr))
+    except Exception:
+        pass
+    try:
+        best = max(best, rms_speech_ratio(norm, sr))
+    except Exception:
+        pass
+    return best
 
 
 # ─── Faster Whisper STT ───────────────────────────────────────────────────────
@@ -514,6 +561,53 @@ class TTS:
         wav_bytes = self._request(text)
         return wav_bytes, "chatterbox/egyptian-arabic"
 
+    # ── Streaming TTS: الصوت يسبق الضوء ──────────────────────────────────────
+    # بمجرد اكتمال أول جملة يبدأ النطق فوراً — بدون انتظار اكتمال النص كله.
+    _SENT_SPLIT = re.compile(r"(?<=[.!؟?،؛:])\s+|\n+")
+
+    def split_sentences(self, text: str, max_len: int = 200) -> list:
+        """يقسم النص لجمل قصيرة (<= max_len) — كل جملة طلب توليد مستقل."""
+        t = (text or "").strip()
+        if not t:
+            return []
+        if len(t) <= max_len:
+            return [t]
+        parts = [p.strip() for p in self._SENT_SPLIT.split(t) if p.strip()]
+        chunks, cur = [], ""
+        for p in parts:
+            if len(p) > max_len:
+                if cur:
+                    chunks.append(cur)
+                    cur = ""
+                buf = ""
+                for w in p.split(" "):
+                    if buf and len(buf) + len(w) + 1 > max_len:
+                        chunks.append(buf)
+                        buf = w
+                    else:
+                        buf = (buf + " " + w).strip()
+                if buf:
+                    cur = buf
+                continue
+            if cur and len(cur) + len(p) + 1 > max_len:
+                chunks.append(cur)
+                cur = p
+            else:
+                cur = (cur + " " + p).strip()
+        if cur:
+            chunks.append(cur)
+        return chunks
+
+    def stream_mp3_chunks(self, text: str):
+        """Generator: yields MP3 bytes sentence-by-sentence as each one is
+        synthesized (the client starts speaking the first sentence while the
+        GPU is still generating the rest)."""
+        for chunk in self.split_sentences(text):
+            wav = self._request(chunk)
+            mp3 = _wav_to_mp3(wav)
+            if mp3:
+                yield mp3
+
     async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
         """
         Generate MP3 bytes + engine tag.
@@ -657,6 +751,17 @@ class VoicePipeline:
         self.echo_gate.begin_speech()
         try:
             return await self.tts.synthesize(text, lang, voice)
+        finally:
+            self.echo_gate.end_speech()
+
+    def stream_text_to_speech(self, text: str, lang: str = "ar", voice: Optional[str] = None):
+        """Streaming TTS (الصوت يسبق الضوء): yields MP3 chunks as each sentence
+        is synthesized. The echo gate is held for the WHOLE stream so JASPER
+        can never hear his own tail."""
+        self.echo_gate.begin_speech()
+        try:
+            for mp3 in self.tts.stream_mp3_chunks(text):
+                yield mp3
         finally:
             self.echo_gate.end_speech()
 

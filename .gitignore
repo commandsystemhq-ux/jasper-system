@@ -30,3 +30,7 @@ logs/tunnel.log
 src_old_backup/
 dist_old_backup/
 
+
+# Runtime state (do not track)
+memory/chroma_db/
+cinematic_deploy_check.png

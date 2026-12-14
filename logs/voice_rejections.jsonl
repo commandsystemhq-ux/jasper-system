@@ -3,3 +3,9 @@
 {"ts": 1797251983.5437474, "similarity": 0.7819, "threshold": 0.83, "reason": "stranger"}
 {"ts": 1797252198.232505, "similarity": 0.6402, "threshold": 0.83, "reason": "stranger"}
 {"ts": 1797260961.169755, "similarity": 0.6492, "threshold": 0.83, "reason": "stranger"}
+{"ts": 1797270021.410276, "similarity": 0.8077, "sim_self": 0.9184, "threshold": 0.83, "reason": "stranger"}
+{"ts": 1797270021.4206195, "similarity": 0.8056, "sim_self": 1.0, "threshold": 0.83, "reason": "stranger"}
+{"ts": 1797270227.342057, "similarity": 0.8077, "sim_self": 0.9184, "threshold": 0.83, "reason": "stranger"}
+{"ts": 1797270227.353936, "similarity": 0.8056, "sim_self": 1.0, "threshold": 0.83, "reason": "stranger"}
+{"ts": 1797270315.5645528, "similarity": 0.8077, "sim_self": 0.9184, "threshold": 0.83, "reason": "stranger"}
+{"ts": 1797270315.5799866, "similarity": 0.8056, "sim_self": 1.0, "threshold": 0.83, "reason": "stranger"}

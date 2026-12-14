@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { detectMood } from '../lib/moodEngine.js';
+import { voiceSpeak } from '../hooks/voiceBridge.js';
 
 export const MOOD_THEMES = {
   serious:     { color: '#00d9ff', glow: 'rgba(0, 217, 255, 0.35)' },
@@ -96,6 +97,20 @@ export const useJasperStore = create((set, get) => ({
   lastMoodReason: null,       // the phrase that triggered the mood (for the UI)
   // ── New: live voice state for the waveform ──
   voiceState: 'idle',         // 'idle' | 'listening' | 'thinking' | 'speaking'
+  // ── Voice Lock: Youssef's REAL voiceprint (null=unknown, true/false from server) ──
+  voiceEnrolled: null,
+  setVoiceEnrolled: (voiceEnrolled) => set({ voiceEnrolled }),
+  fetchVoiceStatus: async () => {
+    const { apiUrl, apiKey } = get();
+    if (!apiUrl) return;
+    try {
+      const r = await fetch(`${apiUrl}/api/voice/status`, { headers: { 'x-jasper-key': apiKey } });
+      if (r.ok) {
+        const d = await r.json();
+        set({ voiceEnrolled: !!d.enrolled });
+      }
+    } catch {}
+  },
   messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
   systemStats: { ram_pct: null, load_1m: null, gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
@@ -207,7 +222,7 @@ export const useJasperStore = create((set, get) => ({
           // ── Proactive voice alert: server improvised the line (think=False) ──
           if (msg.type === 'proactive_voice' && msg.text) {
             get().addToast('info', msg.text);
-            import('../hooks/useVoice.js').then((m) => m.speakText(msg.text, get().lang)).catch(() => {});
+            voiceSpeak(msg.text, get().lang); // via voiceBridge — no circular import, no Vite warning
           }
         } catch {}
       };

@@ -1,9 +1,60 @@
 import { useRef, useEffect, useState } from 'react';
-import { Send, Globe, Sparkles, Terminal, CheckCircle2, Wrench, Mic, MicOff, MessageSquare, ChevronDown, ChevronUp } from 'lucide-react';
+import { Send, Globe, Sparkles, Terminal, CheckCircle2, Wrench, Mic, MicOff, MessageSquare, ChevronDown, ChevronUp, Fingerprint } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';
 import { useJasperStore, MOOD_THEMES } from '../stores/useJasperStore.js';
 import { moodLabel } from '../lib/moodEngine.js';
 import { tr } from '../i18n/translations.js';
+import { enrollVoiceprint } from '../hooks/useVoice.js';
+
+/**
+ * VoiceEnrollCapsule — small elegant capsule under the mic.
+ *  • voiceEnrolled === false → "سجّل بصمتك الصوتية (4 ث)" (records 4s → /api/voice/enroll)
+ *  • voiceEnrolled === true  → "بصمة يوسف مفعّلة" (green, quiet)
+ *  • null (unknown)          → hidden
+ */
+function VoiceEnrollCapsule() {
+  const { lang, voiceEnrolled, setVoiceEnrolled, addToast } = useJasperStore();
+  const [recording, setRecording] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  if (voiceEnrolled === true) {
+    return (
+      <div className="flex items-center gap-1.5 text-[10px] text-emerald-300/90 border border-emerald-500/30 bg-emerald-500/10 rounded-full px-3 py-1">
+        <Fingerprint className="w-3 h-3" />
+        {lang === 'ar' ? 'بصمة يوسف مفعّلة' : 'Youssef voiceprint active'}
+      </div>
+    );
+  }
+  if (voiceEnrolled !== false) return null;
+
+  const startEnroll = async () => {
+    if (recording) return;
+    setRecording(true);
+    setProgress(0);
+    try {
+      await enrollVoiceprint({ seconds: 4, onProgress: setProgress });
+      setVoiceEnrolled(true);
+      addToast('success', lang === 'ar' ? 'تم تسجيل البصمة — قفل الصوت مفعّل' : 'Voiceprint enrolled — voice lock active');
+    } catch (e) {
+      addToast('error', lang === 'ar' ? `فشل التسجيل: ${e.message}` : `Enroll failed: ${e.message}`);
+    } finally {
+      setRecording(false);
+    }
+  };
+
+  return (
+    <button
+      onClick={startEnroll}
+      disabled={recording}
+      className="flex items-center gap-1.5 text-[10px] text-[var(--jasper-accent)] border border-[var(--jasper-accent)]/40 bg-black/40 rounded-full px-3 py-1 hover:bg-[var(--jasper-accent)]/10 transition disabled:opacity-80"
+    >
+      <Fingerprint className={`w-3 h-3 ${recording ? 'animate-pulse' : ''}`} />
+      {recording
+        ? `${lang === 'ar' ? 'جارٍ التسجيل…' : 'Recording…'} ${Math.round(progress * 100)}%`
+        : lang === 'ar' ? 'سجّل بصمتك الصوتية (4 ث)' : 'Record your voiceprint (4s)'}
+    </button>
+  );
+}
 
 /**
  * Waveform — a live audio waveform. The intensity follows the voice state:
@@ -115,6 +166,9 @@ export default function CommandCenter() {
           ? (lang === 'ar' ? 'أنا أسمعك… قل "افتح الورشة" أو "أخبار الأمان"' : 'Listening… say "open the workshop" or "security news"')
           : (lang === 'ar' ? 'اضغط المايك وتحدث' : 'Tap the mic and speak')}
       </p>
+
+      {/* ── Voice Lock: Youssef's REAL voiceprint capsule ── */}
+      <VoiceEnrollCapsule />
 
       {/* ── Collapsible chat capsule (voice-first, text optional) ── */}
       <div className={`w-full max-w-2xl transition-all duration-300 ${chatOpen ? 'mt-2' : ''}`}>

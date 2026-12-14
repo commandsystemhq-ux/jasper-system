@@ -197,6 +197,106 @@ async def stt_transcribe(req: Request):
     except Exception as e:
         raise HTTPException(500, f"STT failed: {str(e)}")
 
+# ─── Voice Lock: Youssef-only voiceprint + instant Barge-In ───────────────────
+# Serializes voiceprint writes so two concurrent enroll POSTs can't interleave
+# the .npy + .json writes and leave a corrupt pair.
+_voice_enroll_lock = asyncio.Lock()
+
+
+async def _read_audio_upload(req: Request) -> bytes:
+    """Accept multipart/form-data (field 'file') OR JSON {audio_b64} → raw bytes."""
+    ctype = (req.headers.get("content-type") or "").lower()
+    if "multipart/form-data" in ctype:
+        form = await req.form()
+        upload = form.get("file")
+        if upload is None:
+            raise HTTPException(400, "missing 'file' field")
+        return await upload.read()
+    try:
+        data = await req.json()
+    except Exception:
+        raise HTTPException(400, "expected multipart file or JSON {audio_b64}")
+    b64 = (data.get("audio_b64") or "").strip()
+    if not b64:
+        raise HTTPException(400, "missing audio_b64")
+    try:
+        return base64.b64decode(b64, validate=False)
+    except Exception:
+        raise HTTPException(400, "bad base64 audio")
+
+
+@app.get("/api/voice/status")
+async def voice_status(req: Request):
+    """Voice-lock state: is Youssef's REAL voiceprint enrolled?"""
+    check_auth(req)
+    from jasper_core.voice_pipeline import get_biometrics
+    bio = get_biometrics()
+    meta = None
+    try:
+        meta = json.loads(bio.META_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {"enrolled": bio.is_enrolled(), "meta": meta, "self_enrolled": bio.is_self_enrolled()}
+
+
+@app.post("/api/voice/enroll")
+async def voice_enroll(req: Request):
+    """Enroll Youssef's REAL voiceprint (multipart 'file' or JSON {audio_b64}).
+    Requires clean speech (Silero VAD) — silence/noise is rejected with 400."""
+    check_auth(req)
+    audio_bytes = await _read_audio_upload(req)
+    if not audio_bytes:
+        raise HTTPException(400, "empty audio")
+    if len(audio_bytes) > 25 * 1024 * 1024:
+        raise HTTPException(413, "audio too large (max 25MB)")
+    try:
+        from jasper_core.voice_pipeline import get_biometrics, _decode_audio_16k, speech_ratio
+        audio = await asyncio.to_thread(_decode_audio_16k, audio_bytes)
+        if len(audio) < 16000:  # <1s — too short for a stable voiceprint
+            raise HTTPException(400, "audio too short (need >= 1s of speech)")
+        # Silero VAD primary (webrtcvad fallback) — reject silence/noise.
+        ratio = await asyncio.to_thread(speech_ratio, audio, 16000)
+        if ratio < 0.4:
+            raise HTTPException(400, f"no clean speech detected (speech ratio {ratio:.2f})")
+        bio = get_biometrics()
+        async with _voice_enroll_lock:  # no interleaved .npy/.json writes
+            result = await asyncio.to_thread(bio.enroll, audio, 16000, "Youssef real voice")
+            # Self-heal the anti-echo double-lock right after a real enroll.
+            await asyncio.to_thread(bio.ensure_self_voiceprint)
+        return {"ok": True, "enrolled": True, "speech_ratio": round(ratio, 3), **result}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Enroll failed: {str(e)}")
+
+
+@app.post("/api/voice/check_speaker")
+async def voice_check_speaker(req: Request):
+    """FAST speaker check (Resemblyzer only, ~20-60ms, NO Whisper).
+    The browser calls this to Barge-In INSTANTLY when Youssef interrupts:
+    verified=true → stop JASPER; verified=false → silently ignore."""
+    check_auth(req)
+    audio_bytes = await _read_audio_upload(req)
+    if not audio_bytes:
+        raise HTTPException(400, "empty audio")
+    if len(audio_bytes) > 25 * 1024 * 1024:
+        raise HTTPException(413, "audio too large (max 25MB)")
+    try:
+        from jasper_core.voice_pipeline import get_pipeline, _decode_audio_16k
+        audio = await asyncio.to_thread(_decode_audio_16k, audio_bytes)
+        if len(audio) < 8000:  # <0.5s — client error, not a server error
+            raise HTTPException(400, "audio too short (need >= 0.5s)")
+        pipeline = get_pipeline()
+        t0 = time.time()
+        result = await asyncio.to_thread(pipeline.check_speaker_fast, audio, 16000)
+        result["latency_ms"] = round((time.time() - t0) * 1000, 1)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Speaker check failed: {str(e)}")
+
+
 def _job_public(jid: str):
     """Job dict minus non-JSON fields (cancel_event) + live elapsed time."""
     j = JOBS.get(jid)

@@ -1,15 +1,29 @@
-import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+/**
+ * J.A.S.P.E.R. Voice Engine — FULL-DUPLEX with instant Barge-In.
+ *
+ * ── Mic (Youssef) ─────────────────────────────────────────────────────────
+ * getUserMedia({ echoCancellation, noiseSuppression, autoGainControl })
+ *   + VAD via AnalyserNode (speech / silence detection, adaptive noise floor)
+ *   + MediaRecorder ring-buffer (last ~8s) → real audio chunks to the server.
+ *
+ *   • JASPER silent  → Youssef finishes a sentence (~650ms silence) →
+ *     POST /api/stt (faster-whisper + voiceprint). voice_rejected → silent.
+ *   • JASPER speaking + Youssef enrolled → speech ~700ms →
+ *     POST /api/voice/check_speaker (Resemblyzer only, ~30ms):
+ *       verified=true  → BARGE-IN: stopSpeaking() instantly, keep listening.
+ *       verified=false → stranger/echo: silently ignored, JASPER keeps talking.
+ *   • JASPER speaking + NOT enrolled → safe HALF-DUPLEX (mic ignored).
+ *
+ * ── TTS (JASPER) ──────────────────────────────────────────────────────────
+ * Server Chatterbox TTS (Mohammed) → <audio> with live level → Arc Reactor.
+ * stopSpeaking() = instant Barge-In kill switch.
+ */
+import { useEffect } from 'react';
 import { useJasperStore, HOLOGRAMS } from '../stores/useJasperStore.js';
 import { detectMood } from '../lib/moodEngine.js';
+import { registerVoiceBridge } from './voiceBridge.js';
 
-// ─── Live audio level (Web Audio API AnalyserNode) ────────────────────────────
-// audioBus.level (0..1) is updated EVERY FRAME while TTS / mic audio flows.
-// ArcReactor + Waveform read it via their own rAF loops → zero React re-renders.
 export const audioBus = { level: 0 };
-
-// Working TTS voices: ar = local VoiceTut-TTS "Mohammed" (Egyptian, on the L40S
-// server), en = Edge. (ar-EG-SalmaNeural is deprecated by Microsoft → 0-byte stream.)
 const TTS_VOICES = { ar: 'Mohammed', en: 'en-GB-RyanNeural' };
 
 let audioCtx = null;
@@ -17,21 +31,30 @@ let analyser = null;
 let freqBuf = null;
 let levelRaf = 0;
 let levelFrame = 0;
-let currentAudio = null; // last TTS <audio> element (cancelled on new speech)
+let currentAudio = null;
+let currentCleanup = null;   // cleanup fn of the active TTS (revoke URL + finish)
+let echoGateUntil = 0;       // half-duplex safety: ignore mic tail right after TTS
 
-// ─── Half-Duplex Echo Gate ────────────────────────────────────────────────────
-// While JASPER is speaking, the mic is muted so he never hears his own voice.
-// After TTS ends, the mic stays muted for a 450ms cooldown before restarting.
-let activeRec = null;    // current SpeechRecognition instance (set by useVoiceLoop)
-let echoGateUntil = 0;   // mic stays muted until this timestamp (ms)
+// ── Full-duplex mic engine state ────────────────────────────────────────────
+let micStream = null;
+let micAnalyser = null;
+let micTimeBuf = null;
+let mediaRec = null;
+let recChunks = [];          // ring buffer: {ts, blob}
+let recActive = false;
+let speechStartTs = 0;       // when the current utterance started (0 = none)
+let lastSpeechTs = 0;
+let bargeChecked = false;    // check_speaker already fired for this utterance
+let vadTimer = null;
+let utteranceBusy = false;
+let noiseFloor = 0.004;
 
-function restartRecAfterGate() {
-  const st = useJasperStore.getState();
-  if (!st.voiceEnabled || st.voiceState === 'speaking') return;
-  if (Date.now() < echoGateUntil) return;
-  try { activeRec?.start(); } catch {}
-}
+const SPEECH_THRESHOLD_MIN = 0.012;
+const END_OF_UTTERANCE_MS = 650;   // silence that ends a sentence
+const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
+const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
 
+// ─── Web Audio (TTS level → Arc Reactor) ────────────────────────────────────
 function getAnalyser() {
   if (typeof window === 'undefined') return null;
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -40,395 +63,557 @@ function getAnalyser() {
   if (!analyser) {
     analyser = audioCtx.createAnalyser();
     analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.72;
+    analyser.smoothingTimeConstant = 0.75;
     freqBuf = new Uint8Array(analyser.frequencyBinCount);
   }
   return analyser;
 }
 
 function startLevelLoop() {
-  if (levelRaf || !analyser) return;
-  levelFrame = 0;
-  const tick = () => {
+  if (levelRaf) return;
+  const loop = () => {
+    levelRaf = requestAnimationFrame(loop);
     if (!analyser) return;
     analyser.getByteFrequencyData(freqBuf);
     let sum = 0;
     for (let i = 0; i < freqBuf.length; i++) sum += freqBuf[i];
-    const raw = sum / freqBuf.length / 255;
-    audioBus.level = Math.min(1, Math.pow(raw * 1.9, 1.25));
-    levelFrame++;
-    if (levelFrame % 6 === 0) {
-      try { useJasperStore.getState().setAudioLevel(audioBus.level); } catch {}
+    const avg = sum / freqBuf.length / 255;
+    audioBus.level = Math.min(1, avg * 2.2);
+    if (++levelFrame % 3 === 0) {
+      const st = useJasperStore.getState();
+      if (st && typeof st.setAudioLevel === 'function') st.setAudioLevel(audioBus.level);
     }
-    levelRaf = requestAnimationFrame(tick);
   };
-  levelRaf = requestAnimationFrame(tick);
+  loop();
 }
 
 function stopLevelLoop() {
-  if (levelRaf) cancelAnimationFrame(levelRaf);
-  levelRaf = 0;
+  if (levelRaf) { cancelAnimationFrame(levelRaf); levelRaf = 0; }
   audioBus.level = 0;
-  try { useJasperStore.getState().setAudioLevel(0); } catch {}
+  const st = useJasperStore.getState();
+  if (st && typeof st.setAudioLevel === 'function') st.setAudioLevel(0);
 }
 
-export function playHudTone(type = 'ping') {
-  try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx(), osc = ctx.createOscillator(), gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    const now = ctx.currentTime;
-    if (type === 'wake') { osc.frequency.setValueAtTime(320, now); osc.frequency.exponentialRampToValueAtTime(880, now + 0.25); }
-    else if (type === 'error') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(190, now); osc.frequency.exponentialRampToValueAtTime(110, now + 0.3); }
-    else { osc.frequency.setValueAtTime(660, now); osc.frequency.exponentialRampToValueAtTime(920, now + 0.1); }
-    gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-    osc.start(now); osc.stop(now + 0.31);
-  } catch {}
-}
-
-/**
- * speakText — Primary: server TTS (voicetut-tts Egyptian Arabic).
- * Fallback: browser speechSynthesis.
- * Drives the live waveform via voiceState ('speaking' → 'idle').
- */
-export async function speakText(text, lang = 'ar') {
-  if (!text || text.length < 2) return;
-  const store = useJasperStore.getState();
-  store.setVoiceState('speaking');
-
-  // Half-Duplex Echo Gate: mute the mic while JASPER speaks (no self-echo).
-  echoGateUntil = Date.now() + 450;
-  try { activeRec?.stop(); } catch {}
-
-  const { apiUrl, apiKey } = store;
-
-  // Cancel any previous TTS so lines never overlap.
-  if (currentAudio) { try { currentAudio.pause(); currentAudio = null; } catch {} }
-
-  const finish = () => {
-    clearTimeout(safety);
-    useJasperStore.getState().setVoiceState('idle');
-    // Half-Duplex Echo Gate: 450ms cooldown, then the mic wakes up again.
-    echoGateUntil = Date.now() + 450;
-    setTimeout(restartRecAfterGate, 460);
+// ─── HUD tones (Web Audio) ──────────────────────────────────────────────────
+export function playHudTone(kind = 'ping') {
+  if (typeof window === 'undefined') return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = audioCtx || new Ctx();
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  const presets = {
+    ping:  { f: 880,  d: 0.08, g: 0.05, type: 'sine' },
+    wake:  { f: 520,  d: 0.25, g: 0.08, type: 'triangle' },
+    error: { f: 180,  d: 0.3,  g: 0.08, type: 'sawtooth' },
   };
-  // Safety watchdog: voiceState must NEVER hang on 'speaking' (blocked autoplay,
-  // stalled <audio> with no sink, dead speechSynthesis utterance, hanging TTS fetch).
-  // Only skipped when the TTS element is GENUINELY progressing (currentTime > 1s).
-  const safety = setTimeout(() => {
-    const a = currentAudio;
-    const ttsAlive = !!(a && !a.paused && !a.ended && (a.currentTime || 0) > 1);
-    if (ttsAlive) return; // really playing → onended will finish it
-    if (a) { try { a.pause(); } catch {} }
-    try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
-    stopLevelLoop();
-    useJasperStore.getState().setVoiceState('idle');
-    echoGateUntil = Date.now() + 450;
-    setTimeout(restartRecAfterGate, 460);
-  }, 25000);
+  const p = presets[kind] || presets.ping;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = p.type;
+  osc.frequency.value = p.f;
+  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(p.g, ctx.currentTime + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + p.d);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + p.d + 0.05);
+}
 
-  // Try server TTS first (natural Egyptian voice)
+// ─── TTS: server Chatterbox (Mohammed) → <audio> ────────────────────────────
+export async function speakText(text, lang = 'ar') {
+  if (!text) return;
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  useJasperStore.getState().setVoiceState('speaking');
   if (apiUrl) {
     try {
       const res = await fetch(`${apiUrl}/api/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-        body: JSON.stringify({ text: text.slice(0, 500), lang, voice: TTS_VOICES[lang] || TTS_VOICES.ar }),
+        body: JSON.stringify({ text, lang }),
       });
       if (res.ok) {
         const blob = await res.blob();
-        if (blob.size > 0) {
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          currentAudio = audio;
-          // Route TTS through the AnalyserNode → live audioLevel drives the Arc Reactor.
-          // Only route if the context is RUNNING (a suspended context would mute the TTS).
-          const an = getAnalyser();
-          if (an) {
-            try {
-              await audioCtx.resume().catch(() => {});
-              if (audioCtx.state === 'running') {
-                const src = audioCtx.createMediaElementSource(audio);
-                src.connect(an);
-                an.connect(audioCtx.destination);
-                startLevelLoop();
-              }
-            } catch {}
-          }
-          const cleanupAudio = () => {
-            URL.revokeObjectURL(url);
-            if (currentAudio === audio) currentAudio = null;
-            stopLevelLoop();
-            finish();
-          };
-          audio.onended = cleanupAudio;
-          audio.play().catch(cleanupAudio); // autoplay blocked → never stuck on "speaking"
-          return;
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        const an = getAnalyser();
+        if (audioCtx) {
+          if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+          const src = audioCtx.createMediaElementSource(audio);
+          if (an) src.connect(an);
+          src.connect(audioCtx.destination);
+          startLevelLoop();
         }
+        const finish = () => {
+          URL.revokeObjectURL(url);
+          if (currentAudio === audio) currentAudio = null;
+          if (currentCleanup === cleanup) currentCleanup = null;
+          stopLevelLoop();
+          useJasperStore.getState().setVoiceState('idle');
+          echoGateUntil = Date.now() + 450; // half-duplex tail safety
+        };
+        const cleanup = () => { try { audio.pause(); } catch {} finish(); };
+        currentCleanup = cleanup;
+        audio.onended = finish;
+        await audio.play();
+        return;
       }
-    } catch { /* fall through to browser */ }
+    } catch {}
   }
-
-  // Fallback: browser speechSynthesis
-  if (typeof window === 'undefined' || !window.speechSynthesis) { finish(); return; }
-  try {
-    window.speechSynthesis.cancel();
+  // Browser fallback
+  if (typeof window !== 'undefined' && window.speechSynthesis) {
     const u = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    u.lang = lang === 'en' ? 'en-GB' : 'ar-EG';
-    const match = voices.find((v) => v.lang.includes(lang === 'en' ? 'en-GB' : 'ar'));
-    if (match) u.voice = match;
-    u.onend = finish;
-    u.onerror = finish;
+    u.lang = lang === 'ar' ? 'ar-EG' : 'en-GB';
+    u.rate = 1.05;
+    u.onend = () => {
+      if (currentCleanup === cleanup) currentCleanup = null;
+      useJasperStore.getState().setVoiceState('idle');
+      echoGateUntil = Date.now() + 450;
+    };
+    const cleanup = () => { try { window.speechSynthesis.cancel(); } catch {} };
+    currentCleanup = cleanup;
     window.speechSynthesis.speak(u);
-  } catch { finish(); }
-}
-
-// ─── Hologram open/close detection (voice-triggered, read-only windows) ───────
-const OPEN_PATTERNS = [
-  { id: 'workshop',    ar: ['افتح الورشة', 'الورشة', 'ورشة', 'هولوغرام', 'الورشة الهولوغرام'], en: ['open the workshop', 'workshop', 'hologram'] },
-  { id: 'memory',      ar: ['وريني الذاكرة', 'الذاكرة', 'خزنة الذاكرة', 'ذكريات'],           en: ['show me the memory', 'memory', 'memory vault'] },
-  { id: 'security',    ar: ['أخبار الأمان', 'الأمان', 'مصفوفة الأمان', 'حالة الأمان'],         en: ['security news', 'security', 'security matrix'] },
-  { id: 'training',    ar: ['التدريب', 'التدريب الذاتي', 'حالة التدريب'],                       en: ['training', 'self training', 'training status'] },
-  { id: 'swarm',       ar: ['السرب', 'تحكم السرب', 'حالة السرب'],                                en: ['swarm', 'swarm control', 'swarm status'] },
-  { id: 'engineering', ar: ['مختبر الهندسة', 'الهندسة', 'مختبر'],                                en: ['engineering lab', 'engineering', 'lab'] },
-  { id: 'skills',      ar: ['المهارات', 'ساحة المهارات', 'حالة المهارات'],                      en: ['skills', 'skill forge', 'skills status'] },
-];
-
-const CLOSE_PATTERNS = {
-  ar: ['اقفل', 'اقفل النافذة', 'اقفلها', 'اغلق', 'اقفل الورشة', 'اقفل الذاكرة', 'اقفل الأمان', 'ارجع', 'ارجع للوحة', 'العودة', 'إغلاق'],
-  en: ['close', 'close the window', 'close it', 'go back', 'back to home', 'back', 'dismiss'],
-};
-
-function detectHologramOpen(text) {
-  const l = text.toLowerCase();
-  for (const p of OPEN_PATTERNS) {
-    if (p.ar.some((k) => l.includes(k)) || p.en.some((k) => l.includes(k))) return p.id;
   }
-  return null;
-}
-
-function detectHologramClose(text) {
-  const l = text.toLowerCase();
-  return CLOSE_PATTERNS.ar.some((k) => l.includes(k)) || CLOSE_PATTERNS.en.some((k) => l.includes(k));
-}
-
-// ─── Living Consciousness: ZERO hardcoded replies ─────────────────────────────
-// Ask the server brain (think=False, <1s) for ONE spontaneous line for the moment.
-// Returns null when the server is unreachable → the caller keeps a tiny fallback.
-export async function reactLine(event, context = '', mood = 'friend', lang = 'ar') {
-  const { apiUrl, apiKey } = useJasperStore.getState();
-  if (!apiUrl) return null;
-  try {
-    const r = await fetch(`${apiUrl}/api/react`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-      body: JSON.stringify({ event, context, mood, lang }),
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
-    return d.text || null;
-  } catch { return null; }
-}
-
-/** Improvise the line, then speak it. Canned fallback ONLY when the server is down. */
-export async function speakReact(event, context, fallback, lang = 'ar') {
-  const { mood } = useJasperStore.getState();
-  const text = (await reactLine(event, context, mood, lang)) || fallback;
-  await speakText(text, lang);
-  return text;
-}
-
-// ─── Wake Response ──────────────────────────────────────────────────────────────
-async function wakeResponse(lang) {
-  playHudTone('wake');
-  await speakReact('wake', '', lang === 'ar' ? 'نعم يا أستاذ يوسف؟' : 'Yes, sir?', lang);
-}
-
-// ─── Smart wake-up briefing (GET /api/briefing) ────────────────────────────────
-// Two clear Egyptian lines: L40S temp + VRAM, last git commit, last training.
-let lastBriefingTs = 0;
-
-export async function fetchBriefing() {
-  const { apiUrl, apiKey } = useJasperStore.getState();
-  if (!apiUrl) return null;
-  try {
-    const r = await fetch(`${apiUrl}/api/briefing`, { headers: { 'x-jasper-key': apiKey } });
-    if (!r.ok) return null;
-    const d = await r.json();
-    return d && d.ok ? d : null;
-  } catch { return null; }
-}
-
-export function briefingLines(data, lang) {
-  const gpu = data?.gpu || {};
-  const temp = gpu.temp_c != null ? `${Math.round(gpu.temp_c)}` : null;
-  const vram = gpu.vram_used_mb != null ? `${Math.round(gpu.vram_used_mb / 1024)}` : null;
-  const commit = data?.last_commit?.subject ? String(data.last_commit.subject).slice(0, 48) : null;
-  const train = data?.last_training || {};
-  const hasTrain = Object.keys(train).length > 0;
-  const loss = train.final_loss != null ? ` (loss ${Number(train.final_loss).toFixed(2)})` : '';
-
-  if (lang === 'en') {
-    return [
-      `Good morning, sir! The L40S is at ${temp ?? 'steady'} degrees with ${vram ?? 'stable'} GB of VRAM in use${commit ? `, and the last commit was "${commit}"` : ''}.`,
-      hasTrain ? `The last training run finished successfully${loss} — all systems are ready.` : 'No new training report yet — all systems are ready.',
-    ];
-  }
-  return [
-    `صباح النور يا يوسف! الـ L40S حرارتها ${temp ?? 'مستقرة'} درجة${vram ? ` والذاكرة مستخدمة ${vram} جيجا` : ''}${commit ? `، وآخر كوميّت كان "${commit}"` : ''}.`,
-    hasTrain ? `وأخر تدريب خلص بنجاح${loss} — كل الأنظمة جاهزة يا أستاذ.` : 'ومفيش تقرير تدريب جديد لسه — كل الأنظمة جاهزة يا أستاذ.',
-  ];
 }
 
 /**
- * Fetch + speak + return the morning briefing lines.
- * Deduped: never speaks twice within 60s (wake sequence + routine + voice can all fire).
+ * stopSpeaking — the BARGE-IN kill switch.
+ * Instantly silences JASPER (server TTS or browser fallback).
  */
-export async function runMorningBriefing({ speak = true } = {}) {
-  const { lang } = useJasperStore.getState();
-  const data = await fetchBriefing();
-  const lines = data
-    ? briefingLines(data, lang)
-    : [lang === 'ar' ? 'صباح النور يا يوسف، كل الأنظمة جاهزة.' : 'Good morning, sir. All systems ready.'];
-  if (speak && Date.now() - lastBriefingTs > 60000) {
-    lastBriefingTs = Date.now();
-    speakText(lines.join(' '), lang);
+export function stopSpeaking() {
+  const cl = currentCleanup;
+  currentCleanup = null;
+  if (cl) { try { cl(); } catch {} }
+  if (currentAudio) { try { currentAudio.pause(); } catch {} currentAudio = null; }
+  if (typeof window !== 'undefined' && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch {}
   }
-  return lines;
+  stopLevelLoop();
+  useJasperStore.getState().setVoiceState('listening');
+  echoGateUntil = Date.now() + 250;
 }
 
-// ─── Voice Loop Hook ────────────────────────────────────────────────────────────
+// ─── Mic VAD (AnalyserNode on the mic stream) ───────────────────────────────
+function getMicAnalyser() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (!micAnalyser) {
+    micAnalyser = audioCtx.createAnalyser();
+    micAnalyser.fftSize = 1024;
+    micTimeBuf = new Float32Array(micAnalyser.fftSize);
+  }
+  return micAnalyser;
+}
+
+function micRms() {
+  const an = micAnalyser;
+  if (!an || !micTimeBuf) return 0;
+  an.getFloatTimeDomainData(micTimeBuf);
+  let sum = 0;
+  for (let i = 0; i < micTimeBuf.length; i++) sum += micTimeBuf[i] * micTimeBuf[i];
+  return Math.sqrt(sum / micTimeBuf.length);
+}
+
+function updateNoiseFloor(rms) {
+  noiseFloor = noiseFloor * 0.95 + rms * 0.05;
+}
+function speechThreshold() {
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 4);
+}
+
+// ─── MediaRecorder ring-buffer ──────────────────────────────────────────────
+function startMicCapture() {
+  if (recActive || !micStream || typeof MediaRecorder === 'undefined') return;
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+  try {
+    mediaRec = new MediaRecorder(micStream, { mimeType: mime, audioBitsPerSecond: 48000 });
+  } catch {
+    mediaRec = new MediaRecorder(micStream);
+  }
+  recChunks = [];
+  mediaRec.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) {
+      recChunks.push({ ts: Date.now(), blob: e.data });
+      const cutoff = Date.now() - RING_MAX_MS;
+      while (recChunks.length && recChunks[0].ts < cutoff) recChunks.shift();
+    }
+  };
+  mediaRec.start(250); // 250ms slices → fine-grained ring buffer
+  recActive = true;
+}
+
+function stopMicCapture() {
+  if (mediaRec && recActive) {
+    try {
+      mediaRec.ondataavailable = null;
+      mediaRec.onstop = null;
+      if (mediaRec.state !== 'inactive') mediaRec.stop();
+    } catch {}
+  }
+  mediaRec = null;
+  recActive = false;
+  recChunks = [];
+}
+
+function grabAudioSince(ts) {
+  if (!recChunks.length) return null;
+  const parts = recChunks.filter((c) => c.ts >= ts);
+  if (!parts.length) return null;
+  return new Blob(parts.map((c) => c.blob), { type: 'audio/webm' });
+}
+
+function blobToB64(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1]);
+    fr.onerror = reject;
+    fr.readAsDataURL(blob);
+  });
+}
+
+function jasperSpeaking() {
+  return !!(currentAudio && !currentAudio.paused && !currentAudio.ended);
+}
+
+// ─── Barge-In: fast speaker check while JASPER speaks ───────────────────────
+async function handleBargeInCheck() {
+  const st = useJasperStore.getState();
+  const { apiUrl, apiKey } = st;
+  if (!apiUrl) return;
+  try {
+    const blob = grabAudioSince(Date.now() - 1600); // last ~1.6s of speech
+    if (!blob || blob.size < 4000) return;
+    const res = await fetch(`${apiUrl}/api/voice/check_speaker`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+      body: JSON.stringify({ audio_b64: await blobToB64(blob) }),
+    });
+    if (!res.ok) return;
+    const d = await res.json();
+    if (d.verified) {
+      // ── BARGE-IN: it's Youssef → stop JASPER INSTANTLY, keep listening ──
+      stopSpeaking();
+      playHudTone('wake');
+      // Youssef keeps talking → end-of-utterance will send the full sentence to /api/stt
+    }
+    // verified=false → stranger or echo: silently ignored, JASPER keeps talking.
+  } catch {}
+}
+
+// ─── End of utterance → /api/stt → command dispatch ─────────────────────────
+async function handleUtteranceEnd(startTs) {
+  if (utteranceBusy) return;
+  utteranceBusy = true;
+  try {
+    const st = useJasperStore.getState();
+    const { apiUrl, apiKey } = st;
+    if (!apiUrl) { st.setVoiceState('listening'); return; }
+    const blob = grabAudioSince(startTs - 250);
+    if (!blob || blob.size < 6000) { st.setVoiceState('listening'); return; } // too short
+    useJasperStore.getState().setVoiceState('thinking');
+    const res = await fetch(`${apiUrl}/api/stt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+      body: JSON.stringify({ audio_b64: await blobToB64(blob), auto_enroll: false }),
+    });
+    if (!res.ok) { useJasperStore.getState().setVoiceState('listening'); return; }
+    const d = await res.json();
+    if (!d.ok) {
+      // voice_rejected / echo_gate → silently ignored (no toast, no noise)
+      useJasperStore.getState().setVoiceState('listening');
+      return;
+    }
+    const txt = (d.text || '').trim();
+    if (!txt) { useJasperStore.getState().setVoiceState('listening'); return; }
+    useJasperStore.getState().addToast('info', txt);
+    await dispatchVoiceCommand(txt); // manages its own voiceState
+  } catch {
+    useJasperStore.getState().setVoiceState('listening');
+  } finally {
+    utteranceBusy = false;
+  }
+}
+
+// ─── VAD loop (20Hz) ────────────────────────────────────────────────────────
+function vadTick() {
+  const st = useJasperStore.getState();
+  if (!st.voiceEnabled || !micStream) return;
+  const now = Date.now();
+  if (now < echoGateUntil) return; // TTS tail cooldown (half-duplex safety)
+
+  const rms = micRms();
+  const speaking = rms > speechThreshold();
+
+  if (speaking) {
+    lastSpeechTs = now;
+    if (!speechStartTs) { speechStartTs = now; bargeChecked = false; }
+  } else {
+    updateNoiseFloor(rms);
+  }
+
+  if (jasperSpeaking()) {
+    // ── JASPER is talking ──
+    if (st.voiceEnrolled === true && speaking && !bargeChecked &&
+        (now - speechStartTs) >= BARGE_IN_SPEECH_MS) {
+      bargeChecked = true;
+      handleBargeInCheck();
+    }
+    // voiceEnrolled !== true → HALF-DUPLEX: mic ignored, JASPER keeps talking.
+  } else if (speechStartTs && (now - lastSpeechTs) >= END_OF_UTTERANCE_MS) {
+    // ── JASPER silent + Youssef finished his sentence ──
+    const start = speechStartTs;
+    speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
+    handleUtteranceEnd(start);
+  }
+}
+
+function startVadLoop() {
+  if (vadTimer) return;
+  vadTimer = setInterval(vadTick, 50);
+}
+function stopVadLoop() {
+  if (vadTimer) { clearInterval(vadTimer); vadTimer = null; }
+}
+
+// ─── Voice command dispatch (same rules as before, now async) ───────────────
+async function dispatchVoiceCommand(txt) {
+  const st = useJasperStore.getState();
+  const { lang, setAwake, setRoutineModal, sendChat, openHologram, closeHologram, autoMood } = st;
+  const l = txt.toLowerCase();
+
+  // 1. Wake word
+  const wakeWords = ['جاسبر', 'jasper', 'hey jasper'];
+  if (wakeWords.some((w) => l.includes(w))) {
+    if (!st.isAwake) { setAwake(true); await wakeResponse(lang); }
+    else playHudTone('wake');
+    return;
+  }
+  // 2. Vision (hidden camera + gestures)
+  if (l.includes('شغّل الرؤية') || l.includes('vision on') || l.includes('كاميرا')) {
+    st.setVisionActive(true);
+    playHudTone('ping');
+    await speakReact('vision_on', '', lang === 'ar' ? 'الرؤية مفعّلة' : 'Vision enabled');
+    return;
+  }
+  if (l.includes('أوقف الرؤية') || l.includes('vision off')) {
+    st.setVisionActive(false);
+    playHudTone('ping');
+    await speakReact('vision_off', '', lang === 'ar' ? 'الرؤية متوقفة' : 'Vision stopped');
+    return;
+  }
+  // 3. Close hologram
+  if (detectHologramClose(txt)) {
+    if (st.activeOverlay) {
+      closeHologram();
+      playHudTone('ping');
+      await speakReact('hologram_close', '', lang === 'ar' ? 'تم الإغلاق' : 'Closed');
+    } else {
+      window.location.hash = '#/';
+    }
+    return;
+  }
+  // 4. Open hologram
+  const holo = detectHologramOpen(txt);
+  if (holo) {
+    openHologram(holo);
+    playHudTone('ping');
+    await speakReact('hologram_open', '', lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}` : `Opened ${HOLOGRAMS[holo].label.en}`);
+    return;
+  }
+  // 5. Auto mood
+  const mood = detectMood(txt, lang);
+  if (mood) {
+    autoMood(txt);
+    playHudTone('ping');
+    return;
+  }
+  // 6. Routines
+  if (l.includes('صباح الخير') || l.includes('good morning')) {
+    setRoutineModal('morning');
+    playHudTone('ping');
+    return;
+  }
+  if (l.includes('نام') || l.includes('sleep')) {
+    setAwake(false);
+    playHudTone('wake');
+    await speakReact('sleep', '', lang === 'ar' ? 'نوم طارئ' : 'Emergency sleep');
+    return;
+  }
+  // 7. Fallback → LLM chat
+  const rep = await sendChat(txt);
+  speakText(rep.slice(0, 160), lang);
+}
+
+function detectHologramOpen(txt) {
+  const l = txt.toLowerCase();
+  for (const [id, meta] of Object.entries(HOLOGRAMS)) {
+    const ar = meta.label.ar.toLowerCase();
+    const en = meta.label.en.toLowerCase();
+    const shortAr = ar.replace('ورشة ', '').replace('هولوغرام ', '').replace('مصفوفة ', '').replace('خزنة ', '');
+    if (l.includes(ar) || l.includes(en) || (shortAr.length > 3 && l.includes(shortAr))) return id;
+  }
+  return null;
+}
+function detectHologramClose(txt) {
+  const l = txt.toLowerCase();
+  return l.includes('اقفل') || l.includes('أغلق') || l.includes('اقفل الهولوغرام') ||
+         l.includes('close') || l.includes('close the hologram') || l.includes('اخرج');
+}
+
+// ─── React lines (short spoken confirmations) ───────────────────────────────
+export function reactLine(kind, lang = 'ar') {
+  const lines = {
+    hologram_open:  { ar: 'فتح الهولوغرام', en: 'Hologram open' },
+    hologram_close: { ar: 'تم الإغلاق', en: 'Closed' },
+    vision_on:      { ar: 'الرؤية مفعّلة', en: 'Vision enabled' },
+    vision_off:     { ar: 'الرؤية متوقفة', en: 'Vision stopped' },
+    sleep:          { ar: 'نوم طارئ', en: 'Emergency sleep' },
+  };
+  return (lines[kind] && lines[kind][lang]) || (lines[kind] && lines[kind].ar) || '';
+}
+
+export async function speakReact(kind, text, lang = 'ar') {
+  const line = text || reactLine(kind, lang);
+  if (line) await speakText(line, lang);
+}
+
+// ─── Morning briefing (server-driven) ───────────────────────────────────────
+export async function fetchBriefing(lang = 'ar') {
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) return null;
+  try {
+    const res = await fetch(`${apiUrl}/api/briefing`, { headers: { 'x-jasper-key': apiKey } });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export function briefingLines(b, lang = 'ar') {
+  if (!b) return [];
+  const ar = lang === 'ar';
+  const out = [];
+  if (b.system && b.system.status) out.push(ar ? `النظام ${b.system.status}، كل الأنظمة مستقرة.` : `System ${b.system.status}, all stable.`);
+  if (b.system && b.system.gpu) out.push(ar ? `الـ GPU: ${b.system.gpu.name}، ${b.system.gpu.temp_c ?? '-'} درجة.` : `GPU: ${b.system.gpu.name}, ${b.system.gpu.temp_c ?? '-'}C.`);
+  if (b.jobs && b.jobs.running > 0) out.push(ar ? `عندي ${b.jobs.running} مهمة شغالة في الخلفية.` : `${b.jobs.running} job(s) running in the background.`);
+  if (b.memory && b.memory.recent && b.memory.recent.length) out.push(ar ? `آخر حاجة حفظتها: ${b.memory.recent[0].text}` : `Last memory: ${b.memory.recent[0].text}`);
+  if (b.security && b.security.last_scan) out.push(ar ? `آخر فحص أمان: ${b.security.last_scan}.` : `Last security scan: ${b.security.last_scan}.`);
+  if (!out.length) out.push(ar ? 'كل حاجة تمام يا يوسف، جاهز لأي أمر.' : 'All clear, Youssef. Ready for orders.');
+  return out;
+}
+
+export async function runMorningBriefing() {
+  const { lang } = useJasperStore.getState();
+  const b = await fetchBriefing(lang);
+  const lines = briefingLines(b, lang);
+  for (const line of lines) {
+    await speakText(line, lang);
+    await new Promise((r) => setTimeout(r, 350));
+  }
+}
+
+// ─── Voiceprint enrollment (4s capsule in CommandCenter) ────────────────────
+/**
+ * Record `seconds` of Youssef's voice and enroll it via POST /api/voice/enroll.
+ * Throws with a readable message on failure (silence rejected, server error…).
+ */
+export async function enrollVoiceprint({ seconds = 4, onProgress } = {}) {
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) throw new Error('no server url');
+  if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices) throw new Error('recording unavailable');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+  let rec;
+  try {
+    rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 48000 });
+  } catch {
+    rec = new MediaRecorder(stream);
+  }
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+  const started = new Promise((r) => { rec.onstart = r; });
+  rec.start(250);
+  await started;
+  const t0 = Date.now();
+  await new Promise((resolve) => {
+    const iv = setInterval(() => {
+      const p = Math.min(1, (Date.now() - t0) / (seconds * 1000));
+      if (onProgress) onProgress(p);
+      if (p >= 1) { clearInterval(iv); resolve(); }
+    }, 100);
+  });
+  const stopped = new Promise((r) => { rec.onstop = r; });
+  rec.stop();
+  await stopped;
+  stream.getTracks().forEach((t) => t.stop());
+  const blob = new Blob(chunks, { type: mime });
+  if (blob.size < 10000) throw new Error('recording too short — speak clearly');
+  const res = await fetch(`${apiUrl}/api/voice/enroll`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+    body: JSON.stringify({ audio_b64: await blobToB64(blob) }),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.detail || `enroll failed (${res.status})`);
+  return d;
+}
+
+// ─── The hook: mic lifecycle (Full-Duplex) ──────────────────────────────────
 export function useVoiceLoop() {
-  const navigate = useNavigate();
-  const { voiceEnabled, lang, setAwake, setRoutineModal, sendChat, addToast, setVoiceEnabled, openHologram, closeHologram, autoMood } = useJasperStore();
-  const recRef = useRef(null);
+  const { voiceEnabled, lang, setVoiceEnabled, addToast } = useJasperStore();
 
   useEffect(() => {
-    if (!voiceEnabled) { try { recRef.current?.stop(); } catch {} useJasperStore.getState().setVoiceState('idle'); return; }
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { addToast('warning', 'Web Speech API unavailable'); setVoiceEnabled(false); return; }
-    const rec = new SR();
-    rec.continuous = true; rec.interimResults = false; rec.lang = lang === 'ar' ? 'ar-EG' : 'en-US';
-    activeRec = rec;
+    if (!voiceEnabled) {
+      stopMicCapture();
+      stopVadLoop();
+      speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
+      useJasperStore.getState().setVoiceState('idle');
+      return;
+    }
 
-    // Mic is live → the waveform shows "listening"
-    useJasperStore.getState().setVoiceState('listening');
-
-    // Chrome auto-stops recognition; restart it unless we're mid-speech (Half-Duplex).
-    rec.onend = () => {
-      const st = useJasperStore.getState();
-      if (st.voiceEnabled && st.voiceState !== 'speaking' && Date.now() >= echoGateUntil) {
-        try { rec.start(); } catch {}
-      }
-    };
-
-    rec.onresult = async (ev) => {
-      if (Date.now() < echoGateUntil) return; // Half-Duplex Echo Gate: ignore stale results
-      const txt = ev.results[ev.results.length - 1][0].transcript.trim();
-      const l = txt.toLowerCase();
-      addToast('info', txt);
-
-      // ─── 1. Wake word detection ─────────────────────────────────────────
-      const wakeWords = ['جاسبر', 'jasper', 'جاسبر يا', 'hey jasper'];
-      if (wakeWords.some((w) => l.includes(w))) {
-        const { isAwake } = useJasperStore.getState();
-        if (!isAwake) {
-          setAwake(true);
-          await wakeResponse(lang);
-        } else {
-          playHudTone('wake');
-        }
-        return;
-      }
-
-      // ─── 2. Hidden-camera vision control (voice, no mouse) ──────────────
-      const VISION_ON = ['افتح الكاميرا', 'شغل الكاميرا', 'شغل الرؤية', 'افتح الرؤية', 'enable vision', 'camera on'];
-      const VISION_OFF = ['اقفل الكاميرا', 'وقف الكاميرا', 'وقف الرؤية', 'اقفل الرؤية', 'disable vision', 'camera off'];
-      if (VISION_ON.some((k) => l.includes(k))) {
-        useJasperStore.getState().setVisionActive(true);
-        playHudTone('ping');
-        speakReact('vision_on', '', lang === 'ar' ? 'الرؤية نشطة.' : 'Vision active.', lang);
-        return;
-      }
-      if (VISION_OFF.some((k) => l.includes(k))) {
-        useJasperStore.getState().setVisionActive(false);
-        playHudTone('ping');
-        speakReact('vision_off', '', lang === 'ar' ? 'تم قفل الكاميرا.' : 'Camera locked.', lang);
-        return;
-      }
-
-      // ─── 3. Close hologram (voice) ──────────────────────────────────────
-      if (detectHologramClose(txt)) {
-        const { activeOverlay } = useJasperStore.getState();
-        if (activeOverlay) {
-          closeHologram();
-          playHudTone('ping');
-          speakReact('hologram_close', '', lang === 'ar' ? 'تم الإغلاق.' : 'Closed.', lang);
-        } else {
-          navigate('/');
-        }
-        return;
-      }
-
-      // ─── 3. Open hologram (voice-triggered, read-only) ──────────────────
-      const holo = detectHologramOpen(txt);
-      if (holo) {
-        openHologram(holo);
-        playHudTone('ping');
-        speakReact('hologram_open', HOLOGRAMS[holo].label[lang === 'ar' ? 'ar' : 'en'],
-          lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}.` : `Opened ${HOLOGRAMS[holo].label.en}.`, lang);
-        return;
-      }
-
-      // ─── 4. Auto-Mood (analyze words + tone) ────────────────────────────
-      const mood = detectMood(txt, lang);
-      if (mood) {
-        autoMood(txt);
-        playHudTone('ping');
-        return;
-      }
-
-      // ─── 5. Routine commands ────────────────────────────────────────────
-      if (l.includes('صباح الخير') || l.includes('good morning')) {
-        playHudTone('wake'); setAwake(true); setRoutineModal('morning');
-        runMorningBriefing({ speak: true }); // speaks the 2 Egyptian briefing lines
-      }
-      else if (l.includes('نام') || l.includes('sleep')) {
-        setRoutineModal('evening'); setAwake(false);
-        speakReact('goodnight', '', lang === 'ar' ? 'تصبح على خير.' : 'Good night, sir.', lang);
-      }
-      // ─── 6. Fallback: LLM chat (also runs Auto-Mood inside sendChat) ────
-      else {
-        const rep = await sendChat(txt);
-        speakText(rep.slice(0, 160), lang);
-      }
-    };
-
-    try { rec.start(); recRef.current = rec; } catch {}
-
-    // Feed the mic into the AnalyserNode (NOT connected to destination → zero
-    // feedback) so the Arc Reactor pulses with real voice frequencies.
-    let micStream = null;
+    let cancelled = false;
     (async () => {
       try {
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+        micStream = stream;
+        // Route the mic → shared analyser (waveform) + dedicated VAD analyser.
         const an = getAnalyser();
-        if (an && audioCtx) {
+        const man = getMicAnalyser();
+        if (audioCtx) {
           if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-          audioCtx.createMediaStreamSource(micStream).connect(an);
+          const src = audioCtx.createMediaStreamSource(stream);
+          if (an) src.connect(an);
+          if (man) src.connect(man);
           startLevelLoop();
         }
-      } catch {}
+        startMicCapture();
+        startVadLoop();
+        useJasperStore.getState().setVoiceState('listening');
+      } catch {
+        addToast('warning', lang === 'ar' ? 'المايك غير متاح' : 'Mic unavailable');
+        useJasperStore.getState().setVoiceEnabled(false);
+      }
     })();
 
     return () => {
-      try { rec.stop(); } catch {}
-      if (activeRec === rec) activeRec = null;
-      if (micStream) micStream.getTracks().forEach((t) => t.stop());
-      stopLevelLoop();
+      cancelled = true;
+      stopMicCapture();
+      stopVadLoop();
+      if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+      speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
       useJasperStore.getState().setVoiceState('idle');
     };
   }, [voiceEnabled, lang]);
 }
+
+// ─── Register the real engine on the bridge (store → bridge → here) ─────────
+registerVoiceBridge({ speak: speakText, stop: stopSpeaking });

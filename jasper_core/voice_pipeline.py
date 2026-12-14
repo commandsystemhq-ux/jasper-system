@@ -21,6 +21,29 @@ ROOT = Path("/home/ubuntu/jasper").resolve()
 VOICE_DIR = ROOT / "jasper_core" / "voice"
 VOICE_DIR.mkdir(parents=True, exist_ok=True)
 
+
+def _purge_test_voiceprint() -> None:
+    """Delete voiceprints written by TESTS (note contains 'test'/'Mohammed').
+    Youssef must enroll his REAL voice via POST /api/voice/enroll."""
+    try:
+        meta_path = VOICE_DIR / "youssef_voiceprint.json"
+        if not meta_path.exists():
+            return
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        note = str(meta.get("note", "")).lower()
+        if "test" in note or "mohammed" in note:
+            for p in (VOICE_DIR / "youssef_voiceprint.npy", meta_path):
+                try:
+                    p.unlink()
+                except FileNotFoundError:
+                    pass
+            print("[Biometrics] Purged TEST voiceprint — Youssef must enroll his real voice.")
+    except Exception as e:
+        print(f"[Biometrics] purge check failed: {e}")
+
+
+_purge_test_voiceprint()
+
 # ─── cuBLAS 12 for ctranslate2 (faster-whisper on the L40S) ──────────────────
 def _ensure_cublas() -> None:
     """ctranslate2 needs libcublas.so.12; Ollama bundles it on this box.
@@ -91,6 +114,12 @@ class SileroVAD:
         self._model = None
         self._torch = None
 
+    # The repo was restructured — try the new path first, then the legacy one.
+    SILERO_URLS = [
+        "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.jit",
+        "https://github.com/snakers4/silero-vad/raw/master/models/silero_vad.jit",
+    ]
+
     def _load(self):
         if self._model is None:
             import torch
@@ -98,8 +127,15 @@ class SileroVAD:
             model_path = VOICE_DIR / "silero_vad.jit"
             if not model_path.exists():
                 import urllib.request
-                model_url = "https://github.com/snakers4/silero-vad/raw/master/models/silero_vad.jit"
-                urllib.request.urlretrieve(model_url, str(model_path))
+                last_err = None
+                for url in self.SILERO_URLS:
+                    try:
+                        urllib.request.urlretrieve(url, str(model_path))
+                        break
+                    except Exception as e:
+                        last_err = e
+                else:
+                    raise RuntimeError(f"silero_vad.jit download failed: {last_err}")
             self._model = torch.jit.load(str(model_path))
             self._model.eval()
 
@@ -130,6 +166,38 @@ class SileroVAD:
                 if self._model(t, sr).item() > self.threshold:
                     hits += 1
         return hits / n
+
+
+def _webrtc_speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
+    """Fallback VAD (webrtcvad, already installed) when the Silero model is
+    unavailable — keeps /api/voice/enroll working even fully offline."""
+    import webrtcvad
+    vad = webrtcvad.Vad(2)
+    audio16 = (np.clip(np.asarray(audio, dtype=np.float32), -1.0, 1.0) * 32767).astype(np.int16)
+    if sr != 16000:
+        import scipy.signal
+        n_out = int(len(audio16) * 16000 / sr)
+        audio16 = scipy.signal.resample(audio16, n_out).astype(np.int16)
+    frame = int(16000 * 30 / 1000)  # 30ms frames
+    n = len(audio16) // frame
+    if n == 0:
+        return 0.0
+    hits = 0
+    for i in range(n):
+        try:
+            if vad.is_speech(audio16[i * frame:(i + 1) * frame].tobytes(), 16000):
+                hits += 1
+        except Exception:
+            pass
+    return hits / n
+
+
+def speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
+    """Speech ratio (0..1) — Silero VAD primary, webrtcvad fallback (offline-safe)."""
+    try:
+        return get_vad().speech_ratio(audio, sr)
+    except Exception:
+        return _webrtc_speech_ratio(audio, sr)
 
 
 # ─── Faster Whisper STT ───────────────────────────────────────────────────────
@@ -191,12 +259,18 @@ class VoiceBiometrics:
     """
     REF_PATH = VOICE_DIR / "youssef_voiceprint.npy"
     META_PATH = VOICE_DIR / "youssef_voiceprint.json"
+    # Negative reference: JASPER's OWN voice (Chatterbox) — so an echo of his
+    # speech can NEVER pass, even if it happens to resemble the owner.
+    SELF_PATH = VOICE_DIR / "jasper_self_voiceprint.npy"
+    SELF_META_PATH = VOICE_DIR / "jasper_self_voiceprint.json"
+    SELF_MARGIN = 0.05  # owner must beat JASPER's own voice by at least this much
 
     def __init__(self, threshold: float = 0.83, min_enroll_sec: float = 1.2):
         self.threshold = threshold
         self.min_enroll_sec = min_enroll_sec
         self._model = None
         self._lock = threading.Lock()
+        self._self_emb = None  # in-memory cache of the negative (JASPER) voiceprint
 
     def _load(self):
         with self._lock:
@@ -209,6 +283,44 @@ class VoiceBiometrics:
 
     def is_enrolled(self) -> bool:
         return self.REF_PATH.exists()
+
+    def is_self_enrolled(self) -> bool:
+        return self.SELF_PATH.exists()
+
+    def enroll_self(self, audio: np.ndarray, sr: int = 16000, note: str = "") -> dict:
+        """Save JASPER's OWN voice as a NEGATIVE reference (anti-echo lock)."""
+        embedding = self._embed(audio, sr)
+        self._self_emb = embedding  # keep in memory (hot barge-in path)
+        np.save(self.SELF_PATH, embedding)
+        self.SELF_META_PATH.write_text(json.dumps({
+            "enrolled_at": time.time(),
+            "sr": sr,
+            "samples": int(len(audio)),
+            "note": note,
+        }, ensure_ascii=False))
+        return {"self_enrolled": True, "path": str(self.SELF_PATH)}
+
+    def ensure_self_voiceprint(self) -> bool:
+        """Self-heal: if no negative voiceprint exists yet, build it from
+        reference_audio.wav (JASPER's own Chatterbox voice)."""
+        if self.is_self_enrolled():
+            return True
+        ref = VOICE_DIR / "reference_audio.wav"
+        if not ref.exists():
+            import logging
+            logging.getLogger("jasper.voice").warning(
+                "reference_audio.wav not found — anti-echo double-lock DISABLED")
+            return False
+        try:
+            audio = _decode_audio_16k(ref.read_bytes())
+            if len(audio) < int(16000 * 1.0):
+                return False
+            self.enroll_self(audio, 16000, note="JASPER self-voice (Chatterbox) — negative reference")
+            print("[Biometrics] Self voiceprint computed from reference_audio.wav")
+            return True
+        except Exception as e:
+            print(f"[Biometrics] self-voiceprint build failed: {e}")
+            return False
 
     def _resample_16k(self, audio: np.ndarray, sr: int) -> np.ndarray:
         """Resample to 16kHz mono float32 (resemblyzer's mel-spectrogram is rate-sensitive)."""
@@ -253,13 +365,27 @@ class VoiceBiometrics:
             ref = np.load(self.REF_PATH)
             emb = self._embed(audio, sr)
             sim = float(np.dot(emb, ref) / (np.linalg.norm(emb) * np.linalg.norm(ref) + 1e-9))
-            return {
+            result = {
                 "verified": bool(sim >= self.threshold),
                 "enrolled": True,
                 "auto_enrolled": False,
                 "similarity": round(sim, 4),
                 "threshold": self.threshold,
             }
+            # ── DOUBLE LOCK: JASPER's own voice / its echo must never pass ──
+            # Even if the clip is close to the owner, it must beat the
+            # self-voiceprint by SELF_MARGIN (sim_owner > sim_self + 0.05).
+            self_ref = self._self_emb
+            if self_ref is None and self.is_self_enrolled():
+                self_ref = np.load(self.SELF_PATH)
+                self._self_emb = self_ref  # cache for the hot barge-in path
+            if self_ref is not None:
+                sim_self = float(np.dot(emb, self_ref) / (np.linalg.norm(emb) * np.linalg.norm(self_ref) + 1e-9))
+                result["sim_self"] = round(sim_self, 4)
+                if result["verified"] and sim <= sim_self + self.SELF_MARGIN:
+                    result["verified"] = False
+                    result["reason"] = "self_voice_or_echo"
+            return result
 
         # ── No voiceprint yet → safe auto-enroll path ──
         if not auto_enroll:
@@ -412,6 +538,38 @@ class VoicePipeline:
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
         self._sr = 16000
+        # Self-heal the anti-echo double-lock: if the negative voiceprint was
+        # ever deleted (cleanup / fresh deploy), rebuild it from reference_audio.wav.
+        try:
+            self.biometrics.ensure_self_voiceprint()
+        except Exception as e:
+            print(f"[Biometrics] self-voiceprint self-heal skipped: {e}")
+
+    # ── Fast speaker check (Barge-In) ───────────────────────────────────────
+    def check_speaker_fast(self, audio: np.ndarray, sr: int = 16000) -> dict:
+        """
+        FAST speaker check — Resemblyzer ONLY (~20-60ms, NO Whisper).
+        Used by the browser to decide an instant Barge-In while JASPER speaks:
+        Youssef → verified=True (stop JASPER), stranger/echo → verified=False
+        (silently ignore, JASPER keeps talking).
+        """
+        if not self.biometrics.is_enrolled():
+            return {"verified": False, "enrolled": False, "fast": True, "reason": "not_enrolled"}
+        bio = self.biometrics.verify(audio, sr, auto_enroll=False)
+        bio["fast"] = True
+        return bio
+
+    def _log_rejection(self, bio: dict) -> None:
+        log_dir = ROOT / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with open(log_dir / "voice_rejections.jsonl", "a") as f:
+            f.write(json.dumps({
+                "ts": time.time(),
+                "similarity": bio.get("similarity"),
+                "sim_self": bio.get("sim_self"),
+                "threshold": bio.get("threshold", 0.83),
+                "reason": bio.get("reason", "stranger"),
+            }, ensure_ascii=False) + "\n")
 
     # ── STT side ────────────────────────────────────────────────────────────
     async def process_audio(self, audio: np.ndarray, sr: int = 16000,
@@ -459,24 +617,39 @@ class VoicePipeline:
                 "language": stt["language"], "biometrics": bio}
 
     async def transcribe_bytes(self, audio: np.ndarray, auto_enroll: bool = True) -> dict:
-        """Lightweight path for /api/stt: echo gate + STT (+ voiceprint if enrolled)."""
+        """
+        Lightweight path for /api/stt: echo gate + voiceprint + STT.
+
+        FULL-DUPLEX BARGE-IN:
+        - Gate OPEN  → normal path (voiceprint-gated if enrolled).
+        - Gate CLOSED (JASPER speaking) + Youssef enrolled → ONLY his verified
+          voice may pass (barge_in=True); stranger/echo → voice_rejected.
+        - Gate CLOSED + NOT enrolled → safe HALF-DUPLEX (echo_gate_closed).
+        """
         gate = self.echo_gate.check()
-        if not gate["open"]:
-            return {"ok": False, "stage": "echo_gate", **gate}
         bio = None
-        if self.biometrics.is_enrolled():
-            bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
-            if not bio["verified"]:
-                log_dir = ROOT / "logs"
-                log_dir.mkdir(parents=True, exist_ok=True)
-                with open(log_dir / "voice_rejections.jsonl", "a") as f:
-                    f.write(json.dumps({"ts": time.time(), "similarity": bio.get("similarity"),
-                                       "threshold": bio.get("threshold", 0.83), "reason": "stranger"},
-                                      ensure_ascii=False) + "\n")
-                return {"ok": False, "stage": "voice_rejected", "biometrics": bio}
+        barge_in = False
+
+        if not gate["open"]:
+            if self.biometrics.is_enrolled():
+                bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
+                if not bio["verified"]:
+                    self._log_rejection(bio)
+                    return {"ok": False, "stage": "voice_rejected", "biometrics": bio}
+                barge_in = True
+                bio["barge_in"] = True
+            else:
+                return {"ok": False, "stage": "echo_gate", **gate}
+        else:
+            if self.biometrics.is_enrolled():
+                bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
+                if not bio["verified"]:
+                    self._log_rejection(bio)
+                    return {"ok": False, "stage": "voice_rejected", "biometrics": bio}
+
         stt = await asyncio.to_thread(self.stt.transcribe, audio, 16000)
         return {"ok": True, "stage": "transcribed", "text": stt["text"],
-                "language": stt["language"], "biometrics": bio}
+                "language": stt["language"], "biometrics": bio, "barge_in": barge_in}
 
     # ── TTS side ────────────────────────────────────────────────────────────
     async def text_to_speech(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:

@@ -15,7 +15,7 @@ const MemoryVault = lazy(() => import('./pages/MemoryVault.jsx'));
 const SecurityMatrix = lazy(() => import('./pages/SecurityMatrix.jsx'));
 
 function AppShell() {
-  const { connectWs, setPaletteOpen, setAwake, addToast, gestureEnabled, lang, activeOverlay, closeHologram } = useJasperStore();
+  const { connectWs, setPaletteOpen, setAwake, addToast, gestureEnabled, lang, activeOverlay, closeHologram, fetchVoiceStatus } = useJasperStore();
   const [showWake, setShowWake] = useState(true);
 
   useVoiceLoop();
@@ -28,6 +28,7 @@ function AppShell() {
 
   useEffect(() => {
     connectWs();
+    fetchVoiceStatus(); // Voice Lock: is Youssef's REAL voiceprint enrolled?
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(true); }
       if (ctrlShiftJ(e)) {

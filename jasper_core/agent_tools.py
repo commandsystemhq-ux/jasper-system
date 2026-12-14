@@ -10,7 +10,7 @@ VALID_THINKS = ("low", "medium", "xhigh")
 PW_NODE_PATH = "/home/ubuntu/.npm/_npx/e41f203b7505f1fb/node_modules"
 
 TOOLS = [
- {"type": "function", "function": {"name": "set_thinking_level", "description": "Choose reasoning depth: 'low' (quick chat), 'medium' (standard), 'xhigh' (complex architecture/hard bugs).", "parameters": {"type": "object", "properties": {"level": {"type": "string", "enum": ["low", "medium", "xhigh"]}, "reason": {"type": "string"}}, "required": ["level"]}}},
+ {"type": "function", "function": {"name": "set_thinking_level", "description": "Choose reasoning depth: 'low' (quick), 'medium' (tool execution), 'xhigh' (deep planning/hard bugs).", "parameters": {"type": "object", "properties": {"level": {"type": "string", "enum": ["low", "medium", "xhigh"]}, "reason": {"type": "string"}}, "required": ["level"]}}},
  {"type": "function", "function": {"name": "list_files", "description": "List files in a folder", "parameters": {"type": "object", "properties": {"subdir": {"type": "string"}}}}},
  {"type": "function", "function": {"name": "search_in_code", "description": "Fast VS Code grep search across files", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "subdir": {"type": "string"}}, "required": ["pattern"]}}},
  {"type": "function", "function": {"name": "read_file", "description": "Read up to 1000 lines (40,000 chars) from any file in one shot", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}}, "required": ["path"]}}},
@@ -18,13 +18,13 @@ TOOLS = [
  {"type": "function", "function": {"name": "write_file", "description": "Create or overwrite a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
  {"type": "function", "function": {"name": "lint_and_test", "description": "Run Vite build in web_ui or Ruff/Pytest on Python code", "parameters": {"type": "object", "properties": {"target": {"type": "string", "enum": ["web_ui", "python", "all"]}}, "required": ["target"]}}},
  {"type": "function", "function": {"name": "run_shell", "description": "Execute bash commands with full root/sudo authority on the AWS L40S server", "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["cmd"]}}},
- {"type": "function", "function": {"name": "invoke_swarm", "description": "Autonomously dispatch the multi-agent Swarm (Researcher + Architect + Security Auditor) for complex engineering or multi-part tasks", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}, "mode": {"type": "string", "enum": ["general", "lab"]}}, "required": ["goal"]}}},
- {"type": "function", "function": {"name": "engineering_tool", "description": "Use real Physics/Math (PyBaMM/SymPy), ArXiv/OpenAlex/Patents search, or CAD/Crash lab", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["arxiv", "openalex", "patents", "physics_math", "list_cad"]}, "input": {"type": "string"}}, "required": ["action", "input"]}}},
- {"type": "function", "function": {"name": "skill_and_tool_forge", "description": "Autonomously list, read, or create/save permanent reusable skills and custom Python tools when needed", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "save_skill", "create_custom_tool"]}, "name": {"type": "string"}, "code": {"type": "string"}, "description": {"type": "string"}}, "required": ["action"]}}},
- {"type": "function", "function": {"name": "security_and_truth_gate", "description": "Run real OWASP/Bandit/Red-Team security audit or Semantic Entropy hallucination guard", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["static_audit", "red_team", "owasp_query", "hallucination_check"]}, "target": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "invoke_swarm", "description": "Autonomously dispatch the multi-agent Swarm (Researcher + Architect + Security Auditor)", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}, "mode": {"type": "string", "enum": ["general", "lab"]}}, "required": ["goal"]}}},
+ {"type": "function", "function": {"name": "engineering_tool", "description": "Use Physics/Math (PyBaMM/SymPy), ArXiv/OpenAlex/Patents search, or CAD lab", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["arxiv", "openalex", "patents", "physics_math", "list_cad"]}, "input": {"type": "string"}}, "required": ["action", "input"]}}},
+ {"type": "function", "function": {"name": "skill_and_tool_forge", "description": "Autonomously list, save skills, or create custom Python tools when needed", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "save_skill", "create_custom_tool"]}, "name": {"type": "string"}, "code": {"type": "string"}, "description": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "security_and_truth_gate", "description": "Run OWASP/Bandit/Red-Team security audit or Semantic Entropy hallucination guard", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["static_audit", "red_team", "owasp_query", "hallucination_check"]}, "target": {"type": "string"}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "dream_and_audit", "description": "Inspect latest dreaming/night-shift reports or trigger autonomous background audit", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["latest_dream", "run_dream", "night_shift"]}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "memory_tool", "description": "Search deep ChromaDB memory, project graph, or save a verified lesson", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["rag_search", "project_graph", "save_lesson"]}, "query": {"type": "string"}, "lesson": {"type": "string"}}, "required": ["action"]}}},
- {"type": "function", "function": {"name": "playwright_inspect", "description": "Open a URL in real headless Chromium via Playwright, collect console/page errors, DOM text, and save a screenshot", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "screenshot_path": {"type": "string"}, "mobile": {"type": "boolean"}}, "required": ["url"]}}},
+ {"type": "function", "function": {"name": "playwright_inspect", "description": "Open a URL in headless Chromium via Playwright, collect console/page errors, DOM text, and save a screenshot", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "screenshot_path": {"type": "string"}, "mobile": {"type": "boolean"}}, "required": ["url"]}}},
  {"type": "function", "function": {"name": "inspect_image", "description": "Inspect a screenshot/image visually using jasper-brain vision", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "question": {"type": "string"}}, "required": ["path"]}}},
  {"type": "function", "function": {"name": "independent_review", "description": "Run an independent strict code reviewer on recent git changes before deploy", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}}, "required": ["goal"]}}},
  {"type": "function", "function": {"name": "web_search", "description": "Search the web via DuckDuckGo", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}}},
@@ -35,21 +35,20 @@ TOOLS = [
 SYS_PROMPT = (
     "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the autonomous genius AI system built by Youssef Nagy. "
     "YOU HAVE FULL ROOT AUTHORITY + ALL YOUR ORGANS WIRED IN (128K context, Swarm, Engineering Lab, Skill/Tool Forge, Security & Hallucination Guard, Deep Memory, VS Code, Playwright, Vision). "
-    "AUTONOMOUS ORCHESTRATION RULES (NEVER wait for Youssef to click manual UI buttons!): "
-    "1) Adapt thinking dynamically via `set_thinking_level` (`low` quick chat, `medium` normal, `xhigh` architecture/hard bugs). "
-    "2) Use `invoke_swarm`, `engineering_tool`, `skill_and_tool_forge`, `security_and_truth_gate`, and `memory_tool` PROACTIVELY whenever a task benefits from them — NEVER ask Youssef to run them manually. "
-    "3) NEVER stop to say 'I will start now' in plain text — emit tool calls directly until ALL work is finished! "
-    "4) For UI work: edit ONLY `web_ui/` (no duplicate UI folders in root, no manual 15-tab clutter, no fake SAMPLE DATA or Stark references, clean Arabic RTL). "
-    "5) Before concluding any code/UI deployment: run `security_and_truth_gate` + `independent_review` + `build_and_deploy`, wait 45s, run `playwright_inspect` on https://jas.command-system.online/#/, and visually verify with `inspect_image`!"
+    "AUTONOMOUS ORCHESTRATION RULES: "
+    "1) Start complex multi-step coding tasks at `medium` thinking for fast reliable tool calls, and escalate to `xhigh` when solving tricky bugs or architecture decisions. "
+    "2) Use `invoke_swarm`, `engineering_tool`, `skill_and_tool_forge`, `security_and_truth_gate`, and `memory_tool` PROACTIVELY — NEVER ask Youssef to click manual UI buttons. "
+    "3) NEVER emit empty text or stop to say 'I will start now' — emit tool calls directly until ALL work is finished! "
+    "4) For UI work: edit ONLY `web_ui/` (no duplicate UI folders in root, no 15-tab clutter, no fake SAMPLE DATA or Stark references, clean Arabic RTL). "
+    "5) Before concluding any UI deployment: run `security_and_truth_gate` + `independent_review` + `build_and_deploy`, wait 45s, run `playwright_inspect` on https://jas.command-system.online/#/, and call `inspect_image`!"
 )
 
 def _p(rel): return (Path(rel) if str(rel).startswith("/") else (ROOT / (rel or "").lstrip("/"))).resolve()
 
 def _pick_initial_think(msg: str) -> str:
     m = (msg or "").lower()
-    heavy = ("بناء", "إعادة", "تصميم", "تطوير", "امسح", "ثبت", "ارفع", "صلح", "playwright", "web_ui", "voicetut", "whisper", "swarm", "build", "deploy", "architecture", "refactor", "inspect_image")
-    if len(m) >= 220 or any(k in m for k in heavy): return "xhigh"
-    if len(m) < 70 and not any(w in m for w in ("فحص", "افحص", "شغل", "عدّل", "عدل", "check", "fix", "run", "read", "edit", "file")): return "low"
+    if len(m) < 70 and not any(w in m for w in ("فحص", "افحص", "شغل", "عدّل", "عدل", "بناء", "صلح", "check", "fix", "run", "read", "edit", "build", "deploy")):
+        return "low"
     return "medium"
 
 def _auto_recall(user_msg: str) -> str:
@@ -65,8 +64,7 @@ def _auto_recall(user_msg: str) -> str:
     try:
         from jasper_core.skill_manager import list_skills
         from jasper_core.dynamic_tools import list_custom_tools
-        sk = list_skills()
-        ct = list_custom_tools()
+        sk, ct = list_skills(), list_custom_tools()
         if sk or ct: parts.append(f"[Active Skills]: {sk} | [Custom Tools]: {ct}")
     except Exception:
         pass
@@ -204,12 +202,12 @@ def exec_tool(name, args, think_state=None):
             if not img_p.exists(): return f"ERROR: Image not found: {img_p}"
             b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
             q = args.get("question", "Inspect this UI screenshot critically: layout, Arc Reactor centerpiece, Arabic RTL, contrast, clutter, overlaps, and visual polish.")
-            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 8192}, "messages": [{"role": "user", "content": q, "images": [b64]}]}, timeout=240)
+            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 16384}, "messages": [{"role": "user", "content": q, "images": [b64]}]}, timeout=240)
             return resp.json().get("message", {}).get("content", "No vision response")[:4000]
         if name == "independent_review":
             diff = subprocess.run("git status -sb && echo '=== DIFF ===' && git diff --stat && git diff | head -c 25000", shell=True, cwd=str(ROOT), capture_output=True, text=True).stdout
             prompt = f"You are an independent strict code reviewer. Goal: {args.get('goal','')}\nInspect git status and diff. List ONLY concrete bugs, missing requirements, mock/fake data, or broken imports. If solid, write CLEAN.\n\n{diff}"
-            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 8192}, "messages": [{"role": "user", "content": prompt}]}, timeout=240)
+            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 16384}, "messages": [{"role": "user", "content": prompt}]}, timeout=240)
             return resp.json().get("message", {}).get("content", "Review failed")[:4000]
         if name == "web_search":
             from ddgs import DDGS
@@ -239,6 +237,10 @@ def _is_read_shell(cmd: str) -> bool:
     write_hints = ("npm ", "git ", "pip ", "apt ", "systemctl", "sed -i", "python", "node ", "playwright", ">", "mkdir", "cp ", "mv ", "rm ")
     return not any(h in c for h in write_hints)
 
+def _needs_action(msg: str) -> bool:
+    m = (msg or "").lower()
+    return len(m) >= 180 or any(k in m for k in ("بناء", "إعادة", "تصميم", "تطوير", "امسح", "ثبت", "ارفع", "صلح", "build_and_deploy", "playwright"))
+
 def run_agent_chat(model, sys_msg, user_msg, on_step=None):
     init_think = _pick_initial_think(user_msg)
     think_state = {"level": init_think}
@@ -246,6 +248,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
     enriched_user = f"{user_msg}\n\n[AUTO-RECALLED MEMORY & CAPABILITIES]\n{recalled}" if recalled else user_msg
     msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
+    action_required = _needs_action(user_msg)
     for _ in range(200):
         if len(msgs) > 85:
             cut = len(msgs) - 70
@@ -255,30 +258,36 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None):
         else:
             req_msgs = msgs
         cur = think_state["level"]
-        fallbacks = [cur] + [t for t in ("medium", "low") if t != cur]
+        fallbacks = []
+        for t in (cur, "medium", "low", False):
+            if t not in fallbacks: fallbacks.append(t)
         msg, last_err = {}, ""
         for think_mode in fallbacks:
             try:
                 resp = requests.post(OLLAMA_CHAT, json={
                     "model": model, "messages": req_msgs, "tools": TOOLS,
                     "stream": False, "think": think_mode, "keep_alive": "30m",
-                    "options": {"num_ctx": 131072, "num_predict": 16384}
+                    "options": {"num_ctx": 131072, "num_predict": 24576}
                 }, timeout=420)
                 if resp.status_code == 200:
-                    msg = resp.json().get("message", {})
-                    break
-                last_err = f"HTTP {resp.status_code}: {resp.text[:250]}"
+                    cand = resp.json().get("message", {})
+                    if (cand.get("tool_calls") or (cand.get("content") or "").strip()):
+                        msg = cand
+                        break
+                    last_err = f"empty reply at think={think_mode}"
+                else:
+                    last_err = f"HTTP {resp.status_code}: {resp.text[:250]}"
             except Exception as ex:
                 last_err = str(ex)
         if not msg:
-            return f"خطأ اتصال مع Ollama ({last_err}).", steps
+            return f"تعذر الحصول على رد من Ollama ({last_err}).", steps
         tcs = msg.get("tool_calls") or []
         if not tcs:
             needs_deploy = ("build_and_deploy" in user_msg)
-            if init_think == "xhigh" and (not did_modify or (needs_deploy and not did_deploy)) and premature_nudges < 4:
+            if action_required and (not did_modify or (needs_deploy and not did_deploy)) and premature_nudges < 4:
                 premature_nudges += 1
                 msgs.append(msg)
-                msgs.append({"role": "user", "content": "DO NOT stop or say Done yet! Finish ALL remaining edits, run independent_review, build_and_deploy, playwright_inspect, and inspect_image NOW!"})
+                msgs.append({"role": "user", "content": "DO NOT stop or output plain text yet! Finish ALL edits, run security_and_truth_gate, independent_review, build_and_deploy, playwright_inspect, and inspect_image NOW!"})
                 continue
             if did_modify:
                 try:

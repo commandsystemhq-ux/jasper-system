@@ -88,7 +88,18 @@ export async function speakText(text, lang = 'ar') {
   // Cancel any previous TTS so lines never overlap.
   if (currentAudio) { try { currentAudio.pause(); currentAudio = null; } catch {} }
 
-  const finish = () => { useJasperStore.getState().setVoiceState('idle'); };
+  const finish = () => { clearTimeout(safety); useJasperStore.getState().setVoiceState('idle'); };
+  // Safety watchdog: voiceState must NEVER hang on 'speaking' (blocked autoplay,
+  // dead speechSynthesis utterance, or a hanging TTS fetch). Skipped when real
+  // audio is genuinely still playing.
+  const safety = setTimeout(() => {
+    const a = currentAudio;
+    const ttsAlive = !!(a && !a.paused && !a.ended);
+    const synthAlive = !!(typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.speaking);
+    if (ttsAlive || synthAlive) return;
+    stopLevelLoop();
+    useJasperStore.getState().setVoiceState('idle');
+  }, 20000);
 
   // Try server TTS first (natural Egyptian voice)
   if (apiUrl) {
@@ -142,6 +153,7 @@ export async function speakText(text, lang = 'ar') {
     const match = voices.find((v) => v.lang.includes(lang === 'en' ? 'en-GB' : 'ar'));
     if (match) u.voice = match;
     u.onend = finish;
+    u.onerror = finish;
     window.speechSynthesis.speak(u);
   } catch { finish(); }
 }

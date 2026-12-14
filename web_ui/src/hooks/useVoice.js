@@ -100,7 +100,8 @@ export function playHudTone(kind = 'ping') {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return;
   const ctx = audioCtx || new Ctx();
-  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  if (!audioCtx) audioCtx = ctx; // store the fallback so we don't leak a new context each call
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   const presets = {
     ping:  { f: 880,  d: 0.08, g: 0.05, type: 'sine' },
     wake:  { f: 520,  d: 0.25, g: 0.08, type: 'triangle' },

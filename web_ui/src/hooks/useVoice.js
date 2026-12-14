@@ -8,6 +8,10 @@ import { detectMood } from '../lib/moodEngine.js';
 // ArcReactor + Waveform read it via their own rAF loops → zero React re-renders.
 export const audioBus = { level: 0 };
 
+// Working Edge-TTS voices (server default ar-EG-SanaNeural is deprecated by
+// Microsoft → 0-byte stream; we override with verified-working voices).
+const TTS_VOICES = { ar: 'ar-EG-SalmaNeural', en: 'en-GB-RyanNeural' };
+
 let audioCtx = null;
 let analyser = null;
 let freqBuf = null;
@@ -92,30 +96,32 @@ export async function speakText(text, lang = 'ar') {
       const res = await fetch(`${apiUrl}/api/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-        body: JSON.stringify({ text: text.slice(0, 500), lang }),
+        body: JSON.stringify({ text: text.slice(0, 500), lang, voice: TTS_VOICES[lang] || TTS_VOICES.ar }),
       });
       if (res.ok) {
         const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        currentAudio = audio;
-        // Route TTS through the AnalyserNode → live audioLevel drives the Arc Reactor.
-        // Only route if the context is RUNNING (a suspended context would mute the TTS).
-        const an = getAnalyser();
-        if (an) {
-          try {
-            await audioCtx.resume().catch(() => {});
-            if (audioCtx.state === 'running') {
-              const src = audioCtx.createMediaElementSource(audio);
-              src.connect(an);
-              an.connect(audioCtx.destination);
-              startLevelLoop();
-            }
-          } catch {}
+        if (blob.size > 0) {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          currentAudio = audio;
+          // Route TTS through the AnalyserNode → live audioLevel drives the Arc Reactor.
+          // Only route if the context is RUNNING (a suspended context would mute the TTS).
+          const an = getAnalyser();
+          if (an) {
+            try {
+              await audioCtx.resume().catch(() => {});
+              if (audioCtx.state === 'running') {
+                const src = audioCtx.createMediaElementSource(audio);
+                src.connect(an);
+                an.connect(audioCtx.destination);
+                startLevelLoop();
+              }
+            } catch {}
+          }
+          audio.play().catch(() => {});
+          audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; stopLevelLoop(); finish(); };
+          return;
         }
-        audio.play().catch(() => {});
-        audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; stopLevelLoop(); finish(); };
-        return;
       }
     } catch { /* fall through to browser */ }
   }

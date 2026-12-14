@@ -14,7 +14,7 @@ const MemoryVault = lazy(() => import('./pages/MemoryVault.jsx'));
 const SecurityMatrix = lazy(() => import('./pages/SecurityMatrix.jsx'));
 
 function AppShell() {
-  const { setPaletteOpen, setAwake, addToast, gestureEnabled, lang, activeOverlay, setActiveOverlay } = useJasperStore();
+  const { connectWs, setPaletteOpen, setAwake, addToast, gestureEnabled, lang, activeOverlay, setActiveOverlay } = useJasperStore();
   const [showWake, setShowWake] = useState(true);
 
   useVoiceLoop();

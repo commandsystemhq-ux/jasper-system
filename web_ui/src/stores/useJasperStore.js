@@ -7,7 +7,7 @@ export const MOOD_THEMES = {
   sarcastic:   { color: '#ffaa00', glow: 'rgba(255, 170, 0, 0.35)' },
 };
 
-const DEFAULT_API_URL = 'https://latex-cradle-affiliate-missing.trycloudflare.com';
+const DEFAULT_API_URL = 'https://vat-nicholas-charter-patches.trycloudflare.com';
 const DEFAULT_API_KEY = '3736433d44dcdcee19161adc';
 
 function detectApiUrl() {

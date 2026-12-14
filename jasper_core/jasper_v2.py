@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 GITHUB_USER = "commandsystemhq-ux"
 GITHUB_REPO = "jasper-system"
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 WORKSPACE = f"{BASE_DIR}/workspace"
 MEMORY_DIR = f"{BASE_DIR}/memory"
 LOGS_DIR = f"{BASE_DIR}/logs"

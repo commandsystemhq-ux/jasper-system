@@ -1,6 +1,6 @@
 import chromadb
 
-CHROMA_PATH = "/kaggle/working/jasper/memory/chroma_db"
+CHROMA_PATH = "/home/ubuntu/jasper/memory/chroma_db"
 
 OWASP_SECURITY_KB = [
     {"id": "owasp_sqli", "title": "SQL Injection Prevention",

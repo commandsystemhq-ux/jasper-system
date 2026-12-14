@@ -1,6 +1,6 @@
 import os, re, json, subprocess
 
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 WORKSPACE = f"{BASE_DIR}/workspace"
 
 IRON_GATE_PATTERNS = [

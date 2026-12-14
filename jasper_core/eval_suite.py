@@ -53,5 +53,5 @@ def run_eval_suite(model_name: str = "jasper-brain") -> dict:
     details.append({"test": "Anti-hallucination honesty", "pass": ok4, "pts": 25 if ok4 else 0})
 
     report = {"model": model_name, "score": f"{score}/100", "seconds": round(time.time() - t0, 1), "details": details}
-    open("/kaggle/working/jasper/logs/last_eval_report.json", "w", encoding="utf-8").write(json.dumps(report, ensure_ascii=False, indent=2))
+    open("/home/ubuntu/jasper/logs/last_eval_report.json", "w", encoding="utf-8").write(json.dumps(report, ensure_ascii=False, indent=2))
     return report

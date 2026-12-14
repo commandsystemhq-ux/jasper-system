@@ -1,6 +1,6 @@
 import os, subprocess
 
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 
 def _git(cmd):
     return subprocess.run(cmd, shell=True, cwd=BASE_DIR, capture_output=True, text=True)

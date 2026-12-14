@@ -100,14 +100,17 @@ export async function speakText(text, lang = 'ar') {
         const audio = new Audio(url);
         currentAudio = audio;
         // Route TTS through the AnalyserNode → live audioLevel drives the Arc Reactor.
+        // Only route if the context is RUNNING (a suspended context would mute the TTS).
         const an = getAnalyser();
         if (an) {
           try {
-            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-            const src = audioCtx.createMediaElementSource(audio);
-            src.connect(an);
-            an.connect(audioCtx.destination);
-            startLevelLoop();
+            await audioCtx.resume().catch(() => {});
+            if (audioCtx.state === 'running') {
+              const src = audioCtx.createMediaElementSource(audio);
+              src.connect(an);
+              an.connect(audioCtx.destination);
+              startLevelLoop();
+            }
           } catch {}
         }
         audio.play().catch(() => {});

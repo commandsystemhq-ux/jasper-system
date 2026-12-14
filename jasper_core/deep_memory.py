@@ -2,7 +2,7 @@ import os, ast, json, hashlib
 from datetime import datetime
 import chromadb
 
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 WORKSPACE = f"{BASE_DIR}/workspace"
 MEMORY_DIR = f"{BASE_DIR}/memory"
 CHROMA_DIR = f"{MEMORY_DIR}/chroma_db"

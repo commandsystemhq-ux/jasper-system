@@ -1,7 +1,7 @@
 """Skill Manager — JASPER self-upgrade module.
 
 Stores and retrieves reusable code skills in a local JSON store.
-Skills are persisted under /kaggle/working/jasper/skills/.
+Skills are persisted under /home/ubuntu/jasper/skills/.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 # Base directory for skill storage
-SKILLS_DIR = Path("/kaggle/working/jasper/skills")
+SKILLS_DIR = Path("/home/ubuntu/jasper/skills")
 SKILLS_FILE = SKILLS_DIR / "skills.json"
 
 

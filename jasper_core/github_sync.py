@@ -3,7 +3,7 @@ from kaggle_secrets import UserSecretsClient
 
 GITHUB_USER = "commandsystemhq-ux"
 GITHUB_REPO = "jasper-system"
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 
 def _run(cmd, cwd=BASE_DIR, token=""):
     res = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)

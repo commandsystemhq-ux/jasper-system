@@ -7,8 +7,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
-MEMORY_DIR = Path("/kaggle/working/jasper/memory")
-WORKSPACE = Path("/kaggle/working/jasper/workspace")
+MEMORY_DIR = Path("/home/ubuntu/jasper/memory")
+WORKSPACE = Path("/home/ubuntu/jasper/workspace")
 
 app = FastAPI(title="JASPER Command Center", version="1.0.0")
 

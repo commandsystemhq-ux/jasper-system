@@ -5,7 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-WORKSPACE = "/kaggle/working/jasper/workspace"
+WORKSPACE = "/home/ubuntu/jasper/workspace"
 
 def run_generative_design(generations: int = 20, pop_size: int = 50, torque_nm: float = 60.0) -> str:
     """

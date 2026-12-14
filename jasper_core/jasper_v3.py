@@ -10,7 +10,7 @@ from jasper_core.skill_manager import save_skill, list_skills, get_skill
 
 GITHUB_USER = "commandsystemhq-ux"
 GITHUB_REPO = "jasper-system"
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 WORKSPACE = f"{BASE_DIR}/workspace"
 MEMORY_DIR = f"{BASE_DIR}/memory"
 LOGS_DIR = f"{BASE_DIR}/logs"

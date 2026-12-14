@@ -18,7 +18,7 @@ def analyze_desk_frame(image_filename: str, question: str = "افحص الأدو
     2) تفحص التفاصيل الدقيقة (بوردات، أسلاك، بطاريات، لحام، أدوات) برؤية Qwen3.8-27B.
     3) لو speak_reply=True تنطق التوجيه بصوت Mohammed المصري!
     """
-    ws = "/kaggle/working/jasper/workspace"
+    ws = "/home/ubuntu/jasper/workspace"
     img_path = image_filename if os.path.isabs(image_filename) else os.path.join(ws, image_filename)
     if not os.path.exists(img_path):
         return f"ERROR: الصورة غير موجودة: {img_path}"

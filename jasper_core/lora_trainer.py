@@ -7,7 +7,7 @@ JASPER LoRA Fine-Tuning Factory (Unsloth QLoRA for Kaggle 2x T4)
 """
 import os, json, subprocess
 
-def prepare_training_data(logs_dir="/kaggle/working/jasper/logs", out_path="/kaggle/working/jasper/logs/lora_train_ready.jsonl"):
+def prepare_training_data(logs_dir="/home/ubuntu/jasper/logs", out_path="/home/ubuntu/jasper/logs/lora_train_ready.jsonl"):
     samples = []
     vfile = os.path.join(logs_dir, "verified_dataset.jsonl")
     if os.path.exists(vfile):
@@ -21,7 +21,7 @@ def prepare_training_data(logs_dir="/kaggle/working/jasper/logs", out_path="/kag
     print(f"📦 جاهز للتدريب: {len(samples)} مثال موثق في {out_path}")
     return out_path, len(samples)
 
-def run_unsloth_qlora(dataset_jsonl="/kaggle/working/jasper/logs/lora_train_ready.jsonl", output_dir="/kaggle/working/jasper/jasper_lora_adapter", max_steps=60):
+def run_unsloth_qlora(dataset_jsonl="/home/ubuntu/jasper/logs/lora_train_ready.jsonl", output_dir="/home/ubuntu/jasper/jasper_lora_adapter", max_steps=60):
     print("🛑 إيقاف Ollama لتفريغ الكارتين للتدريب...")
     subprocess.run("pkill -f ollama", shell=True)
     import torch

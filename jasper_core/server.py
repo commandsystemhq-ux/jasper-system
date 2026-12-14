@@ -5,7 +5,7 @@ from typing import Optional
 import requests
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel
 
 ROOT = Path("/home/ubuntu/jasper").resolve()
@@ -180,6 +180,75 @@ async def start_training(req: Request):
 def get_logs():
     p = MEM_DIR / "conversations.jsonl"
     return {"feed": STATE["feed"], "recent": p.read_text(encoding="utf-8", errors="ignore").splitlines()[-30:] if p.exists() else []}
+
+# ─── Wake-up briefing + real workspace CAD models ─────────────────────────────
+WORKSPACE = ROOT / "workspace"
+
+def _git_last_commit():
+    try:
+        out = subprocess.check_output(
+            ["git", "log", "-1", "--pretty=format:%h|%an|%ad|%s", "--date=short"],
+            cwd=str(ROOT), text=True, timeout=5,
+        ).strip()
+        h, an, ad, s = out.split("|", 3)
+        return {"hash": h, "author": an, "date": ad, "subject": s}
+    except Exception:
+        return None
+
+def _workspace_models():
+    out = []
+    if not WORKSPACE.exists():
+        return out
+    for p in WORKSPACE.rglob("*"):
+        if p.is_file() and p.suffix.lower() in (".stl", ".step", ".stp"):
+            try:
+                st = p.stat()
+                out.append({
+                    "relpath": str(p.relative_to(ROOT)),
+                    "name": p.name,
+                    "ext": p.suffix.lower(),
+                    "size": st.st_size,
+                    "mtime": int(st.st_mtime),
+                    "is_stl": p.suffix.lower() == ".stl",
+                })
+            except Exception:
+                pass
+    out.sort(key=lambda x: x["mtime"], reverse=True)
+    return out
+
+@app.get("/api/briefing")
+def get_briefing(req: Request):
+    """L40S status + last git commit + last training — for the smart wake-up briefing."""
+    check_auth(req)
+    stats = sys_stats()
+    return {
+        "ok": True,
+        "gpu": stats["gpu"],
+        "ram_pct": stats.get("ram_pct"),
+        "load_1m": stats.get("load_1m"),
+        "last_commit": _git_last_commit(),
+        "last_training": read_json(LOG_DIR / "lora_training_report.json", {}),
+        "latest_model": _workspace_models()[0] if _workspace_models() else None,
+    }
+
+@app.get("/api/workspace/models")
+def list_workspace_models(req: Request):
+    """List every real .stl/.step model in workspace/ (newest first)."""
+    check_auth(req)
+    return {"ok": True, "models": _workspace_models()}
+
+@app.get("/api/workspace/models/download")
+def download_workspace_model(req: Request, path: str):
+    """Serve a real CAD model binary. Path must stay inside workspace/ (no traversal)."""
+    check_auth(req)
+    safe = (path or "").replace("\\", "/")
+    if ".." in safe or not safe.startswith("workspace/"):
+        raise HTTPException(400, "Bad path")
+    fp = (ROOT / safe).resolve()
+    if not str(fp).startswith(str(WORKSPACE.resolve())) or not fp.is_file():
+        raise HTTPException(404, "Not found")
+    media = "model/stl" if fp.suffix.lower() == ".stl" else "application/octet-stream"
+    return FileResponse(str(fp), media_type=media, filename=fp.name)
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):

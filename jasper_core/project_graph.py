@@ -1,6 +1,6 @@
 import os, ast, json
 
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 
 def build_project_graph(root_dir: str = BASE_DIR) -> dict:
     """يبني خريطة كاملة للملفات: الدوال، الكلاسات، الاعتماديات، ومن يستدعي من"""

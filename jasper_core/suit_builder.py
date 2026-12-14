@@ -1,7 +1,7 @@
 import os, json
 import cadquery as cq
 
-WORKSPACE = "/kaggle/working/jasper/workspace"
+WORKSPACE = "/home/ubuntu/jasper/workspace"
 SUIT_DIR = f"{WORKSPACE}/suit_assembly"
 os.makedirs(SUIT_DIR, exist_ok=True)
 

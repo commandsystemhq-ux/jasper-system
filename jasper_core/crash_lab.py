@@ -5,7 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-WORKSPACE = "/kaggle/working/jasper/workspace"
+WORKSPACE = "/home/ubuntu/jasper/workspace"
 
 def crash_test_stl(stl_filename: str = "best_bracket.stl", drop_height_m: float = 2.0, impact_speed_mps: float = 0.0, density_g_cm3: float = 2.70, yield_mpa: float = 276.0) -> str:
     """

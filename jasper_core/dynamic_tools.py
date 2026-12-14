@@ -1,6 +1,6 @@
 import os, sys, json, inspect, subprocess, importlib.util
 
-BASE_DIR = "/kaggle/working/jasper"
+BASE_DIR = "/home/ubuntu/jasper"
 CUSTOM_TOOLS_DIR = f"{BASE_DIR}/tools_custom"
 REGISTRY_FILE = f"{CUSTOM_TOOLS_DIR}/registry.json"
 os.makedirs(CUSTOM_TOOLS_DIR, exist_ok=True)

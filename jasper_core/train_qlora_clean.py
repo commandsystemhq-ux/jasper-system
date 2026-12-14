@@ -12,8 +12,8 @@ from peft import LoraConfig, get_peft_model
 from trl import SFTTrainer, SFTConfig
 
 MODEL_ID = "unsloth/Qwen3.8-27B-unsloth-bnb-4bit"
-OUT_DIR = "/kaggle/working/jasper/jasper_lora_adapter"
-DATA_FILE = "/kaggle/working/jasper/logs/lora_train_ready.jsonl"
+OUT_DIR = "/home/ubuntu/jasper/jasper_lora_adapter"
+DATA_FILE = "/home/ubuntu/jasper/logs/lora_train_ready.jsonl"
 
 print(f"🔥 الكروت المتاحة: {torch.cuda.device_count()} x {torch.cuda.get_device_name(0)}")
 
@@ -66,6 +66,6 @@ model.save_pretrained(OUT_DIR)
 tokenizer.save_pretrained(OUT_DIR)
 
 metrics = {"training_loss": float(res.training_loss), "steps": 15}
-open("/kaggle/working/jasper/logs/lora_training_report.json", "w", encoding="utf-8").write(json.dumps(metrics, indent=2))
+open("/home/ubuntu/jasper/logs/lora_training_report.json", "w", encoding="utf-8").write(json.dumps(metrics, indent=2))
 print("🎉👑 مبرووووووووووك يا يوسف! تم تدريب وحفظ عقل JASPER المخصص في:", OUT_DIR)
 print("📊 نتيجة التدريب:", metrics)

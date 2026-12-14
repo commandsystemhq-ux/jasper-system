@@ -3,7 +3,7 @@ from datetime import datetime
 import jasper_core.cad_assembly as jcad
 import jasper_core.crash_lab as jcrash
 
-WORKSPACE = "/kaggle/working/jasper/workspace"
+WORKSPACE = "/home/ubuntu/jasper/workspace"
 
 def run_night_shift(iterations: int = 6, speak_morning_brief: bool = True) -> str:
     """

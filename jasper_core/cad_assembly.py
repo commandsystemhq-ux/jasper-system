@@ -6,7 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
-WORKSPACE = "/kaggle/working/jasper/workspace"
+WORKSPACE = "/home/ubuntu/jasper/workspace"
 ASM_DIR = f"{WORKSPACE}/assembly"
 HISTORY_DIR = f"{ASM_DIR}/history"
 STATE_FILE = f"{ASM_DIR}/current_params.json"

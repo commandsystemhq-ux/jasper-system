@@ -90,16 +90,17 @@ export async function speakText(text, lang = 'ar') {
 
   const finish = () => { clearTimeout(safety); useJasperStore.getState().setVoiceState('idle'); };
   // Safety watchdog: voiceState must NEVER hang on 'speaking' (blocked autoplay,
-  // dead speechSynthesis utterance, or a hanging TTS fetch). Skipped when real
-  // audio is genuinely still playing.
+  // stalled <audio> with no sink, dead speechSynthesis utterance, hanging TTS fetch).
+  // Only skipped when the TTS element is GENUINELY progressing (currentTime > 1s).
   const safety = setTimeout(() => {
     const a = currentAudio;
-    const ttsAlive = !!(a && !a.paused && !a.ended);
-    const synthAlive = !!(typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.speaking);
-    if (ttsAlive || synthAlive) return;
+    const ttsAlive = !!(a && !a.paused && !a.ended && (a.currentTime || 0) > 1);
+    if (ttsAlive) return; // really playing → onended will finish it
+    if (a) { try { a.pause(); } catch {} }
+    try { if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
     stopLevelLoop();
     useJasperStore.getState().setVoiceState('idle');
-  }, 20000);
+  }, 25000);
 
   // Try server TTS first (natural Egyptian voice)
   if (apiUrl) {

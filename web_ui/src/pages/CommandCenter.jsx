@@ -62,6 +62,7 @@ export default function CommandCenter() {
       <TypewriterLine text={liveLine} active={voiceLive} />
 
       {/* ── ONE clean, integrated command line — the rest is voice & light ── */}
+      <div className="mb-2 flex justify-center"><VoiceEnrollCapsule /></div>
       <form onSubmit={send} className="w-full max-w-xl">
         <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl border border-zinc-800 bg-black/60 backdrop-blur-md transition focus-within:border-[var(--jasper-accent)]/70 focus-within:shadow-[0_0_18px_var(--jasper-glow)]">
           <Terminal className="w-4 h-4 accent-text shrink-0" />

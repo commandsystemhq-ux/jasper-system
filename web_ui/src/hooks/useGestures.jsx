@@ -269,7 +269,7 @@ export function useGazeAwareness() {
         await vid.play();
 
         faceMesh = new window.FaceMesh({
-          locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}`,
+          locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/${f}`,
         });
         faceMesh.setOptions({
           maxNumFaces: 1,

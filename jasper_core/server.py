@@ -464,6 +464,21 @@ async def _startup_prewarm():
 @app.post("/api/chat")
 async def chat(body: ChatReq, req: Request):
     check_auth(req)
+    # ── Fast Voice Chat Path (<0.5s): runs BEFORE creating any JOBS entry ──
+    _msg = (body.message or "").strip()
+    _job_ask = _re_fast.search(r"(شغال|المهمة|الوظائف|العمليات|خلصت|باقي|فترة|وقت|job|progress|status|cancel|stop)", _msg, _re_fast.IGNORECASE)
+    _has_active = any(not j.get("done") for j in JOBS.values())
+    if not body.web_search and len(_msg) <= 160 and not _NEEDS_TOOLS_RE.search(_msg) and not (_has_active and _job_ask):
+        try:
+            fast_reply = await asyncio.to_thread(_fast_voice_chat, _msg, body.mood or STATE.get("mood", "friend"), "")
+            if fast_reply:
+                with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"ts": datetime.now().isoformat(), "user": _msg, "assistant": fast_reply, "steps": 0, "fast": True}, ensure_ascii=False) + "\n")
+                push_feed("chat", _msg[:45])
+                return {"ok": True, "reply": fast_reply, "steps": [], "fast": True}
+        except Exception as _fe:
+            print(f"[FastChat] fallback to agent: {_fe}", flush=True)
+
     jid = str(uuid.uuid4())[:8]
     JOBS[jid] = {
         "done": False, "steps": [], "reply": "",
@@ -507,18 +522,6 @@ async def chat(body: ChatReq, req: Request):
             "Just answer his question directly (list_active_jobs / inspect_job / cancel_job are the ONLY tools for that). "
             "NEVER try to 'fix', re-run, audit, or interfere with a healthy background job."
         )
-    # ── Fast Voice Chat Path (<0.5s): no heavy agent loop for casual talk ──
-    if not body.web_search and not active and len(body.message.strip()) <= 160 and not _NEEDS_TOOLS_RE.search(body.message):
-        try:
-            fast_reply = await asyncio.to_thread(_fast_voice_chat, body.message, body.mood or STATE.get("mood", "friend"), mem_ctx)
-            if fast_reply:
-                with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"ts": datetime.now().isoformat(), "user": body.message, "assistant": fast_reply, "steps": 0, "fast": True}, ensure_ascii=False) + "\n")
-                push_feed("chat", body.message[:45])
-                return {"ok": True, "reply": fast_reply, "steps": [], "fast": True}
-        except Exception:
-            pass
-
     loop = asyncio.get_running_loop()
     def on_step(st):
         j = JOBS.get(jid)

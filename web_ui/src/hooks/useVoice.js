@@ -15,7 +15,8 @@
  *   • JASPER speaking + NOT enrolled → safe HALF-DUPLEX (mic ignored).
  *
  * ── TTS (JASPER) ──────────────────────────────────────────────────────────
- * Server Chatterbox TTS (Mohammed) → <audio> with live level → Arc Reactor.
+ * Server TTS — PRIMARY voice: en-GB-RyanNeural (British Oxford, no pitch
+ * shift, 100% studio purity) → <audio> with live level → Arc Reactor.
  * stopSpeaking() = instant Barge-In kill switch.
  */
 import { useEffect } from 'react';
@@ -27,7 +28,8 @@ import { playHudTone } from '../lib/hudTone.js';
 export { playHudTone }; // re-export: existing importers keep working
 
 export const audioBus = { level: 0 };
-const TTS_VOICES = { ar: 'Mohammed', en: 'en-GB-RyanNeural' };
+// PRIMARY voice for BOTH languages: Ryan (British Oxford) — no pitch shift.
+const TTS_VOICES = { ar: 'en-GB-RyanNeural', en: 'en-GB-RyanNeural' };
 
 // ─── Text cleaning: human speech only (no Markdown/tables/emoji) ─────────────
 const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2049}\u{20E3}]/gu;
@@ -101,7 +103,7 @@ let utteranceBusy = false;
 let noiseFloor = 0.004;
 
 const SPEECH_THRESHOLD_MIN = 0.005;
-const END_OF_UTTERANCE_MS = 650;   // silence that ends a sentence
+const END_OF_UTTERANCE_MS = 400;   // silence that ends a sentence (lightning-fast capture)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
 
@@ -445,7 +447,7 @@ function stopVadLoop() {
 }
 
 // ─── Voice command dispatch (same rules as before, now async) ───────────────
-const WAKE_WORDS = ['جارفيس', 'يا جارفيس', 'jarvis', 'جاسبر', 'jasper', 'يلا نبدأ', 'يلا نبدا', 'نبدأ'];
+const WAKE_WORDS = ['جارفيس', 'يا جارفيس', 'jarvis', 'hey jarvis', 'جاسبر', 'jasper', 'hey jasper', 'wake up', 'يلا نبدأ', 'يلا نبدا', 'نبدأ'];
 
 async function dispatchVoiceCommand(txt) {
   const st = useJasperStore.getState();
@@ -459,7 +461,7 @@ async function dispatchVoiceCommand(txt) {
   //    / "يلا نبدأ" gets through. Everything else is silently ignored.
   const isWake = WAKE_WORDS.some((w) => l.includes(w));
   let remainder = l;
-  for (const w of ['يا جارفيس', 'يا جاسبر', 'جارفيس', 'جاسبر', 'hey jarvis', 'jarvis', 'jasper', 'يلا نبدأ', 'يلا نبدا', 'نبدأ']) {
+  for (const w of ['يا جارفيس', 'يا جاسبر', 'جارفيس', 'جاسبر', 'hey jarvis', 'jarvis', 'hey jasper', 'jasper', 'wake up', 'يلا نبدأ', 'يلا نبدا', 'نبدأ']) {
     remainder = remainder.replaceAll(w, ' ');
   }
   remainder = remainder.replace(/[؟?!.,،\s]+/g, ' ').trim();
@@ -481,7 +483,7 @@ async function dispatchVoiceCommand(txt) {
   // 1. Wake word (already awake → just a ping)
   if (pureWakeOnly) {
     playHudTone('wake');
-    await speakReact('wake_ping', 'يوسف ناداك بالاسم بس — رد بالمصري بعفوية في 4 كلمات', '', lang);
+    await speakReact('wake_ping', 'Youssef called me by name — I am here.', '', lang);
     return;
   }
   // 2. Vision (hidden camera + gestures)

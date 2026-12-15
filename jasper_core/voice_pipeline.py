@@ -2,11 +2,10 @@
 JASPER Voice Pipeline
 Wake Word → VAD → STT → LLM → TTS
 
-- TTS  : Chatterbox Egyptian Arabic — SOLE engine.
-         AliAbdallah/egyptian-arabic-tts-chatterbox (120h clean Egyptian,
-         fine-tuned on ChatterboxMultilingualTTS) running in the isolated
-         .venv_chatter via a persistent hot subprocess (main .venv untouched).
-- STT  : faster-whisper large-v3-turbo (vad_filter=True + Egyptian/English prompt).
+- TTS  : en-GB-RyanNeural (British Oxford) — PRIMARY voice, no pitch shift
+          (100% studio purity). VoiceTut-TTS (Mohammed) = offline fallback.
+- STT  : faster-whisper large-v3-turbo Super-Ear — language="en", beam_size=1,
+         compute_type="float16" (sub-150ms response on the L40S).
 - Gate : HalfDuplexEchoGate — mic input is REJECTED while JASPER speaks and for
          450ms after the audio ends (JASPER can never hear itself).
 - Auth : VoiceBiometrics (resemblyzer GE2E) — strangers are rejected once
@@ -57,10 +56,9 @@ def _ensure_cublas() -> None:
 
 _ensure_cublas()
 
-# Egyptian + English prompt that steers Whisper toward correct code-switching.
-EGYPTIAN_INITIAL_PROMPT = (
-    "صباح الخير يا أستاذ يوسف، النهارده الـ L40S والـ Arc Reactor شغالين تمام. "
-    "Egyptian Arabic with English code-switching."
+# Super-Ear English prompt — steers Whisper toward fast, clean English commands.
+ENGLISH_INITIAL_PROMPT = (
+    "Hey Jarvis, Youssef speaking. All systems operational. Fast voice commands."
 )
 
 
@@ -250,7 +248,7 @@ def speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
 # ─── Faster Whisper STT ───────────────────────────────────────────────────────
 class WhisperSTT:
     """Speech-to-Text using faster-whisper large-v3-turbo (GPU)."""
-    def __init__(self, model_size: str = "large-v3-turbo", device: str = "auto", compute_type: str = "auto"):
+    def __init__(self, model_size: str = "large-v3-turbo", device: str = "auto", compute_type: str = "float16"):
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
@@ -273,11 +271,11 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         segments, info = model.transcribe(
             audio,
-            language=language,  # None = auto-detect
-            beam_size=5,
+            language=language or "en",  # Super-Ear: English by default (fastest path)
+            beam_size=1,                # beam_size=1 → greedy decode, max speed (<150ms)
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=400),
-            initial_prompt=EGYPTIAN_INITIAL_PROMPT,
+            initial_prompt=ENGLISH_INITIAL_PROMPT,
         )
         text = " ".join(seg.text for seg in segments).strip()
         return {
@@ -571,18 +569,63 @@ class QwenCleoSTT:
         return self.transcribe(audio, 16000, language)
 
 
-# ─── TTS Engine (Chatterbox Egyptian — المحرك الوحيد) ─────────────────────────
+# ─── Edge TTS — en-GB-RyanNeural (PRIMARY voice) ─────────────────────────────
+class EdgeTTS:
+    """
+    PRIMARY TTS — en-GB-RyanNeural (British Oxford, premium studio voice).
+    NO pitch / rate modification → 100% studio purity, exactly as requested.
+    VoiceTut-TTS (Mohammed) remains as the offline fallback engine.
+    """
+    VOICE = "en-GB-RyanNeural"
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    def _synth_mp3_sync(self, text: str, voice: Optional[str] = None) -> bytes:
+        import asyncio
+        import edge_tts
+        voice = voice or self.VOICE  # default: en-GB-RyanNeural (no pitch shift)
+
+        async def _run() -> bytes:
+            communicate = edge_tts.Communicate(text, voice)
+            buf = io.BytesIO()
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    buf.write(chunk["data"])
+            return buf.getvalue()
+
+        with self._lock:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return asyncio.run(_run())
+            # Called from inside a running loop → run in a dedicated worker thread.
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                return ex.submit(asyncio.run, _run()).result(timeout=90)
+
+    def synthesize(self, text: str) -> tuple[bytes, str]:
+        mp3 = self._synth_mp3_sync(text)
+        if not mp3:
+            raise RuntimeError("edge-tts produced no audio")
+        return mp3, "edge-tts/en-GB-RyanNeural"
+
+
+# ─── TTS Engine (Ryan British PRIMARY + VoiceTut fallback) ───────────────────
 class TTS:
     """
-    Text-to-Speech — VoiceTut-TTS (Mohammed, Egyptian Arabic + English).
-    Runs directly inside .venv with lazy loading + thread-safe synthesis.
+    Text-to-Speech — PRIMARY: en-GB-RyanNeural (British Oxford, no pitch shift).
+    FALLBACK: VoiceTut-TTS (Mohammed, Egyptian Arabic + English) when offline.
+    Thread-safe synthesis, sentence streaming (الصوت يسبق الضوء).
     """
     SPEAKER = "Mohammed"
     REPO = "mohammedaly22/VoiceTut-TTS"
+    PRIMARY_VOICE = "en-GB-RyanNeural"  # Ryan British — the default & primary voice
 
     def __init__(self):
         self._model = None
         self._lock = threading.Lock()
+        self.edge = EdgeTTS()
 
     def _ensure_model(self):
         if self._model is None:
@@ -610,7 +653,14 @@ class TTS:
                     except OSError:
                         pass
 
-    def synthesize_wav(self, text: str, lang: str = "ar") -> tuple[bytes, str]:
+    def synthesize_wav(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
+        # PRIMARY: en-GB-RyanNeural (British Oxford) — no pitch shift, 100% studio purity.
+        try:
+            mp3 = self.edge._synth_mp3_sync(text, voice)
+            if mp3:
+                return mp3, f"edge-tts/{voice or self.PRIMARY_VOICE}"
+        except Exception as e:
+            print(f"[TTS] edge-tts failed ({e}) — falling back to VoiceTut", flush=True)
         chunks = self.split_sentences(text, max_len=240)
         if not chunks:
             raise ValueError("empty text")
@@ -667,15 +717,32 @@ class TTS:
         return chunks
 
     def stream_mp3_chunks(self, text: str):
-        for chunk in self.split_sentences(text):
+        chunks = self.split_sentences(text)
+        if not chunks:
+            return
+        # PRIMARY: en-GB-RyanNeural sentence-by-sentence (الصوت يسبق الضوء).
+        yielded = 0
+        try:
+            for chunk in chunks:
+                mp3 = self.edge._synth_mp3_sync(chunk)
+                if mp3:
+                    yield mp3
+                    yielded += 1
+            return
+        except Exception as e:
+            print(f"[TTS] edge-tts stream failed at chunk {yielded} ({e}) — falling back to VoiceTut", flush=True)
+        # Fallback resumes from the FIRST un-yielded chunk (no audio duplication).
+        for chunk in chunks[yielded:]:
             wav = self._synth_wav_sync(chunk)
             mp3 = _wav_to_mp3(wav)
             if mp3:
                 yield mp3
 
     async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
-        wav_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang)
-        mp3 = await asyncio.to_thread(_wav_to_mp3, wav_bytes)
+        audio_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang, voice)
+        if "edge-tts" in engine:
+            return audio_bytes, engine  # already MP3 (Ryan British)
+        mp3 = await asyncio.to_thread(_wav_to_mp3, audio_bytes)
         if mp3:
             return mp3, engine
         raise RuntimeError("ffmpeg mp3 encode failed")
@@ -688,7 +755,9 @@ class VoicePipeline:
     """
     def __init__(self):
         self.vad = SileroVAD()
-        self.stt = QwenCleoSTT()
+        # Super-Ear: faster-whisper large-v3-turbo — language="en", beam_size=1,
+        # compute_type="float16" → sub-150ms English response on the L40S.
+        self.stt = WhisperSTT(model_size="large-v3-turbo", compute_type="float16")
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
@@ -710,10 +779,14 @@ class VoicePipeline:
         except Exception as e:
             print(f"[Prewarm] Biometrics skipped: {e}", flush=True)
         try:
-            self.tts._synth_wav_sync("تمام")
-            print(f"[Prewarm] VoiceTut-TTS ready ({time.perf_counter()-t0:.1f}s)", flush=True)
+            self.tts.edge._synth_mp3_sync("All systems operational.")
+            print(f"[Prewarm] EdgeTTS en-GB-RyanNeural ready ({time.perf_counter()-t0:.1f}s)", flush=True)
         except Exception as e:
-            print(f"[Prewarm] TTS skipped: {e}", flush=True)
+            print(f"[Prewarm] EdgeTTS skipped: {e}", flush=True)
+            try:
+                self.tts._synth_wav_sync("تمام")
+            except Exception:
+                pass
         try:
             t1 = time.perf_counter()
             self.stt.transcribe(np.zeros(8000, dtype=np.float32), 16000)

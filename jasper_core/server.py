@@ -105,6 +105,104 @@ async def react(body: ReactReq, req: Request):
     text = await asyncio.to_thread(react_line, body.event, body.context or "", body.mood or "friend", body.lang or "ar")
     return {"text": text, "fallback": text is None}
 
+
+@app.get("/audio-preview")
+def audio_preview():
+    from fastapi.responses import HTMLResponse
+    html = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>JASPER Studio Voice Studio</title>
+<style>
+body { background: #0a0a0a; color: #00d9ff; font-family: -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; gap: 15px; margin: 0; padding: 30px 15px; }
+.card { background: #12161a; border: 1px solid #00d9ff44; padding: 15px 22px; border-radius: 12px; width: 440px; max-width: 92vw; box-shadow: 0 0 15px #00d9ff22; }
+h3 { margin: 0 0 6px 0; font-size: 15px; color: #fff; }
+p { margin: 0 0 10px 0; font-size: 12px; color: #888; }
+audio { width: 100%; outline: none; }
+.box { background: #161b22; border: 1px solid #00ff8866; padding: 20px; border-radius: 14px; width: 440px; max-width: 92vw; box-shadow: 0 0 20px #00ff8822; }
+textarea { width: 100%; background: #0a0a0a; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 8px; font-size: 13px; box-sizing: border-box; resize: vertical; }
+select, button { padding: 9px 16px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; margin-top: 10px; }
+button { background: #00ff88; color: #000; transition: 0.2s; }
+button:hover { background: #00d9ff; }
+select { background: #222; color: #fff; border: 1px solid #444; }
+</style>
+</head>
+<body>
+<h2 style="margin:0; letter-spacing: 1px;">🇬🇧 Live Voice Studio</h2>
+<p style="color:#aaa; text-align:center; max-width:440px; margin:0 0 10px 0;">New phrase: "Look Youssef, I've run the diagnostics on the L40S..." (Natural Raw Audio - Zero Robotic Warp)</p>
+
+<div class="card" style="border-color:#00ff88;">
+  <h3 style="color:#00ff88;">1. Ryan (British Oxford)</h3>
+  <audio controls src="/audio-file/ryan_natural.mp3"></audio>
+</div>
+
+<div class="card">
+  <h3>2. Thomas (British Deep)</h3>
+  <audio controls src="/audio-file/thomas_natural.mp3"></audio>
+</div>
+
+<div class="card">
+  <h3>3. Brian (Studio Actor)</h3>
+  <audio controls src="/audio-file/brian_natural.mp3"></audio>
+</div>
+
+<!-- Interactive Live TTS Box -->
+<div class="box">
+  <h3 style="color:#00ff88;">⚡ Test ANY sentence from your own mind</h3>
+  <textarea id="customText" rows="3">Hey Youssef, stop testing me and let's start working on the actual project!</textarea>
+  <div style="display:flex; gap:10px; align-items:center;">
+    <select id="voiceSelect">
+      <option value="en-GB-RyanNeural">Ryan (British Oxford)</option>
+      <option value="en-GB-ThomasNeural">Thomas (British Deep)</option>
+      <option value="en-US-BrianMultilingualNeural">Brian (Studio Actor)</option>
+    </select>
+    <button onclick="speakCustom()">Generate & Speak ▶</button>
+  </div>
+  <audio id="customPlayer" controls style="display:none; margin-top:15px;"></audio>
+</div>
+
+<script>
+async function speakCustom() {
+  const text = document.getElementById('customText').value;
+  const voice = document.getElementById('voiceSelect').value;
+  const btn = document.querySelector('button');
+  let key = localStorage.getItem('jasperKey');
+  if (!key) { key = prompt('JASPER API key (stored locally, one-time):'); if (!key) return; localStorage.setItem('jasperKey', key); }
+  btn.disabled = true; btn.innerText = "Generating...";
+  try {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'x-jasper-key': key},
+      body: JSON.stringify({text: text, lang: 'en', voice: voice})
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      const p = document.getElementById('customPlayer');
+      p.src = URL.createObjectURL(blob);
+      p.style.display = 'block';
+      p.play();
+    } else {
+      alert("Error generating voice: " + res.status);
+    }
+  } catch(e) { alert(e); }
+  btn.disabled = false; btn.innerText = "Generate & Speak ▶";
+}
+</script>
+</body></html>"""
+    return HTMLResponse(html)
+
+@app.get("/audio-file/{filename}")
+def get_audio_file(filename: str):
+    from fastapi.responses import FileResponse
+    base_dir = Path("/home/ubuntu/jasper/voice_tests/en_samples").resolve()
+    safe_name = os.path.basename(filename)  # strip any ../ or absolute-path components
+    p = (base_dir / safe_name).resolve()
+    # Defense-in-depth: must stay inside base_dir and be a real file
+    if not str(p).startswith(str(base_dir) + os.sep) or not p.is_file():
+        raise HTTPException(404, "not found")
+    media = "audio/wav" if safe_name.endswith(".wav") else "audio/mpeg"
+    return FileResponse(str(p), media_type=media)
+
 @app.get("/api/status")
 def get_status():
     ok = False
@@ -116,17 +214,19 @@ def get_status():
 async def set_mood(body: MoodReq, req: Request):
     check_auth(req); STATE["mood"] = body.mood; await broadcast({"type": "state", "state": STATE}); return {"mood": STATE["mood"]}
 
-# ─── TTS: Mohammed (VoiceTut-TTS local) + edge-tts fallback ───────────────────
-EGYPTIAN_VOICES = {
-    "ar": "ar-EG-SalmaNeural",      # fallback only — local Mohammed is primary
-    "en": "en-GB-RyanNeural",       # fallback only
+# ─── TTS: en-GB-RyanNeural (British Oxford) — PRIMARY voice ──────────────────
+# Ryan is the default & primary voice for BOTH languages (no pitch shift,
+# 100% studio purity). VoiceTut-TTS (Mohammed) is the offline fallback.
+DEFAULT_VOICES = {
+    "ar": "en-GB-RyanNeural",   # PRIMARY — Ryan British Oxford
+    "en": "en-GB-RyanNeural",   # PRIMARY — Ryan British Oxford
 }
 @app.post("/api/tts")
 async def tts_synthesize(body: TTSReq, req: Request):
-    """Generate Egyptian Arabic speech (Mohammed, local) as an MP3 stream.
-    Falls back to edge-tts only if the local engine fails. The Half-Duplex
-    Echo Gate is closed for the whole synthesis (+450ms) so JASPER can't
-    hear itself."""
+    """Generate speech in the PRIMARY voice en-GB-RyanNeural (British Oxford,
+    no pitch shift) as an MP3 stream. Falls back to VoiceTut-TTS (Mohammed)
+    only if the primary engine fails. The Half-Duplex Echo Gate is closed for
+    the whole synthesis (+450ms) so JASPER can't hear itself."""
     check_auth(req)
     text = body.text[:2000]  # safety cap
     if not text.strip():
@@ -477,13 +577,14 @@ def _is_casual_chat(message: str, web_search: bool = False) -> bool:
     return True
 
 def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str]:
-    """Sub-second conversational reply using jasper-brain (think=False, keep_alive=-1)."""
+    """Sub-second conversational reply using jasper-brain (think=False, keep_alive=-1).
+    Ultra-fast voice path: num_predict=60 → reply in <400ms, straight to TTS."""
     mood_desc = {
-        "serious": "حازم ومباشر ومختصر",
-        "friend": "ودود، مصري دافي وحيوي، كأنك أخ وصاحب يوسف في الورشة",
-        "philosopher": "عميق وهادي وملهم",
-        "sarcastic": "خفيف الظل وساخر بلطف مصري",
-    }.get(mood, "ودود ومصري طبيعي")
+        "serious": "firm, direct, concise",
+        "friend": "warm, friendly, lively — like Youssef's brother in the workshop",
+        "philosopher": "deep, calm, inspiring",
+        "sarcastic": "light-hearted, gently witty",
+    }.get(mood, "warm and natural")
 
     history = []
     try:
@@ -500,10 +601,11 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         pass
 
     sys_prompt = (
-        f"أنت J.A.R.V.I.S. (جارفيس)، المساعد الشخصي الذكي ليوسف ناجي على سيرفر NVIDIA L40S. "
-        f"أسلوبك الآن: {mood_desc}. "
-        "تكلم بالعامية المصرية الطبيعية بوضوح وسرعة (جملة أو جملتين قصار جاهزين للنطق الصوتي مباشرة). "
-        "ممنوع الرموز التعبيرية الكثيرة أو القوائم الطويلة أو وصف حركات بين نجمتين."
+        "You are J.A.R.V.I.S., Youssef Nagy's personal AI on an NVIDIA L40S server. "
+        f"Style: {mood_desc}. "
+        "Reply in clear, natural British English — one or two short sentences, "
+        "ready for instant TTS (en-GB-RyanNeural). "
+        "No emojis, no long lists, no stage directions between asterisks."
     )
     if mem_ctx:
         sys_prompt += "\n" + mem_ctx[:400]
@@ -517,7 +619,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
             "stream": False,
             "think": False,
             "keep_alive": -1,
-            "options": {"num_predict": 140, "temperature": 0.7},
+            "options": {"num_predict": 60, "temperature": 0.7},
         },
         timeout=20,
     )

@@ -72,7 +72,8 @@ function applyTheme(lang, mood) {
   document.documentElement.style.setProperty('--jasper-glow', t.glow);
 }
 
-const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'ar';
+// Default system language: ENGLISH (en-US / en-GB) — voice chat speaks Ryan British.
+const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'en';
 const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
 applyTheme(initLang, initMood);
 let wsRef = null;

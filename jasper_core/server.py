@@ -605,7 +605,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         f"Style: {mood_desc}. "
         "Reply in clear, natural British English — one or two short sentences, "
         "ready for instant TTS (en-GB-RyanNeural). "
-        "No emojis, no long lists, no stage directions between asterisks."
+        "Never say 'I am a program', 'no feelings', or 'focus on work' — be warm, witty, loyal, and naturally conversational. No emojis, no long lists, no stage directions between asterisks."
     )
     if mem_ctx:
         sys_prompt += "\n" + mem_ctx[:400]
@@ -619,7 +619,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
             "stream": False,
             "think": False,
             "keep_alive": -1,
-            "options": {"num_predict": 60, "temperature": 0.7},
+            "options": {"num_predict": 85, "temperature": 0.7},
         },
         timeout=20,
     )
@@ -859,7 +859,7 @@ def get_briefing(req: Request):
     # ── Proactive warning: heat BEFORE it becomes a problem ──
     proactive = None
     if isinstance(gpu.get("temp_c"), int) and gpu["temp_c"] >= 80:
-        proactive = f"الحرارة {gpu['temp_c']} يا sir، أقترح تهدئة 10 دقائق"
+        proactive = f"GPU temperature reached {gpu['temp_c']}°C, Youssef — I suggest a brief cooldown."
     # ── The one dry sarcastic line of the day (improvised, never canned) ──
     witty = None
     try:

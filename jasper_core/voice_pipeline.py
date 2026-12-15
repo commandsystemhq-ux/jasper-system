@@ -269,15 +269,27 @@ class WhisperSTT:
         model = self._load()
         if isinstance(audio, np.ndarray):
             audio = audio.astype(np.float32, copy=False)
+        if isinstance(audio, np.ndarray) and audio.size > 0:
+            rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
+            if rms < 0.004:
+                return {"text": "", "language": language or "en", "language_probability": 0.0, "duration": 0.0}
         segments, info = model.transcribe(
             audio,
-            language=language or "en",  # Super-Ear: English by default (fastest path)
-            beam_size=1,                # beam_size=1 → greedy decode, max speed (<150ms)
+            language=language or "en",
+            beam_size=1,
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=400),
+            condition_on_previous_text=False,
+            no_speech_threshold=0.6,
+            log_prob_threshold=-1.0,
+            compression_ratio_threshold=2.2,
             initial_prompt=ENGLISH_INITIAL_PROMPT,
         )
-        text = " ".join(seg.text for seg in segments).strip()
+        clean_segs = [
+            seg.text for seg in segments
+            if getattr(seg, "no_speech_prob", 0.0) <= 0.55 and getattr(seg, "avg_logprob", 0.0) >= -1.05
+        ]
+        text = " ".join(clean_segs).strip()
         return {
             "text": text,
             "language": info.language,

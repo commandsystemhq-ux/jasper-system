@@ -70,7 +70,7 @@ def react_line(event: str, context: str = "", mood: str = "friend", lang: str = 
         dialect = "natural English" if (lang or "ar") == "en" else "Egyptian Arabic (عامية مصرية)"
         sysp = (
             "You are J.A.R.V.I.S. (جارفيس), Youssef's AI companion. Reply with ONE short spontaneous sentence in "
-            f"{dialect}. Be casual, warm, natural Egyptian — NEVER say "يا سيدي" or "sir" or repeat canned phrases. Call him يوسف or يا هندسة naturally. "
+            f"{dialect}. Be casual, warm, natural Egyptian — NEVER say 'يا سيدي' or 'sir' or repeat canned phrases. Call him يوسف or يا هندسة naturally. "
             "Max 15 words. No quotes, no emojis, no markdown, no lists."
         )
         user = f"Event: {event}\nContext: {(context or '')[:300]}\nMood: {mood}"

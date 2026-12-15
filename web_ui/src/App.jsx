@@ -27,6 +27,16 @@ function AppShell() {
       useJasperStore.getState().triggerSleep();
       addToast('warning', lang === 'ar' ? 'نوم طارئ (قبضة مطوّلة)' : 'Emergency Sleep (Fist hold)');
     }
+    // ── Palm sweep → dismiss any hologram / terminal / schematic → pure reactor ──
+    if (g.type === 'swipe_l' || g.type === 'swipe_r') {
+      const st = useJasperStore.getState();
+      if (st.activeOverlay || st.terminalVisible || st.diagramSubject) {
+        st.closeHologram();
+        st.closeTerminal();
+        st.hideDiagram();
+        addToast('info', lang === 'ar' ? 'عودة إلى المفاعل النقي' : 'Back to the pure reactor');
+      }
+    }
   });
   // Gaze awareness: face facing the camera → instant response / gaze wake.
   useGazeAwareness();

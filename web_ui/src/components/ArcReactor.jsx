@@ -50,7 +50,12 @@ function sectorPath(rIn, rOut, startDeg, endDeg) {
 
 const PARTICLES = 6;
 
-export default function ArcReactor({ size = 260, animated = true, talking = false, inhale = false }) {
+// State ring colours (the precise visual pulse on the reactor ring):
+//   Cyan = listening · Violet = thinking · Gold = Ryan speaking
+const STATE_COLORS = { listening: '#00d9ff', thinking: '#aa00ff', speaking: '#ffaa00', idle: '#00d9ff' };
+
+export default function ArcReactor({ size = 260, animated = true, talking = false, inhale = false, voiceState = 'idle' }) {
+  const stateColor = STATE_COLORS[voiceState] || STATE_COLORS.idle;
   const dim = typeof size === 'number' ? `${size}px` : size;
   const haloRef = useRef(null);
   const coreRef = useRef(null);
@@ -130,6 +135,14 @@ export default function ArcReactor({ size = 260, animated = true, talking = fals
 
         {/* 1. halo (audio-driven opacity) */}
         <circle ref={haloRef} cx="100" cy="100" r="100" fill="url(#arc-halo)" />
+
+        {/* 0. state ring — Cyan=listening · Violet=thinking · Gold=speaking */}
+        <circle
+          cx="100" cy="100" r="97" fill="none"
+          stroke={stateColor} strokeWidth="1.8"
+          opacity={voiceState === 'idle' ? 0.3 : 0.95}
+          style={{ filter: `drop-shadow(0 0 7px ${stateColor})`, transition: 'stroke 320ms ease, opacity 320ms ease' }}
+        />
 
         {/* 2. tick ring (clockwise) */}
         <g

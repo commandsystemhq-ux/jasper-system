@@ -236,6 +236,14 @@ export const useJasperStore = create((set, get) => ({
     addToast('info', lang === 'ar' ? `هولوغرام: ${HOLOGRAMS[id].label.ar}` : `Hologram: ${HOLOGRAMS[id].label.en}`);
   },
   closeHologram: () => set({ activeOverlay: null }),
+  // ── Pure-Void terminal drawer (voice: "Show terminal" / "Where is the build") ──
+  terminalVisible: false,
+  openTerminal: () => set({ terminalVisible: true }),
+  closeTerminal: () => set({ terminalVisible: false }),
+  // ── Holographic diagram card (voice: "Show illustration/diagram of X") ──
+  diagramSubject: '',
+  showDiagram: (subject) => set({ diagramSubject: subject || '' }),
+  hideDiagram: () => set({ diagramSubject: '' }),
   setApiConfig: (apiUrl, apiKey) => {
     const clean = (apiUrl || '').trim().replace(/\/$/, '');
     localStorage.setItem('jasper_api_url', clean); localStorage.setItem('jasper_api_key', apiKey || '');

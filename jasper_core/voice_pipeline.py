@@ -271,7 +271,7 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         if isinstance(audio, np.ndarray) and audio.size > 0:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
-            if rms < 0.0022:
+            if rms < 0.0025:
                 return {"text": "", "language": language or "en", "language_probability": 0.0, "duration": 0.0}
         segments, info = model.transcribe(
             audio,
@@ -490,7 +490,37 @@ class WakeWordDetector:
 
 # ─── Audio decoding helpers ───────────────────────────────────────────────────
 def _decode_audio_16k(audio_bytes: bytes) -> np.ndarray:
-    """Decode ANY audio format (webm/ogg/wav/mp3/m4a) → 16kHz mono float32 via ffmpeg."""
+    """Decode ANY audio format → 16kHz mono float32.
+
+    FAST PATH (rock-solid): a clean PCM WAV (44-byte RIFF header) is parsed
+    DIRECTLY with the stdlib `wave` module — NO ffmpeg, NO external
+    decompression, headers stay intact. This is the exact format the browser
+    now sends, so the STT hot path never depends on ffmpeg. Anything else
+    (webm/ogg/mp3/m4a) still falls back to ffmpeg."""
+    if audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
+        try:
+            import wave
+            buf = io.BytesIO(audio_bytes)
+            with wave.open(buf, "rb") as wf:
+                sr = wf.getframerate()
+                nch = wf.getnchannels()
+                sw = wf.getsampwidth()
+                frames = wf.readframes(wf.getnframes())
+            if sw == 2:
+                pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+            elif sw == 1:
+                pcm = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+            else:
+                pcm = np.frombuffer(frames, dtype=np.int32).astype(np.float32) / 2147483648.0
+            if nch > 1:
+                pcm = pcm.reshape(-1, nch).mean(axis=1)
+            if sr != 16000:
+                import scipy.signal
+                n_out = int(len(pcm) * 16000 / sr)
+                pcm = scipy.signal.resample(pcm, n_out)
+            return pcm.astype(np.float32)
+        except Exception:
+            pass  # malformed WAV → fall through to ffmpeg
     import subprocess
     proc = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "f32le", "pipe:1"],
@@ -635,10 +665,39 @@ class TTS:
     REPO = "mohammedaly22/VoiceTut-TTS"
     PRIMARY_VOICE = "en-GB-RyanNeural"  # Ryan British — the default & primary voice
 
+    # Zero-latency cached acknowledgements (en-GB-RyanNeural, rate="-6%").
+    # Pre-synthesized at boot so the most common short lines play in <50ms.
+    CACHED_PHRASES = [
+        "At your service, Sir.",
+        "Right away, Sir.",
+        "Workshop online, Sir. What are we building today, and what shall we name this project?",
+        "All systems nominal, Sir.",
+    ]
+
     def __init__(self):
         self._model = None
         self._lock = threading.Lock()
         self.edge = EdgeTTS()
+        self._cache = {}  # normalized text → (mp3_bytes, engine)
+
+    @staticmethod
+    def _cache_key(text: str) -> str:
+        return (text or "").strip().lower()
+
+    def precache(self) -> int:
+        """Pre-synthesize the most common short acknowledgements into memory
+        (en-GB-RyanNeural, rate="-6%") so they play in <50ms on first use."""
+        n = 0
+        for phrase in self.CACHED_PHRASES:
+            try:
+                mp3 = self.edge._synth_mp3_sync(phrase)
+                if mp3:
+                    self._cache[self._cache_key(phrase)] = (mp3, "edge-tts/en-GB-RyanNeural")
+                    n += 1
+            except Exception as e:
+                print(f"[TTS] precache failed for {phrase!r}: {e}", flush=True)
+        print(f"[TTS] Pre-cached {n}/{len(self.CACHED_PHRASES)} zero-latency acknowledgements.", flush=True)
+        return n
 
     def _ensure_model(self):
         if self._model is None:
@@ -667,6 +726,10 @@ class TTS:
                         pass
 
     def synthesize_wav(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
+        # ZERO-LATENCY: a pre-cached acknowledgement plays instantly (<50ms).
+        hit = self._cache.get(self._cache_key(text))
+        if hit:
+            return hit
         # PRIMARY: en-GB-RyanNeural (British Oxford) — no pitch shift, 100% studio purity.
         try:
             mp3 = self.edge._synth_mp3_sync(text, voice)
@@ -730,6 +793,11 @@ class TTS:
         return chunks
 
     def stream_mp3_chunks(self, text: str):
+        # ZERO-LATENCY: a pre-cached acknowledgement streams instantly (<50ms).
+        hit = self._cache.get(self._cache_key(text))
+        if hit:
+            yield hit[0]
+            return
         chunks = self.split_sentences(text)
         if not chunks:
             return
@@ -794,6 +862,7 @@ class VoicePipeline:
         try:
             self.tts.edge._synth_mp3_sync("All systems operational.")
             print(f"[Prewarm] EdgeTTS en-GB-RyanNeural ready ({time.perf_counter()-t0:.1f}s)", flush=True)
+            self.tts.precache()  # zero-latency cached acknowledgements (<50ms)
         except Exception as e:
             print(f"[Prewarm] EdgeTTS skipped: {e}", flush=True)
             try:

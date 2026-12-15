@@ -252,6 +252,20 @@ body{background:#0a0a0a;font-family:"Cairo","Inter",sans-serif;}
   0% { background-position: 0 0; }
   100% { background-position: 0 120px; }
 }
+
+/*
+ * ── Core Emanation — every panel blooms out of the Arc Reactor heart ──────
+ *  .core-emanate → scale 0.62→1 + rise + de-blur, origin at the reactor centre.
+ */
+@keyframes coreEmanate {
+  0%   { opacity: 0; transform: translateY(26px) scale(0.62); filter: blur(7px); }
+  60%  { opacity: 1; filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.core-emanate {
+  transform-origin: 50% 0%;
+  animation: coreEmanate 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
 /* Accessibility: respect reduced-motion preference */
 @media (prefers-reduced-motion: reduce) {
   .hologram-window,

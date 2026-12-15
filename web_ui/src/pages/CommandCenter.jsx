@@ -1,83 +1,10 @@
 import { useRef, useEffect, useState } from 'react';
-import { Send, Terminal, Fingerprint, X } from 'lucide-react';
+import { Terminal, X, Send, Fingerprint, Image as ImageIcon } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';
 import { SpatialHud } from '../components/SpatialHud.jsx';
 import { DeepSleepScene, WakeBloom, TypewriterLine } from '../components/CinematicOverlays.jsx';
 import { useJasperStore } from '../stores/useJasperStore.js';
-import { speakText, speechSummary, enrollCapsule } from '../hooks/useVoice.js';
-
-function VoiceEnrollCapsule() {
-  const { lang, voiceEnrolled, setVoiceEnrolled, faceEnrolled, setFaceEnrolled, voiceLockBypass, toggleVoiceLock, addToast } = useJasperStore();
-  const [recording, setRecording] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const enrolled = voiceEnrolled === true;
-
-  const startEnroll = async () => {
-    if (recording) return;
-    setRecording(true);
-    setProgress(0);
-    try {
-      // كبسولة 10 ثواني: صوت يوسف + 4 فريمات لوجهه من الكاميرا الخفية
-      const d = await enrollCapsule({ seconds: 10, onProgress: setProgress });
-      if (d.voice_ok) setVoiceEnrolled(true);
-      if (d.face_ok) setFaceEnrolled(true);
-      addToast('success', lang === 'ar'
-        ? 'تم تسجيل كبسولة الصوت والوجه — القفل المزدوج مفعّل!'
-        : 'Voice + face capsule enrolled!');
-    } catch (e) {
-      addToast('error', lang === 'ar' ? `فشل التسجيل: ${e.message}` : `Enroll failed: ${e.message}`);
-    } finally {
-      setRecording(false);
-    }
-  };
-
-  return (
-    <div className="flex items-center gap-2 mb-3">
-      {enrolled ? (
-        <>
-          <div className="flex items-center gap-1.5 text-xs text-emerald-300 border border-emerald-500/50 bg-emerald-500/15 rounded-lg px-3.5 py-1.5 shadow-[0_0_15px_rgba(0,255,136,0.3)]">
-            <Fingerprint className="w-4 h-4" />
-            <span>{lang === 'ar' ? 'بصمة الصوت والوجه مفعّلة وحصرية' : 'Voice + face lock active'}</span>
-          </div>
-          <button
-            type="button"
-            onClick={startEnroll}
-            disabled={recording}
-            title={lang === 'ar' ? 'إعادة تسجيل الكبسولة (10 ثواني)' : 'Re-record capsule (10s)'}
-            className="text-[11px] px-2.5 py-1.5 rounded-lg border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition disabled:opacity-50 cursor-pointer"
-          >
-            {lang === 'ar' ? 'إعادة التسجيل' : 'Re-record'}
-          </button>
-            <button
-              type="button"
-              onClick={toggleVoiceLock}
-              className={`text-[11px] px-2.5 py-1.5 rounded-lg border transition cursor-pointer ${voiceLockBypass
-                ? 'border-amber-500/60 text-amber-300 bg-amber-500/15'
-                : 'border-emerald-500/40 text-emerald-300/90 bg-black/40 hover:border-emerald-400'}`}
-            >
-              {voiceLockBypass
-                ? (lang === 'ar' ? '🔓 اختبار مفتوح (يسمع الكل)' : '🔓 Test Mode (Open)')
-                : (lang === 'ar' ? '🔒 القفل مفعّل (يوسف فقط)' : '🔒 Locked (Youssef)')}
-            </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          onClick={startEnroll}
-          disabled={recording}
-          className="flex items-center gap-2 text-xs text-black font-bold bg-[var(--jasper-accent)] border border-[var(--jasper-glow)] rounded-lg px-4 py-2 hover:opacity-90 transition shadow-[0_0_25px_var(--jasper-glow)] cursor-pointer disabled:opacity-50 animate-pulse"
-        >
-          <Fingerprint className="w-4 h-4" />
-          <span>
-            {recording
-              ? (lang === 'ar' ? `جاري تسجيل الكبسولة… ${Math.round(progress * 100)}%` : `Recording capsule… ${Math.round(progress * 100)}%`)
-              : (lang === 'ar' ? 'اضغط هنا لتسجيل كبسولتك (صوت + وجه — 10 ثواني)' : 'Record your capsule (voice + face — 10s)')}
-          </span>
-        </button>
-      )}
-    </div>
-  );
-}
+import { speakText, speechSummary } from '../hooks/useVoice.js';
 
 /**
  * TerminalMessage — one line of the live execution log.
@@ -135,6 +62,100 @@ function TerminalMessage({ m, lang }) {
   );
 }
 
+/**
+ * SchematicCard — a glowing holographic technical blueprint for a subject.
+ * A clean SVG "schematic" (grid + concentric geometry + callout lines) so the
+ * card always reads as a real engineering drawing, not a blank box.
+ */
+function SchematicCard({ subject, lang }) {
+  const ar = lang === 'ar';
+  return (
+    <div
+      className="rounded-xl overflow-hidden backdrop-blur-xl"
+      style={{
+        border: '1px solid color-mix(in srgb, var(--jasper-accent) 55%, transparent)',
+        background: 'linear-gradient(180deg, rgba(4,8,14,0.82), rgba(2,4,8,0.9))',
+        boxShadow: '0 0 34px var(--jasper-glow), inset 0 1px 0 rgba(255,255,255,0.06), inset 0 0 40px rgba(0,0,0,0.4)',
+      }}
+    >
+      <div className="h-[2px] w-full" style={{ background: 'linear-gradient(90deg, transparent, var(--jasper-accent), transparent)', boxShadow: '0 0 12px var(--jasper-glow)' }} />
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b" style={{ borderColor: 'color-mix(in srgb, var(--jasper-accent) 22%, transparent)' }}>
+        <ImageIcon className="w-3.5 h-3.5 accent-text" />
+        <span className="font-mono text-[11px] accent-text tracking-[0.18em]" dir="ltr" style={{ fontFamily: 'Orbitron, sans-serif' }}>
+          HOLOGRAPHIC SCHEMATIC
+        </span>
+        <span className="font-mono text-[10px] text-zinc-500" dir="ltr">{subject}</span>
+        <span className="ms-auto font-mono text-[10px] text-emerald-400" dir="ltr">● LIVE</span>
+        <button
+          type="button"
+          onClick={() => useJasperStore.getState().hideDiagram()}
+          title={ar ? 'طي المخطط' : 'Close schematic'}
+          className="ms-2 p-1 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <div className="p-4">
+        <div className="flex items-center gap-3 mb-3">
+          <span className="text-2xl accent-text" style={{ textShadow: '0 0 12px var(--jasper-glow)' }}>◈</span>
+          <div className="min-w-0">
+            <h3 className="font-bold accent-text tracking-wide text-sm truncate" style={{ fontFamily: 'Orbitron, Cairo, sans-serif' }}>
+              {subject}
+            </h3>
+            <span className="text-[9px] text-zinc-500 uppercase tracking-[0.25em]">
+              {ar ? 'مخطط تقني هولوجرامي' : 'Technical blueprint · projected'}
+            </span>
+          </div>
+        </div>
+        {/* Stylised engineering schematic (pure SVG, always renders) */}
+        <svg viewBox="0 0 320 150" className="w-full h-36" dir="ltr" aria-hidden="true">
+          <defs>
+            <pattern id="schem-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+              <path d="M20 0H0V20" fill="none" stroke="rgba(0,217,255,0.12)" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect x="0" y="0" width="320" height="150" fill="url(#schem-grid)" />
+          <g stroke="var(--jasper-accent)" fill="none" strokeWidth="1.2" opacity="0.9">
+            <circle cx="160" cy="75" r="46" />
+            <circle cx="160" cy="75" r="30" strokeDasharray="4 6" />
+            <circle cx="160" cy="75" r="12" />
+            <line x1="160" y1="12" x2="160" y2="138" opacity="0.5" />
+            <line x1="96" y1="75" x2="224" y2="75" opacity="0.5" />
+            <path d="M160 29 L206 75 L160 121 L114 75 Z" opacity="0.7" />
+          </g>
+          <g fill="var(--jasper-accent)" fontSize="8" fontFamily="monospace" opacity="0.85">
+            <text x="212" y="40">Ø 92</text>
+            <text x="212" y="118">Ø 60</text>
+            <text x="24" y="30">SEC-A/A</text>
+          </g>
+          <g stroke="var(--jasper-accent)" strokeWidth="0.8" opacity="0.6">
+            <line x1="206" y1="38" x2="196" y2="46" />
+            <line x1="206" y1="116" x2="196" y2="108" />
+          </g>
+        </svg>
+        <p className="mt-3 text-[11px] text-zinc-400 leading-relaxed font-mono" dir="ltr">
+          {ar
+            ? `تم إسقاط المخطط التقني لـ «${subject}» على الشبكة الهولوجرامية. قل "Dismiss" للعودة إلى المفاعل النقي.`
+            : `Technical blueprint for “${subject}” projected onto the holographic grid. Say “Dismiss” to return to the pure reactor.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * CommandCenter — the PURE VOID.
+ *
+ *  • The ONLY thing on screen is the Arc Reactor heart + its 360° audio
+ *    spectrum ring + a faint live listening indicator.
+ *  • No fixed chat box, no auto-shown terminal, no recording capsule.
+ *  • EVERYTHING else emanates radially from the core, by voice:
+ *      - "Show terminal" / "Where is the build" → the Holographic Glass
+ *        Terminal drawer blooms out of the heart.
+ *      - "Show illustration/diagram of X" → a glowing technical schematic.
+ *      - "Close terminal" / "Dismiss" → it vanishes, back to the pure void.
+ *  • Hand-typing is a hidden floating capsule: Ctrl+K or click the reactor.
+ */
 export default function CommandCenter() {
   const cinemaPhase = useJasperStore((s) => s.cinemaPhase);
   const inhale = useJasperStore((s) => s.inhale);
@@ -144,61 +165,71 @@ export default function CommandCenter() {
   const activeJobs = useJasperStore((s) => s.activeJobs);
   const messages = useJasperStore((s) => s.messages);
   const lang = useJasperStore((s) => s.lang);
+  const terminalVisible = useJasperStore((s) => s.terminalVisible);
+  const diagramSubject = useJasperStore((s) => s.diagramSubject);
   const [input, setInput] = useState('');
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [capsuleOpen, setCapsuleOpen] = useState(false);
   const logRef = useRef(null);
 
-  // ── Auto-open the live terminal whenever a job is running ──
-  useEffect(() => {
-    if (activeJobs.length > 0) setTerminalOpen(true);
-  }, [activeJobs.length]);
-
-  // ── Auto-scroll the terminal log to the last line as steps arrive ──
   const stepsTotal = messages.reduce((n, m) => n + (Array.isArray(m.steps) ? m.steps.length : 0), 0);
   useEffect(() => {
-    if (terminalOpen && logRef.current) {
-      logRef.current.scrollTop = logRef.current.scrollHeight;
-    }
-  }, [terminalOpen, messages, stepsTotal]);
+    if (terminalVisible && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [terminalVisible, messages, stepsTotal]);
 
   if (cinemaPhase === 'sleep' || cinemaPhase === 'prewake') return <DeepSleepScene />;
   if (cinemaPhase === 'rising' || cinemaPhase === 'bloom') return <WakeBloom />;
+
+  const panelOpen = terminalVisible || !!diagramSubject || capsuleOpen;
+  const hudSize = panelOpen ? 'min(52vw, 40vh, 380px)' : 'min(74vw, 62vh, 560px)';
 
   const send = async (e) => {
     e?.preventDefault();
     const clean = input.trim();
     if (!clean) return;
     setInput('');
-    setTerminalOpen(true); // the moment Youssef sends a command → live terminal opens
     const reply = await useJasperStore.getState().sendChat(clean);
     if (reply) {
       const r = String(reply);
-      // Long reports/tables (>160 chars or ## / |) → terminal drawer ONLY.
-      // The voice + typewriter get ONLY a clean 1–2 sentence summary.
-      if (r.length > 160 || /##|\|/.test(r)) setTerminalOpen(true);
+      if (r.length > 160 || /##|\|/.test(r)) useJasperStore.getState().openTerminal();
       speakText(speechSummary(r), lang);
     }
   };
 
-  // The holo-bridge (360° ring + telemetry arcs + holo cards) shrinks smoothly
-  // while the drawer is open; the page uses min-h (scrollable) so nothing clips.
-  const hudSize = terminalOpen ? 'min(42vw, 36vh, 320px)' : 'min(74vw, 62vh, 560px)';
-
   return (
-    <div className={`min-h-[calc(100vh-104px)] flex flex-col items-center gap-4 px-4 py-4 ${terminalOpen ? 'justify-start' : 'justify-center'}`}>
-      <SpatialHud size={hudSize}>
-        <ArcReactor
-          size="100%"
-          talking={voiceState === 'speaking' || activeJobs.length > 0}
-          inhale={inhale}
-        />
-      </SpatialHud>
+    <div className={`relative min-h-[calc(100vh-104px)] flex flex-col items-center px-4 py-4 ${panelOpen ? 'justify-start pt-6' : 'justify-center'}`}>
+      {/* ── THE ARC REACTOR — the only thing on a pure void screen ── */}
+      <button
+        type="button"
+        onClick={() => setCapsuleOpen((v) => !v)}
+        className="relative rounded-full focus:outline-none group"
+        title={lang === 'ar' ? 'انقر لتظهر كبسولة الكتابة' : 'Click to reveal the typing capsule'}
+        aria-label={lang === 'ar' ? 'قلب المفاعل' : 'Arc Reactor core'}
+      >
+        <SpatialHud size={hudSize}>
+          <ArcReactor
+            size="100%"
+            talking={voiceState === 'speaking' || activeJobs.length > 0}
+            inhale={inhale}
+            voiceState={voiceState}
+          />
+        </SpatialHud>
+      </button>
+
+      {/* Faint live listening indicator (the quiet "hearing" pulse) */}
+      <div className="mt-3 flex items-center gap-2 opacity-70">
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" />
+        <span className="text-[10px] uppercase tracking-[0.35em] text-zinc-500 font-mono">
+          {voiceState === 'speaking' ? (lang === 'ar' ? 'جارفيس يتحدث' : 'SPEAKING')
+            : voiceState === 'thinking' ? (lang === 'ar' ? 'يفكّر' : 'THINKING')
+            : (lang === 'ar' ? 'يستمع' : 'LISTENING')}
+        </span>
+      </div>
 
       <TypewriterLine text={liveLine} active={voiceLive} />
 
-      {/* ── Holographic Glass Execution Stream ─────────────────────────── */}
-      {terminalOpen && (
-        <div className="w-full max-w-3xl">
+      {/* ── Holographic Glass Terminal — emanates from the core (voice: "Show terminal") ── */}
+      {terminalVisible && (
+        <div className="core-emanate w-full max-w-3xl mt-4">
           <div
             className="rounded-xl overflow-hidden backdrop-blur-xl"
             style={{
@@ -207,7 +238,6 @@ export default function CommandCenter() {
               boxShadow: '0 0 34px var(--jasper-glow), inset 0 1px 0 rgba(255,255,255,0.06), inset 0 0 40px rgba(0,0,0,0.4)',
             }}
           >
-            {/* glowing top scan-line */}
             <div className="h-[2px] w-full" style={{ background: 'linear-gradient(90deg, transparent, var(--jasper-accent), transparent)', boxShadow: '0 0 12px var(--jasper-glow)' }} />
             <div className="flex items-center gap-2 px-4 py-2.5 border-b" style={{ borderColor: 'color-mix(in srgb, var(--jasper-accent) 22%, transparent)' }}>
               <Terminal className="w-3.5 h-3.5 accent-text" />
@@ -220,7 +250,7 @@ export default function CommandCenter() {
               </span>
               <button
                 type="button"
-                onClick={() => setTerminalOpen(false)}
+                onClick={() => useJasperStore.getState().closeTerminal()}
                 title={lang === 'ar' ? 'طي التيرمينال' : 'Close terminal'}
                 className="ms-2 p-1 rounded-md text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition"
               >
@@ -236,41 +266,50 @@ export default function CommandCenter() {
         </div>
       )}
 
-      <div className="flex flex-col items-center w-full max-w-xl">
-        <VoiceEnrollCapsule />
-        <form onSubmit={send} className="w-full">
-          <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl border border-zinc-800 bg-black/60 backdrop-blur-md transition focus-within:border-[var(--jasper-accent)]/70 focus-within:shadow-[0_0_18px_var(--jasper-glow)]">
-            <Terminal className="w-4 h-4 accent-text shrink-0" />
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={lang === 'ar' ? 'اكتب أمرك…' : 'Type your command…'}
-              className="flex-1 bg-transparent outline-none text-sm text-zinc-100 placeholder:text-zinc-600"
-              aria-label={lang === 'ar' ? 'سطر الأمر' : 'command line'}
-            />
+      {/* ── Holographic schematic — emanates from the core (voice: "Show illustration/diagram of X") ── */}
+      {diagramSubject && (
+        <div className="core-emanate w-full max-w-2xl mt-4">
+          <SchematicCard subject={diagramSubject} lang={lang} />
+        </div>
+      )}
+
+      {/* ── Hidden typing capsule — Ctrl+K or click the reactor ── */}
+      {capsuleOpen && (
+        <div className="core-emanate w-full max-w-xl mt-4">
+          <div className="flex items-center gap-2 mb-2 px-1">
+            <Fingerprint className="w-3.5 h-3.5 accent-text" />
+            <span className="text-[10px] uppercase tracking-[0.25em] text-zinc-500">
+              {lang === 'ar' ? 'كبسولة الكتابة' : 'Typing capsule'}
+            </span>
             <button
               type="button"
-              onClick={() => setTerminalOpen((v) => !v)}
-              title={lang === 'ar' ? (terminalOpen ? 'طي شاشة التيرمينال' : 'فتح شاشة التيرمينال الحي') : terminalOpen ? 'Close live terminal' : 'Open live terminal'}
-              aria-label={lang === 'ar' ? 'شاشة التيرمينال' : 'live terminal'}
-              className={`p-1.5 rounded-lg border transition ${
-                terminalOpen
-                  ? 'border-[var(--jasper-accent)] accent-text bg-[var(--jasper-accent)]/15 shadow-[0_0_12px_var(--jasper-glow)]'
-                  : 'border-zinc-700 text-zinc-400 hover:text-zinc-100 hover:border-zinc-500'
-              }`}
+              onClick={() => setCapsuleOpen(false)}
+              className="ms-auto text-[10px] text-zinc-500 hover:text-zinc-200 transition"
             >
-              <span className="block font-mono text-xs font-bold leading-none" dir="ltr">&gt;_</span>
-            </button>
-            <button
-              type="submit"
-              title={lang === 'ar' ? 'إرسال' : 'Send'}
-              className="p-1.5 rounded-lg border border-[var(--jasper-accent)]/50 accent-text hover:bg-[var(--jasper-accent)]/15 transition"
-            >
-              <Send className="w-4 h-4" />
+              {lang === 'ar' ? 'إخفاء' : 'hide'}
             </button>
           </div>
-        </form>
-      </div>
+          <form onSubmit={send} className="w-full">
+            <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl border border-zinc-800 bg-black/60 backdrop-blur-md transition focus-within:border-[var(--jasper-accent)]/70 focus-within:shadow-[0_0_18px_var(--jasper-glow)]">
+              <Terminal className="w-4 h-4 accent-text shrink-0" />
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={lang === 'ar' ? 'اكتب أمرك…' : 'Type your command…'}
+                className="flex-1 bg-transparent outline-none text-sm text-zinc-100 placeholder:text-zinc-600"
+                aria-label={lang === 'ar' ? 'سطر الأمر' : 'command line'}
+              />
+              <button
+                type="submit"
+                title={lang === 'ar' ? 'إرسال' : 'Send'}
+                className="p-1.5 rounded-lg border border-[var(--jasper-accent)]/50 accent-text hover:bg-[var(--jasper-accent)]/15 transition"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

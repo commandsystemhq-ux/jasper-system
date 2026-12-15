@@ -114,10 +114,6 @@ let streamAbort = false;     // Barge-In kill switch for the streaming TTS loop
 let micStream = null;
 let micAnalyser = null;
 let micTimeBuf = null;
-let mediaRec = null;
-let recChunks = [];          // ring buffer: {ts, blob}
-let initChunk = null;        // FIRST WebM chunk (header) — kept FOREVER
-let recActive = false;
 let speechStartTs = 0;       // when the current utterance started (0 = none)
 let lastSpeechTs = 0;
 let bargeChecked = false;    // check_speaker already fired for this utterance
@@ -126,7 +122,7 @@ let utteranceBusy = false;
 let noiseFloor = 0.004;
 
 const SPEECH_THRESHOLD_MIN = 0.005;
-const END_OF_UTTERANCE_MS = 750;   // silence that ends a sentence (never cut Youssef mid-sentence)
+const END_OF_UTTERANCE_MS = 650;   // VAD silence that ends a sentence (spec: 650ms)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
 
@@ -453,50 +449,109 @@ function speechThreshold() {
   return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 2.8);
 }
 
-// ─── MediaRecorder ring-buffer ──────────────────────────────────────────────
-function startMicCapture() {
-  if (recActive || !micStream || typeof MediaRecorder === 'undefined') return;
-  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-  try {
-    mediaRec = new MediaRecorder(micStream, { mimeType: mime, audioBitsPerSecond: 48000 });
-  } catch {
-    mediaRec = new MediaRecorder(micStream);
+// ─── Rock-Solid PCM 16kHz mono capture (NO WebM/Opus, NO ffmpeg corruption) ──
+// The mic is routed through a ScriptProcessorNode that reads raw Float32
+// samples, resamples them to 16kHz, and keeps a ring buffer. On end-of-
+// utterance we encode a CLEAN PCM 16-bit WAV (44-byte RIFF header) and POST
+// it straight to /api/stt — the server parses it with the stdlib `wave`
+// module, so there is zero external decompression and zero header damage.
+const TARGET_SR = 16000;
+let pcmProcessor = null;   // ScriptProcessorNode (reads mic, muted to output)
+let pcmGain = null;        // muted gain → destination (keeps the node alive)
+let pcmRing = [];          // {ts, samples: Float32Array} @16kHz ring buffer
+let pcmActive = false;
+
+// Linear resampler: Float32Array @ srcRate → Float32Array @ 16000.
+function resampleTo16k(input, srcRate) {
+  if (srcRate === TARGET_SR) return input;
+  const ratio = srcRate / TARGET_SR;
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(i0 + 1, input.length - 1);
+    const frac = pos - i0;
+    out[i] = input[i0] * (1 - frac) + input[i1] * frac;
   }
-  recChunks = [];
-  initChunk = null; // new recorder → new WebM header
-  mediaRec.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) {
-      if (!initChunk) initChunk = e.data; // WebM header chunk — NEVER dropped
-      recChunks.push({ ts: Date.now(), blob: e.data });
-      const cutoff = Date.now() - RING_MAX_MS;
-      while (recChunks.length && recChunks[0].ts < cutoff) recChunks.shift();
-    }
-  };
-  mediaRec.start(250); // 250ms slices → fine-grained ring buffer
-  recActive = true;
+  return out;
+}
+
+// Encode 16kHz mono Float32 → PCM 16-bit WAV (pure 44-byte RIFF header).
+function float32ToWavBlob(samples, sampleRate = TARGET_SR) {
+  const n = samples.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + n * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);           // fmt chunk size
+  view.setUint16(20, 1, true);            // PCM (format 1)
+  view.setUint16(22, 1, true);            // mono
+  view.setUint32(24, sampleRate, true);   // sample rate
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true);            // block align
+  view.setUint16(34, 16, true);           // bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, n * 2, true);
+  let off = 44;
+  for (let i = 0; i < n; i += 1) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    off += 2;
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+function startMicCapture() {
+  if (pcmActive || !micStream || !audioCtx) return;
+  try {
+    const src = audioCtx.createMediaStreamSource(micStream);
+    pcmProcessor = audioCtx.createScriptProcessor(1024, 1, 1);
+    pcmGain = audioCtx.createGain();
+    pcmGain.gain.value = 0; // muted — we only READ the samples, never hear them
+    pcmProcessor.onaudioprocess = (e) => {
+      const input = e.inputBuffer.getChannelData(0);
+      if (!input || !input.length) return;
+      const res = resampleTo16k(input, audioCtx.sampleRate);
+      if (res.length) {
+        pcmRing.push({ ts: Date.now(), samples: res });
+        const cutoff = Date.now() - RING_MAX_MS;
+        while (pcmRing.length && pcmRing[0].ts < cutoff) pcmRing.shift();
+      }
+    };
+    src.connect(pcmProcessor);
+    pcmProcessor.connect(pcmGain);
+    pcmGain.connect(audioCtx.destination);
+    pcmRing = [];
+    pcmActive = true;
+  } catch {
+    pcmActive = false;
+  }
 }
 
 function stopMicCapture() {
-  if (mediaRec && recActive) {
-    try {
-      mediaRec.ondataavailable = null;
-      mediaRec.onstop = null;
-      if (mediaRec.state !== 'inactive') mediaRec.stop();
-    } catch {}
+  if (pcmProcessor) {
+    try { pcmProcessor.onaudioprocess = null; pcmProcessor.disconnect(); } catch {}
   }
-  mediaRec = null;
-  recActive = false;
-  recChunks = [];
+  if (pcmGain) { try { pcmGain.disconnect(); } catch {} }
+  pcmProcessor = null;
+  pcmGain = null;
+  pcmActive = false;
+  pcmRing = [];
 }
 
 function grabAudioSince(ts) {
-  const parts = recChunks.filter((c) => c.ts >= ts);
-  if (!parts.length && !initChunk) return null;
-  // Every Blob sent to the server starts with the WebM header chunk,
-  // otherwise the file is corrupt after the ring buffer trims it away.
-  const all = initChunk ? [initChunk, ...parts.map((c) => c.blob)] : parts.map((c) => c.blob);
-  if (!all.length) return null;
-  return new Blob(all, { type: 'audio/webm' });
+  const parts = pcmRing.filter((c) => c.ts >= ts);
+  if (!parts.length) return null;
+  let total = 0;
+  for (const p of parts) total += p.samples.length;
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (const p of parts) { merged.set(p.samples, off); off += p.samples.length; }
+  return float32ToWavBlob(merged, TARGET_SR);
 }
 
 function blobToB64(blob) {
@@ -676,22 +731,37 @@ async function dispatchVoiceCommand(txt) {
     await speakReact('vision_off', '', lang === 'ar' ? 'الرؤية متوقفة' : 'Vision stopped');
     return;
   }
-  // 3. Close hologram
-  if (detectHologramClose(txt)) {
-    if (st.activeOverlay) {
-      closeHologram();
-      playHudTone('ping');
-      await speakReact('hologram_close', '', lang === 'ar' ? 'تم الإغلاق' : 'Closed');
-    } else {
-      window.location.hash = '#/';
-    }
+  // 2.5 Show terminal / live build (voice: "Show terminal" / "Where is the build")
+  if (l.includes('show terminal') || l.includes('where is the build') || l.includes('show the build') ||
+      l.includes('افتح التيرمينال') || l.includes('وين البيلد') || l.includes('وين التنفيذ')) {
+    st.openTerminal();
+    playHudTone('ping');
+    await speakReact('terminal_open', 'The live build stream is open, Sir.', 'en');
     return;
   }
-  // 3.5 Design / 3D projection — voice → CadQuery/engineering_tool → hologram workshop
+  // 2.6 Show illustration / diagram (voice: "Show illustration/diagram of X")
+  const diagramMatch = /show (?:an? )?(?:illustration|diagram|blueprint|schematic) of (.+)/.exec(l);
+  if (diagramMatch) {
+    const subject = diagramMatch[1].replace(/[؟?!.,،\s]+$/, '').trim() || 'the subject';
+    st.showDiagram(subject);
+    playHudTone('ping');
+    await speakReact('diagram_show', `Here is the technical schematic of ${subject}, Sir.`, 'en');
+    return;
+  }
+  // 3. Close anything (hologram / terminal / schematic) → return to the pure reactor
+  if (detectHologramClose(txt) || l.includes('dismiss') || l.includes('close terminal') || l.includes('اقفل التيرمينال')) {
+    st.closeHologram();
+    st.closeTerminal();
+    st.hideDiagram();
+    playHudTone('ping');
+    await speakReact('hologram_close', 'Dismissed, Sir.', 'en');
+    return;
+  }
+  // 3.5 Design / 3D projection — voice → hologram workshop (emanates from the core)
   if (detectDesign3D(txt)) {
     openHologram('workshop');
     playHudTone('ping');
-    await speakReact('design_3d', lang === 'ar' ? 'أجلب المجسم ثلاثي الأبعاد الآن يا سيدي' : 'Bringing up the 3D model now, Sir', lang);
+    await speakReact('design_3d', 'Workshop online, Sir. What are we building today, and what shall we name this project?', 'en');
     return;
   }
   // 4. Open hologram
@@ -742,7 +812,8 @@ function detectDesign3D(txt) {
   const strong = [
     'bring up the bracket', 'bring up the model', 'bring up the 3d',
     'design a drone', 'drone arm', 'ورشة التصميم', 'ورشة الهولوغرام',
-    'open the workshop', 'افتح الورشة', 'افتح ورشة',
+    'open the workshop', 'open 3d workshop', 'open workshop', '3d workshop',
+    'افتح الورشة', 'افتح ورشة',
   ];
   if (strong.some((k) => l.includes(k))) return true;
   // Otherwise require a design VERB + a 3D NOUN (avoids "3 days off", "I'm a cad")
@@ -766,7 +837,9 @@ export function reactLine(kind, lang = 'ar') {
     vision_on:      { ar: 'الرؤية مفعّلة', en: 'Vision enabled' },
     vision_off:     { ar: 'الرؤية متوقفة', en: 'Vision stopped' },
     sleep:          { ar: 'نوم طارئ', en: 'Emergency sleep' },
-    design_3d:      { ar: 'أجلب المجسم ثلاثي الأبعاد الآن يا سيدي', en: 'Bringing up the 3D model now, Sir' },
+    design_3d:      { ar: 'الورشة جاهزة يا سيدي', en: 'Workshop online, Sir. What are we building today, and what shall we name this project?' },
+    terminal_open:  { ar: 'التيرمينال الحي مفتوح', en: 'The live build stream is open, Sir.' },
+    diagram_show:   { ar: 'المخطط الهولوجرامي', en: 'Here is the technical schematic, Sir.' },
   };
   return (lines[kind] && lines[kind][lang]) || (lines[kind] && lines[kind].ar) || '';
 }

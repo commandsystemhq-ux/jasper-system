@@ -270,37 +270,39 @@ export const useJasperStore = create((set, get) => ({
    */
   triggerWake: (source = 'manual') => {
     const st = get();
-    if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') return; // already waking
+    if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') return;
     if (st.cinemaPhase === 'awake') { playHudTone('wake'); return; }
-    let liveGreeting = 'Ready when you are, Youssef.';
-    if (st.apiUrl) {
-      fetch(`${st.apiUrl}/api/react`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-jasper-key': st.apiKey },
-        body: JSON.stringify({
-          event: 'wake',
-          context: 'يوسف لسه صحّى النظام دلوقتي — رحب بيه بعفوية مصريّة مختلفة في كل مرة، من غير يا سيدي أو sir',
-          mood: st.mood || 'serious',
-          lang: st.lang || 'ar',
-        }),
-      }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-        if (d && d.text) {
-          liveGreeting = d.text;
-          get().setLiveLine(d.text);
-        }
-      }).catch(() => {});
-    }
+    let chosenGreeting = 'Ready when you are, Youssef.';
+    const hr = new Date().getHours();
+    const tod = hr < 12 ? 'morning' : hr < 18 ? 'afternoon' : 'evening';
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const reactReq = st.apiUrl
+      ? fetch(`${st.apiUrl}/api/react`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-jasper-key': st.apiKey },
+          body: JSON.stringify({
+            event: 'wake',
+            context: `Youssef just woke the system at ${timeStr} (${tod}). Greet him warmly for the ${tod} in 6-10 clear English words.`,
+            mood: st.mood || 'serious',
+            lang: 'en',
+          }),
+        }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+          if (d && d.text) chosenGreeting = d.text;
+        }).catch(() => {})
+      : Promise.resolve();
     st.setWakeSource(source);
-    st.setLiveLine(liveGreeting);
+    st.setLiveLine('');
     st.setCinemaPhase('rising');
     playHudTone('wake');
     setTimeout(() => get().setCinemaPhase('bloom'), 500);
-    setTimeout(() => {
+    setTimeout(async () => {
+      await Promise.race([reactReq, new Promise((r) => setTimeout(r, 1400))]);
       const s = get();
       s.setCinemaPhase('awake');
       s.setAwake(true);
       s.setReactorState('idle');
-      voiceSpeak(liveGreeting, s.lang);
+      s.setLiveLine(chosenGreeting);
+      voiceSpeak(chosenGreeting, 'en');
     }, 1400);
   },
   /** Deep sleep: pitch-black screen + the tiny breathing dot. */

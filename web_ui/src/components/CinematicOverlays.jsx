@@ -41,8 +41,8 @@ export function MomentOverlay() {
   useEffect(() => {
     if (!moment) return;
     // Zero hardcoded replies: improvise the line live (canned fallback only if server down)
-    if (moment.type === 'success') { playHudTone('wake'); speakReact('moment_success', moment.text || '', lang === 'ar' ? 'أحسنت يا يوسف' : 'You did it, sir.', lang); }
-    else { playHudTone('error'); speakReact('moment_error', moment.text || '', lang === 'ar' ? 'عفواً يا يوسف، حدث خطأ' : "I'm sorry, sir.", lang); }
+    if (moment.type === 'success') { playHudTone('wake'); speakReact('moment_success', moment.text || 'Well done, Youssef.', 'en'); }
+    else { playHudTone('error'); speakReact('moment_error', moment.text || 'Something went wrong, Youssef.', 'en'); }
   }, [moment]);
   return (
     <AnimatePresence>

@@ -168,10 +168,14 @@ function voiceLiveOff() {
   s.setLiveLine('');
 }
 
-export async function speakText(text, lang = 'ar') {
+export async function speakText(text, lang = 'en') {
   if (!text) return;
   const clean = cleanForSpeech(text);
   if (!clean) return;
+  if (currentCleanup) { try { currentCleanup(); } catch {} currentCleanup = null; }
+  if (typeof window !== 'undefined' && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
   const { apiUrl, apiKey } = useJasperStore.getState();
   useJasperStore.getState().setVoiceState('speaking');
   useJasperStore.getState().setLiveLine(clean);
@@ -180,54 +184,72 @@ export async function speakText(text, lang = 'ar') {
       const res = await fetch(`${apiUrl}/api/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-        body: JSON.stringify({ text: clean, lang }),
+        body: JSON.stringify({ text: clean, lang: 'en' }),
       });
       if (res.ok) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
+        audio.playbackRate = 0.96;
         currentAudio = audio;
         const an = getAnalyser();
         if (audioCtx) {
-          if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-          const src = audioCtx.createMediaElementSource(audio);
-          if (an) src.connect(an);
-          src.connect(audioCtx.destination);
-          startLevelLoop();
+          try {
+            if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+            const src = audioCtx.createMediaElementSource(audio);
+            if (an) src.connect(an);
+            src.connect(audioCtx.destination);
+            startLevelLoop();
+          } catch {}
         }
-        const finish = () => {
-          URL.revokeObjectURL(url);
-          if (currentAudio === audio) currentAudio = null;
-          if (currentCleanup === cleanup) currentCleanup = null;
-          stopLevelLoop();
-          voiceLiveOff();
-          echoGateUntil = Date.now() + 450; // half-duplex tail safety
-        };
-        const cleanup = () => { try { audio.pause(); } catch {} finish(); };
-        currentCleanup = cleanup;
-        audio.onended = finish;
-        inhalePulse(); // inhale: 150ms contraction right before the voice
-        voiceLiveOn(); // typewriter starts with the live audio
-        await audio.play();
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            URL.revokeObjectURL(url);
+            if (currentAudio === audio) currentAudio = null;
+            if (currentCleanup === cleanup) currentCleanup = null;
+            stopLevelLoop();
+            voiceLiveOff();
+            echoGateUntil = Date.now() + 450;
+            resolve();
+          };
+          const cleanup = () => { try { audio.pause(); } catch {} finish(); };
+          currentCleanup = cleanup;
+          audio.onended = finish;
+          audio.onerror = finish;
+          useJasperStore.getState().setLiveLine(clean);
+          inhalePulse();
+          voiceLiveOn();
+          audio.play().catch(finish);
+        });
         return;
       }
     } catch {}
   }
-  // Browser fallback
   if (typeof window !== 'undefined' && window.speechSynthesis) {
-    const u = new SpeechSynthesisUtterance(clean);
-    u.lang = lang === 'ar' ? 'ar-EG' : 'en-GB';
-    u.rate = 1.05;
-    u.onend = () => {
-      if (currentCleanup === cleanup) currentCleanup = null;
-      voiceLiveOff();
-      echoGateUntil = Date.now() + 450;
-    };
-    const cleanup = () => { try { window.speechSynthesis.cancel(); } catch {} };
-    currentCleanup = cleanup;
-    inhalePulse();
-    voiceLiveOn();
-    window.speechSynthesis.speak(u);
+    await new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = 'en-GB';
+      u.rate = 0.94;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (currentCleanup === cleanup) currentCleanup = null;
+        voiceLiveOff();
+        echoGateUntil = Date.now() + 450;
+        resolve();
+      };
+      const cleanup = () => { try { window.speechSynthesis.cancel(); } catch {} finish(); };
+      currentCleanup = cleanup;
+      u.onend = finish;
+      u.onerror = finish;
+      inhalePulse();
+      voiceLiveOn();
+      window.speechSynthesis.speak(u);
+    });
   }
 }
 
@@ -424,7 +446,7 @@ function vadTick() {
 
   if (jasperSpeaking()) {
     // ── JASPER is talking ──
-    if (st.voiceEnrolled === true && speaking && !bargeChecked &&
+    if (st.voiceEnrolled === true && !st.voiceLockBypass && speaking && !bargeChecked &&
         (now - speechStartTs) >= BARGE_IN_SPEECH_MS) {
       bargeChecked = true;
       handleBargeInCheck();
@@ -483,7 +505,7 @@ async function dispatchVoiceCommand(txt) {
   // 1. Wake word (already awake → just a ping)
   if (pureWakeOnly) {
     playHudTone('wake');
-    await speakReact('wake_ping', 'Youssef called me by name — I am here.', '', lang);
+    await speakReact('wake_ping', 'Yes Youssef, I am listening.', 'en');
     return;
   }
   // 2. Vision (hidden camera + gestures)

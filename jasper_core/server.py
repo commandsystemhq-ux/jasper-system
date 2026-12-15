@@ -976,7 +976,7 @@ async def ws_endpoint(ws: WebSocket):
             t = stats.get("gpu", {}).get("temp_c")
             if isinstance(t, int) and t >= 80 and time.time() - _last_temp_warn["ts"] > 600:
                 _last_temp_warn["ts"] = time.time()
-                line = f"الحرارة {t} يا sir، أقترح تهدئة 10 دقائق"
+                line = f"GPU is running warm at {t} degrees, Sir — I recommend a ten-minute cooldown."
                 try:
                     alt = await asyncio.to_thread(react_line, "gpu_hot_warning", f"GPU at {t}C", "serious", "ar")
                     if alt:

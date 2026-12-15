@@ -30,6 +30,7 @@ TOOLS = [
  {"type": "function", "function": {"name": "security_and_truth_gate", "description": "Run OWASP/Bandit/Red-Team security audit or Semantic Entropy hallucination guard", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["static_audit", "red_team", "owasp_query", "hallucination_check"]}, "target": {"type": "string"}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "dream_and_audit", "description": "Inspect latest dreaming/night-shift reports or trigger autonomous background audit", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["latest_dream", "run_dream", "night_shift"]}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "memory_tool", "description": "Search deep ChromaDB memory, project graph, or save a verified lesson", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["rag_search", "project_graph", "save_lesson"]}, "query": {"type": "string"}, "lesson": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "playwright_interact", "description": "REAL HANDS in Chromium: open a URL, click buttons by text/selector, fill inputs, press keys, capture /api/tts & /api/react network calls, list visible buttons, and take a screenshot.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "actions": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string", "enum": ["wait", "click_text", "click", "fill", "press", "screenshot"]}, "text": {"type": "string"}, "selector": {"type": "string"}, "value": {"type": "string"}, "key": {"type": "string"}, "ms": {"type": "integer"}, "path": {"type": "string"}}}}, "screenshot_path": {"type": "string"}, "mobile": {"type": "boolean"}}, "required": ["url"]}}},
  {"type": "function", "function": {"name": "playwright_inspect", "description": "Open a URL in headless Chromium via Playwright, collect console/page errors, DOM text, and save a screenshot", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "screenshot_path": {"type": "string"}, "mobile": {"type": "boolean"}}, "required": ["url"]}}},
  {"type": "function", "function": {"name": "inspect_image", "description": "Inspect a screenshot/image visually using jasper-brain vision", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "question": {"type": "string"}}, "required": ["path"]}}},
  {"type": "function", "function": {"name": "independent_review", "description": "Run an independent strict code reviewer on recent git changes before deploy", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}}, "required": ["goal"]}}},
@@ -269,6 +270,59 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             js = f"const {{chromium}}=require('playwright');(async()=>{{const b=await chromium.launch();const c=await b.newContext({{viewport:{vp}}});const p=await c.newPage();const errs=[];p.on('console',m=>{{if(m.type()==='error')errs.push(m.text())}});p.on('pageerror',e=>errs.push(e.message));await p.goto({json.dumps(url)},{{waitUntil:'networkidle',timeout:25000}});await p.waitForTimeout(5000);await p.screenshot({{path:{json.dumps(sp)}}});const txt=await p.evaluate(()=>document.body.innerText.slice(0,1200));console.log(JSON.stringify({{errors:errs,screenshot:{json.dumps(sp)},text:txt}}));await b.close();}})().catch(e=>{{console.error(e);process.exit(1);}});"
             r = subprocess.run(["node", "-e", js], env={**os.environ, "NODE_PATH": PW_NODE_PATH}, capture_output=True, text=True, timeout=60)
             return f"PW EXIT={r.returncode}\n{(r.stdout+r.stderr)[-4000:]}"
+        if name == "playwright_interact":
+            url = args["url"]
+            actions = args.get("actions") or []
+            sp = args.get("screenshot_path", "/tmp/pw_interact.png")
+            vp = {"width": 390, "height": 844} if args.get("mobile") else {"width": 1440, "height": 900}
+            script = r"""
+const { chromium } = require('playwright');
+const cfg = JSON.parse(process.env.PW_CFG);
+(async () => {
+  const b = await chromium.launch();
+  const c = await b.newContext({ viewport: cfg.vp });
+  const p = await c.newPage();
+  const errs = [], net = [];
+  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('pageerror', e => errs.push(e.message));
+  p.on('request', req => {
+    const u = req.url();
+    if (/\/api\/(tts|react|chat|stt)/.test(u) && req.method() === 'POST') {
+      net.push({ type: 'REQ', url: u.split('/api/')[1], body: (req.postData() || '').slice(0, 240) });
+    }
+  });
+  p.on('response', async res => {
+    const u = res.url();
+    if (/\/api\/(react|chat)/.test(u) && res.request().method() === 'POST') {
+      try { net.push({ type: 'RES', url: u.split('/api/')[1], status: res.status(), body: (await res.text()).slice(0, 240) }); } catch {}
+    } else if (/\/api\/tts/.test(u) && res.request().method() === 'POST') {
+      net.push({ type: 'RES', url: 'tts', status: res.status(), engine: res.headers()['x-tts-engine'] || '' });
+    }
+  });
+  await p.goto(cfg.url, { waitUntil: 'networkidle', timeout: 25000 });
+  await p.waitForTimeout(2000);
+  for (const a of cfg.actions) {
+    try {
+      if (a.type === 'wait') await p.waitForTimeout(Number(a.ms || 1000));
+      else if (a.type === 'click_text') await p.getByText(a.text, { exact: false }).first().click({ timeout: 5000 });
+      else if (a.type === 'click') await p.locator(a.selector).first().click({ timeout: 5000 });
+      else if (a.type === 'fill') await p.locator(a.selector).first().fill(String(a.value || ''), { timeout: 5000 });
+      else if (a.type === 'press') await p.locator(a.selector || 'body').first().press(String(a.key || 'Enter'), { timeout: 5000 });
+      else if (a.type === 'screenshot') await p.screenshot({ path: a.path || cfg.sp });
+    } catch (ae) { errs.push('ACTION_ERR(' + a.type + '): ' + ae.message); }
+  }
+  await p.screenshot({ path: cfg.sp });
+  const dom = await p.evaluate(() => ({
+    buttons: Array.from(document.querySelectorAll('button')).map(x => x.innerText.trim()).filter(Boolean).slice(0, 20),
+    text: document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1000)
+  }));
+  console.log(JSON.stringify({ errors: errs, network: net, buttons: dom.buttons, screenshot: cfg.sp, text: dom.text }, null, 2));
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+            cfg = json.dumps({"url": url, "actions": actions, "sp": sp, "vp": vp})
+            r = subprocess.run(["node", "-e", script], env={**os.environ, "NODE_PATH": PW_NODE_PATH, "PW_CFG": cfg}, capture_output=True, text=True, timeout=90)
+            return f"PW EXIT={r.returncode}\n{(r.stdout+r.stderr)[-6000:]}"
         if name == "inspect_image":
             img_p = _p(args["path"])
             if not img_p.exists(): return f"ERROR: Image not found: {img_p}"
@@ -300,7 +354,7 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
 
 def _is_failure(tn, res):
     if res.startswith(("ERROR:", "TOOL ERROR:", "BUILD FAILED:", "DUPLICATE CALL BLOCKED:")): return True
-    if tn in ("run_shell", "playwright_inspect") and "EXIT=0" not in res: return True
+    if tn in ("run_shell", "playwright_inspect", "playwright_interact") and "EXIT=0" not in res: return True
     if tn == "build_and_deploy" and "DEPLOYED EXIT=0" not in res: return True
     return False
 

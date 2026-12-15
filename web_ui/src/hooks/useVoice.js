@@ -173,6 +173,7 @@ export async function speakText(text, lang = 'en') {
   const clean = cleanForSpeech(text);
   if (!clean) return;
   if (currentCleanup) { try { currentCleanup(); } catch {} currentCleanup = null; }
+  if (currentAudio) { try { currentAudio.pause(); currentAudio.src = ''; } catch {} currentAudio = null; }
   if (typeof window !== 'undefined' && window.speechSynthesis) {
     try { window.speechSynthesis.cancel(); } catch {}
   }
@@ -222,7 +223,18 @@ export async function speakText(text, lang = 'en') {
           useJasperStore.getState().setLiveLine(clean);
           inhalePulse();
           voiceLiveOn();
-          audio.play().catch(finish);
+          // Play with one retry: if the autoplay policy suspended the context,
+          // resume it again and retry instead of dropping the voice silently.
+          (async () => {
+            try {
+              await audio.play();
+            } catch {
+              if (audioCtx && audioCtx.state === 'suspended') {
+                try { await audioCtx.resume(); } catch {}
+              }
+              await audio.play();
+            }
+          })().catch(finish);
         });
         return;
       }

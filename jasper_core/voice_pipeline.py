@@ -599,7 +599,8 @@ class EdgeTTS:
         voice = voice or self.VOICE  # default: en-GB-RyanNeural (no pitch shift)
 
         async def _run() -> bytes:
-            communicate = edge_tts.Communicate(text, voice)
+            # rate="-6%": slightly slower, calmer, clearer delivery (studio feel)
+            communicate = edge_tts.Communicate(text, voice, rate="-6%")
             buf = io.BytesIO()
             async for chunk in communicate.stream():
                 if chunk["type"] == "audio":

@@ -272,22 +272,41 @@ export const useJasperStore = create((set, get) => ({
     const st = get();
     if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') return;
     if (st.cinemaPhase === 'awake') { playHudTone('wake'); return; }
-    let chosenGreeting = 'Ready when you are, Youssef.';
-    const hr = new Date().getHours();
-    const tod = hr < 12 ? 'morning' : hr < 18 ? 'afternoon' : 'evening';
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const now = new Date();
+    const hr = now.getHours();
+    // Proper local time-of-day buckets: night 22:00–04:59, morning 05–11,
+    // afternoon 12–16, evening 17–21. The spoken greeting MUST match this.
+    const tod = hr >= 22 || hr < 5 ? 'night' : hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening';
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    // Time-aware fallbacks — a wrong "Good morning" at night is impossible now.
+    const TOD_FALLBACK = {
+      morning: 'Good morning, Youssef. Ready when you are.',
+      afternoon: 'Good afternoon, Youssef. Ready when you are.',
+      evening: 'Good evening, Youssef. Ready when you are.',
+      night: 'It is late, Youssef. I am ready when you are.',
+    };
+    let chosenGreeting = TOD_FALLBACK[tod];
     const reactReq = st.apiUrl
       ? fetch(`${st.apiUrl}/api/react`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-jasper-key': st.apiKey },
           body: JSON.stringify({
             event: 'wake',
-            context: `Youssef just woke the system at ${timeStr} (${tod}). Greet him warmly for the ${tod} in 6-10 clear English words.`,
+            context: `It is ${timeStr} (${tod}) in Youssef's local time right now. Greet him warmly for the ${tod} in 6-10 clear English words. IMPORTANT: never use a greeting that contradicts this time (no "good morning" in the evening or night).`,
             mood: st.mood || 'serious',
             lang: 'en',
           }),
         }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-          if (d && d.text) chosenGreeting = d.text;
+          if (d && d.text) {
+            const t = String(d.text).trim();
+            const low = t.toLowerCase();
+            // Guard: reject a greeting that contradicts the real local time.
+            const contradicts =
+              ((tod === 'evening' || tod === 'night') && /good\s+(morning|afternoon)/.test(low)) ||
+              (tod === 'morning' && /good\s+(evening|night)/.test(low)) ||
+              (tod === 'afternoon' && /good\s+(morning|evening|night)/.test(low));
+            if (t && !contradicts) chosenGreeting = t;
+          }
         }).catch(() => {})
       : Promise.resolve();
     st.setWakeSource(source);
@@ -296,8 +315,11 @@ export const useJasperStore = create((set, get) => ({
     playHudTone('wake');
     setTimeout(() => get().setCinemaPhase('bloom'), 500);
     setTimeout(async () => {
-      await Promise.race([reactReq, new Promise((r) => setTimeout(r, 1400))]);
+      // Wait for the server's improvised greeting (up to 8s) BEFORE speaking,
+      // so the screen and Ryan's voice ALWAYS say the exact same line.
+      await Promise.race([reactReq, new Promise((r) => setTimeout(r, 8000))]);
       const s = get();
+      if (s.cinemaPhase === 'sleep') return; // deep sleep was triggered while we waited
       s.setCinemaPhase('awake');
       s.setAwake(true);
       s.setReactorState('idle');

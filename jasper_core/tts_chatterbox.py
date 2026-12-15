@@ -182,15 +182,57 @@ _UNIT_MAP = [
 ]
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# 2.5) Markdown / جداول / إيموجي — كلام بشري صافي فقط
+# ─────────────────────────────────────────────────────────────────────────────
+_MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_MD_URL_RE = re.compile(r"https?://\S+")
+_MD_CODEBLOCK_RE = re.compile(r"```[\s\S]*?```")
+_MD_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+_EMOJI_RE = re.compile(
+    "[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U00002190-\U000021FF"
+    "\U00002B00-\U00002BFF\U0000FE0F\U0000200D\U00002049\U000020E3]"
+)
+
+
+def strip_markdown_for_tts(text: str) -> str:
+    """ينزع كل رموز Markdown والجداول والروابط والإيموجي عشان الـ TTS
+    ما تنطقش 'هاشتاج' أو 'شرطة' أو أسماء رموز. الأرقام والوحدات و% و°
+    محفوظة (مسار النطق المصري بيشتغل عليها)."""
+    if not text:
+        return ""
+    t = str(text)
+    t = _MD_LINK_RE.sub(r"\1", t)            # [label](url) → label
+    t = _MD_URL_RE.sub(" ", t)               # روابط حرة → حذف
+    t = _MD_CODEBLOCK_RE.sub(" ", t)         # كتل كود → حذف
+    t = _MD_INLINE_CODE_RE.sub(r"\1", t)     # `code` → code
+    t = t.replace("|", " ")                  # خطوط الجداول
+    t = re.sub(r"#{1,6}\s*", " ", t)         # عناوين
+    t = re.sub(r"\*\*\*|___", " ", t)        # bold+italic
+    t = t.replace("**", " ").replace("__", " ").replace("~~", " ")
+    t = t.replace("*", " ").replace("_", " ")
+    t = re.sub(r"-{3,}", " ", t)                    # خطوط أفقية (inline + standalone)
+    t = re.sub(r"^\s*>\s?", "", t, flags=re.M)         # علامات اقتباس
+    t = re.sub(r"^\s*[-•]\s+", "", t, flags=re.M)      # نقاط قوائم
+    t = _EMOJI_RE.sub(" ", t)
+    t = re.sub(r"[#$&@^+=<>~\\]", " ", t)    # رموز متبقية (نسيب % و° للنطق)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
 def normalize_for_egyptian_tts(text: str) -> str:
     """
     يحوّل الأرقام والنسب والوحدات والرموز لنطق عربي مصري صريح:
       L40S → إل فورتي إس | 40GB → أربعين جيجا بايت
       100% → مية في المية | 69°C → تسعة وستين درجة
+    + ينزع Markdown/الجداول/الإيموجي أولًا (كلام بشري صافي فقط).
     """
     if not text:
         return ""
     t = str(text).strip()
+    t = strip_markdown_for_tts(t)
+    if not t:
+        return ""
 
     # 1) النسب المئوية: 100% → مية في المية
     t = re.sub(r"(\d+(?:[.,]\d+)?)\s*(?:%|في\s*المية|بالمية)",

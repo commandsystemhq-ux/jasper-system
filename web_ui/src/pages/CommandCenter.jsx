@@ -3,30 +3,26 @@ import { Send, Terminal, Fingerprint, X } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';
 import { DeepSleepScene, WakeBloom, TypewriterLine } from '../components/CinematicOverlays.jsx';
 import { useJasperStore } from '../stores/useJasperStore.js';
-import { speakText, enrollVoiceprint } from '../hooks/useVoice.js';
+import { speakText, speechSummary, enrollCapsule } from '../hooks/useVoice.js';
 
 function VoiceEnrollCapsule() {
-  const { lang, voiceEnrolled, setVoiceEnrolled, addToast } = useJasperStore();
+  const { lang, voiceEnrolled, setVoiceEnrolled, faceEnrolled, setFaceEnrolled, addToast } = useJasperStore();
   const [recording, setRecording] = useState(false);
   const [progress, setProgress] = useState(0);
-
-  if (voiceEnrolled === true) {
-    return (
-      <div className="flex items-center gap-1.5 text-xs text-emerald-300 border border-emerald-500/50 bg-emerald-500/15 rounded-lg px-3.5 py-1.5 shadow-[0_0_15px_rgba(0,255,136,0.3)]">
-        <Fingerprint className="w-4 h-4" />
-        <span>{lang === 'ar' ? '✅ بصمة يوسف مفعّلة وحصرية' : 'Youssef voiceprint active'}</span>
-      </div>
-    );
-  }
+  const enrolled = voiceEnrolled === true;
 
   const startEnroll = async () => {
     if (recording) return;
     setRecording(true);
     setProgress(0);
     try {
-      await enrollVoiceprint({ seconds: 4, onProgress: setProgress });
-      setVoiceEnrolled(true);
-      addToast('success', lang === 'ar' ? 'تم تسجيل البصمة بنجاح — قفل الصوت مفعّل!' : 'Voiceprint enrolled!');
+      // كبسولة 10 ثواني: صوت يوسف + 4 فريمات لوجهه من الكاميرا الخفية
+      const d = await enrollCapsule({ seconds: 10, onProgress: setProgress });
+      if (d.voice_ok) setVoiceEnrolled(true);
+      if (d.face_ok) setFaceEnrolled(true);
+      addToast('success', lang === 'ar'
+        ? 'تم تسجيل كبسولة الصوت والوجه — القفل المزدوج مفعّل!'
+        : 'Voice + face capsule enrolled!');
     } catch (e) {
       addToast('error', lang === 'ar' ? `فشل التسجيل: ${e.message}` : `Enroll failed: ${e.message}`);
     } finally {
@@ -35,19 +31,39 @@ function VoiceEnrollCapsule() {
   };
 
   return (
-    <button
-      type="button"
-      onClick={startEnroll}
-      disabled={recording}
-      className="flex items-center gap-2 text-xs text-black font-bold bg-[var(--jasper-accent)] border border-[var(--jasper-glow)] rounded-lg px-4 py-2 hover:opacity-90 transition shadow-[0_0_25px_var(--jasper-glow)] cursor-pointer disabled:opacity-50 animate-pulse mb-3"
-    >
-      <Fingerprint className="w-4 h-4" />
-      <span>
-        {recording
-          ? (lang === 'ar' ? `جاري تسجيل بصمتك… ${Math.round(progress * 100)}%` : `Recording… ${Math.round(progress * 100)}%`)
-          : (lang === 'ar' ? '🎙️ اضغط هنا لتسجيل بصمتك الصوتية (4 ثواني)' : 'Record your voiceprint (4s)')}
-      </span>
-    </button>
+    <div className="flex items-center gap-2 mb-3">
+      {enrolled ? (
+        <>
+          <div className="flex items-center gap-1.5 text-xs text-emerald-300 border border-emerald-500/50 bg-emerald-500/15 rounded-lg px-3.5 py-1.5 shadow-[0_0_15px_rgba(0,255,136,0.3)]">
+            <Fingerprint className="w-4 h-4" />
+            <span>{lang === 'ar' ? 'بصمة الصوت والوجه مفعّلة وحصرية' : 'Voice + face lock active'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={startEnroll}
+            disabled={recording}
+            title={lang === 'ar' ? 'إعادة تسجيل الكبسولة (10 ثواني)' : 'Re-record capsule (10s)'}
+            className="text-[11px] px-2.5 py-1.5 rounded-lg border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition disabled:opacity-50 cursor-pointer"
+          >
+            {lang === 'ar' ? 'إعادة التسجيل' : 'Re-record'}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={startEnroll}
+          disabled={recording}
+          className="flex items-center gap-2 text-xs text-black font-bold bg-[var(--jasper-accent)] border border-[var(--jasper-glow)] rounded-lg px-4 py-2 hover:opacity-90 transition shadow-[0_0_25px_var(--jasper-glow)] cursor-pointer disabled:opacity-50 animate-pulse"
+        >
+          <Fingerprint className="w-4 h-4" />
+          <span>
+            {recording
+              ? (lang === 'ar' ? `جاري تسجيل الكبسولة… ${Math.round(progress * 100)}%` : `Recording capsule… ${Math.round(progress * 100)}%`)
+              : (lang === 'ar' ? 'اضغط هنا لتسجيل كبسولتك (صوت + وجه — 10 ثواني)' : 'Record your capsule (voice + face — 10s)')}
+          </span>
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -143,7 +159,13 @@ export default function CommandCenter() {
     setInput('');
     setTerminalOpen(true); // the moment Youssef sends a command → live terminal opens
     const reply = await useJasperStore.getState().sendChat(clean);
-    if (reply) speakText(String(reply).slice(0, 160), lang);
+    if (reply) {
+      const r = String(reply);
+      // Long reports/tables (>160 chars or ## / |) → terminal drawer ONLY.
+      // The voice + typewriter get ONLY a clean 1–2 sentence summary.
+      if (r.length > 160 || /##|\|/.test(r)) setTerminalOpen(true);
+      speakText(speechSummary(r), lang);
+    }
   };
 
   // Reactor shrinks smoothly while the drawer is open; the page uses min-h

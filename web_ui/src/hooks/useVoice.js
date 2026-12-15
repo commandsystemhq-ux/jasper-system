@@ -29,6 +29,53 @@ export { playHudTone }; // re-export: existing importers keep working
 export const audioBus = { level: 0 };
 const TTS_VOICES = { ar: 'Mohammed', en: 'en-GB-RyanNeural' };
 
+// ─── Text cleaning: human speech only (no Markdown/tables/emoji) ─────────────
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2049}\u{20E3}]/gu;
+
+/**
+ * cleanForSpeech — ينزع كل رموز Markdown والجداول والروابط والإيموجي
+ * عشان الـ TTS ما تنطقش "هاشتاج" / "شرطة" / أسماء رموز.
+ */
+export function cleanForSpeech(text) {
+  if (!text) return '';
+  let t = String(text);
+  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');   // [label](url) → label
+  t = t.replace(/https?:\/\/\S+/g, ' ');             // روابط حرة → حذف
+  t = t.replace(/```[\s\S]*?```/g, ' ');            // كتل كود → حذف
+  t = t.replace(/`([^`]*)`/g, '$1');                // `code` → code
+  t = t.replace(/\|/g, ' ');                        // خطوط الجداول
+  t = t.replace(/#{1,6}\s*/g, ' ');                 // عناوين
+  t = t.replace(/\*\*\*|___/g, ' ');
+  t = t.replace(/\*\*|__|~~/g, ' ');
+  t = t.replace(/\*/g, ' ');
+  t = t.replace(/-{3,}/g, ' ');                     // خطوط أفقية (inline + standalone)
+  t = t.replace(/^\s*>\s?/gm, '');                  // علامات اقتباس
+  t = t.replace(/^\s*[-•]\s+/gm, '');               // نقاط قوائم
+  t = t.replace(EMOJI_RE, ' ');
+  t = t.replace(/[#$&@^+=<>~\\]/g, ' ');            // رموز متبقية
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * speechSummary — ملخص بشري نظيف (جملة أو جملتين، <= 140 حرف) للـ
+ * TypewriterLine والـ TTS. التقارير الطويلة والجداول مش بتروح للصوت أبدًا —
+ * بتفضل في درج التيرمينال.
+ */
+export function speechSummary(text, maxLen = 140) {
+  const clean = cleanForSpeech(text);
+  if (!clean) return '';
+  if (clean.length <= maxLen) return clean;
+  const parts = clean.split(/(?<=[.!؟?،؛:])\s+/);
+  let out = '';
+  for (const p of parts) {
+    if (!out) out = p;
+    else if ((out + ' ' + p).length <= maxLen) out += ' ' + p;
+    else break;
+  }
+  if (out.length > maxLen) out = out.slice(0, maxLen).replace(/\s+\S*$/, '') + '…';
+  return out;
+}
+
 let audioCtx = null;
 let analyser = null;
 let freqBuf = null;
@@ -44,6 +91,7 @@ let micAnalyser = null;
 let micTimeBuf = null;
 let mediaRec = null;
 let recChunks = [];          // ring buffer: {ts, blob}
+let initChunk = null;        // FIRST WebM chunk (header) — kept FOREVER
 let recActive = false;
 let speechStartTs = 0;       // when the current utterance started (0 = none)
 let lastSpeechTs = 0;
@@ -52,7 +100,7 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.012;
+const SPEECH_THRESHOLD_MIN = 0.005;
 const END_OF_UTTERANCE_MS = 650;   // silence that ends a sentence
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
@@ -120,15 +168,17 @@ function voiceLiveOff() {
 
 export async function speakText(text, lang = 'ar') {
   if (!text) return;
+  const clean = cleanForSpeech(text);
+  if (!clean) return;
   const { apiUrl, apiKey } = useJasperStore.getState();
   useJasperStore.getState().setVoiceState('speaking');
-  useJasperStore.getState().setLiveLine(text);
+  useJasperStore.getState().setLiveLine(clean);
   if (apiUrl) {
     try {
       const res = await fetch(`${apiUrl}/api/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-        body: JSON.stringify({ text, lang }),
+        body: JSON.stringify({ text: clean, lang }),
       });
       if (res.ok) {
         const blob = await res.blob();
@@ -163,7 +213,7 @@ export async function speakText(text, lang = 'ar') {
   }
   // Browser fallback
   if (typeof window !== 'undefined' && window.speechSynthesis) {
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(clean);
     u.lang = lang === 'ar' ? 'ar-EG' : 'en-GB';
     u.rate = 1.05;
     u.onend = () => {
@@ -223,7 +273,7 @@ function updateNoiseFloor(rms) {
   noiseFloor = noiseFloor * 0.95 + rms * 0.05;
 }
 function speechThreshold() {
-  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 4);
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 2.8);
 }
 
 // ─── MediaRecorder ring-buffer ──────────────────────────────────────────────
@@ -236,8 +286,10 @@ function startMicCapture() {
     mediaRec = new MediaRecorder(micStream);
   }
   recChunks = [];
+  initChunk = null; // new recorder → new WebM header
   mediaRec.ondataavailable = (e) => {
     if (e.data && e.data.size > 0) {
+      if (!initChunk) initChunk = e.data; // WebM header chunk — NEVER dropped
       recChunks.push({ ts: Date.now(), blob: e.data });
       const cutoff = Date.now() - RING_MAX_MS;
       while (recChunks.length && recChunks[0].ts < cutoff) recChunks.shift();
@@ -261,10 +313,13 @@ function stopMicCapture() {
 }
 
 function grabAudioSince(ts) {
-  if (!recChunks.length) return null;
   const parts = recChunks.filter((c) => c.ts >= ts);
-  if (!parts.length) return null;
-  return new Blob(parts.map((c) => c.blob), { type: 'audio/webm' });
+  if (!parts.length && !initChunk) return null;
+  // Every Blob sent to the server starts with the WebM header chunk,
+  // otherwise the file is corrupt after the ring buffer trims it away.
+  const all = initChunk ? [initChunk, ...parts.map((c) => c.blob)] : parts.map((c) => c.blob);
+  if (!all.length) return null;
+  return new Blob(all, { type: 'audio/webm' });
 }
 
 function blobToB64(blob) {
@@ -398,11 +453,12 @@ async function dispatchVoiceCommand(txt) {
   const l = txt.toLowerCase();
 
   // ── Gaze-awareness gate (وعي النظر) ──────────────────────────────────────
-  //  • Face FACING the camera  → respond immediately, no wake word needed.
-  //  • Face NOT facing         → only a hand clap (within 4s) or "يا جاسبر"
+  //  • Face FACING the camera + verified as Youssef → respond immediately,
+  //    no wake word needed.
+  //  • Face NOT facing / stranger → only a hand clap (within 4s) or "يا جاسبر"
   //    / "يلا نبدأ" gets through. Everything else is silently ignored.
   const isWake = WAKE_WORDS.some((w) => l.includes(w));
-  const facing = st.gazeFacing;
+  const facing = st.gazeFacing && st.ownerFaceVerified;
   const clapArmed = Date.now() - st.clapArmedAt < 4000;
   const canRespond = facing || isWake || clapArmed;
 
@@ -470,9 +526,10 @@ async function dispatchVoiceCommand(txt) {
     st.triggerSleep();
     return;
   }
-  // 7. Fallback → LLM chat
+  // 7. Fallback → LLM chat (long reports stay in the terminal drawer;
+  //    the voice gets ONLY a clean 1–2 sentence summary)
   const rep = await sendChat(txt);
-  speakText(rep.slice(0, 160), lang);
+  speakText(speechSummary(rep), lang);
 }
 
 function detectHologramOpen(txt) {
@@ -592,6 +649,106 @@ export async function enrollVoiceprint({ seconds = 4, onProgress } = {}) {
   return d;
 }
 
+// ─── Biometric Capsule (10s: voice + 4 face frames) ─────────────────────────
+/**
+ * enrollCapsule — كبسولة الـ 10 ثواني:
+ *  • صوت يوسف (10 ثواني) → POST /api/voice/enroll
+ *  • 4 فريمات لوجهه من الكاميرا الخفية (25% / 45% / 65% / 85%)
+ *    → POST /api/face/enroll
+ * The camera is created in JS and NEVER rendered (same privacy model).
+ * Throws with a readable message on failure.
+ */
+export async function enrollCapsule({ seconds = 10, onProgress } = {}) {
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) throw new Error('no server url');
+  if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices) throw new Error('recording unavailable');
+
+  const audio = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  let video = null;
+  let vid = null;
+  try {
+    video = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
+    vid = document.createElement('video');
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.style.cssText = 'display:none;position:absolute;opacity:0;pointer-events:none;';
+    vid.srcObject = video;
+    await vid.play();
+  } catch { /* face part optional — the voice still enrolls */ }
+
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+  let rec;
+  try {
+    rec = new MediaRecorder(audio, { mimeType: mime, audioBitsPerSecond: 48000 });
+  } catch {
+    rec = new MediaRecorder(audio);
+  }
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+  const started = new Promise((r) => { rec.onstart = r; });
+  rec.start(250);
+  await started;
+
+  // 4 face frames spread across the capsule
+  const faceFrames = [];
+  const grabFace = () => {
+    if (!vid || vid.readyState < 2) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+    try {
+      ctx.drawImage(vid, 0, 0, 320, 240);
+      faceFrames.push(canvas.toDataURL('image/jpeg', 0.7).split(',')[1]);
+    } catch {}
+  };
+  const faceAt = [0.25, 0.45, 0.65, 0.85];
+  let faceIdx = 0;
+
+  const t0 = Date.now();
+  await new Promise((resolve) => {
+    const iv = setInterval(() => {
+      const p = Math.min(1, (Date.now() - t0) / (seconds * 1000));
+      if (onProgress) onProgress(p);
+      while (faceIdx < faceAt.length && p >= faceAt[faceIdx]) { grabFace(); faceIdx += 1; }
+      if (p >= 1) { clearInterval(iv); resolve(); }
+    }, 100);
+  });
+  const stopped = new Promise((r) => { rec.onstop = r; });
+  rec.stop();
+  await stopped;
+  audio.getTracks().forEach((t) => t.stop());
+  if (video) video.getTracks().forEach((t) => t.stop());
+
+  const blob = new Blob(chunks, { type: mime });
+  if (blob.size < 10000) throw new Error('recording too short — speak clearly');
+
+  const headers = { 'Content-Type': 'application/json', 'x-jasper-key': apiKey };
+  const voiceRes = await fetch(`${apiUrl}/api/voice/enroll`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ audio_b64: await blobToB64(blob) }),
+  });
+  const vd = await voiceRes.json().catch(() => ({}));
+  if (!voiceRes.ok) throw new Error(vd.detail || `voice enroll failed (${voiceRes.status})`);
+
+  let face_ok = false;
+  if (faceFrames.length) {
+    try {
+      const fRes = await fetch(`${apiUrl}/api/face/enroll`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ frames_b64: faceFrames }),
+      });
+      const fd = await fRes.json().catch(() => ({}));
+      face_ok = !!(fRes.ok && fd.ok);
+      if (!face_ok) console.warn('[enrollCapsule] face enroll:', fd.detail || fRes.status);
+    } catch {}
+  }
+  return { voice_ok: true, face_ok, face_frames: faceFrames.length };
+}
+
 // ─── The hook: mic lifecycle (Full-Duplex) ──────────────────────────────────
 export function useVoiceLoop() {
   const { voiceEnabled, lang, setVoiceEnabled, addToast } = useJasperStore();
@@ -606,6 +763,12 @@ export function useVoiceLoop() {
     }
 
     let cancelled = false;
+    // ── AudioContext freeze fix: any user interaction resumes the context ──
+    const resumeAudio = () => {
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    };
+    window.addEventListener('pointerdown', resumeAudio, true);
+    window.addEventListener('keydown', resumeAudio, true);
     (async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -634,6 +797,8 @@ export function useVoiceLoop() {
 
     return () => {
       cancelled = true;
+      window.removeEventListener('pointerdown', resumeAudio, true);
+      window.removeEventListener('keydown', resumeAudio, true);
       stopMicCapture();
       stopVadLoop();
       if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }

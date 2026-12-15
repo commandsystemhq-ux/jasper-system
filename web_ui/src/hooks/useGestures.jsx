@@ -256,6 +256,39 @@ export function useGazeAwareness() {
     let active = true, stream = null, rafId = null, faceMesh = null, vid = null;
     let facingStreak = 0;
     let lastEval = 0;
+    let lastFaceVerify = 0;
+    let faceVerifyBusy = false;
+
+    // ── Face LOCK: grab a hidden-camera frame → /api/face/verify ────────────
+    const captureFrame = () => {
+      if (!vid || vid.readyState < 2) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = 320; canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+      try {
+        ctx.drawImage(vid, 0, 0, 320, 240);
+        return canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+      } catch { return null; }
+    };
+    const verifyOwnerFace = () => {
+      const st = useJasperStore.getState();
+      const { apiUrl, apiKey } = st;
+      if (!apiUrl || faceVerifyBusy) return;
+      const b64 = captureFrame();
+      if (!b64) return;
+      faceVerifyBusy = true;
+      fetch(`${apiUrl}/api/face/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ frame_b64: b64 }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) useJasperStore.getState().setOwnerFaceVerified(!!d.verified);
+        })
+        .catch(() => {})
+        .finally(() => { faceVerifyBusy = false; });
+    };
 
     async function init() {
       try {
@@ -298,6 +331,7 @@ export function useGazeAwareness() {
             facingStreak = 0;
             if (st.gazeFacing) st.setGazeFacing(false);
             if (st.faceDetected) st.setFaceDetected(false);
+            if (st.ownerFaceVerified) st.setOwnerFaceVerified(false);
             return;
           }
           if (!st.faceDetected) st.setFaceDetected(true);
@@ -312,8 +346,15 @@ export function useGazeAwareness() {
           if (facing) {
             facingStreak += 1;
             if (st.gazeFacing !== true) st.setGazeFacing(true);
+            // ── Face LOCK: every ~1.5s verify it's REALLY Youssef ──
+            // (a stranger sitting in his seat must NOT wake him by gaze)
+            if (now - lastFaceVerify > 1500) {
+              lastFaceVerify = now;
+              verifyOwnerFace();
+            }
             // ── Gaze WAKE: stable facing face while asleep → light bloom ──
-            if (facingStreak >= 3 && (st.cinemaPhase === 'sleep' || st.cinemaPhase === 'prewake')) {
+            if (facingStreak >= 3 && (st.cinemaPhase === 'sleep' || st.cinemaPhase === 'prewake')
+                && st.ownerFaceVerified) {
               facingStreak = 0;
               st.triggerWake('gaze');
             }

@@ -142,6 +142,11 @@ export const useJasperStore = create((set, get) => ({
   // ── Voice Lock: Youssef's REAL voiceprint (null=unknown, true/false from server) ──
   voiceEnrolled: null,
   setVoiceEnrolled: (voiceEnrolled) => set({ voiceEnrolled }),
+  // ── Face Lock: Youssef's REAL faceprint (gaze wake only for the owner) ──
+  faceEnrolled: false,
+  setFaceEnrolled: (faceEnrolled) => set({ faceEnrolled }),
+  ownerFaceVerified: false,
+  setOwnerFaceVerified: (ownerFaceVerified) => set({ ownerFaceVerified }),
   fetchVoiceStatus: async () => {
     const { apiUrl, apiKey } = get();
     if (!apiUrl) return;
@@ -150,6 +155,13 @@ export const useJasperStore = create((set, get) => ({
       if (r.ok) {
         const d = await r.json();
         set({ voiceEnrolled: !!d.enrolled });
+      }
+    } catch {}
+    try {
+      const r = await fetch(`${apiUrl}/api/face/status`, { headers: { 'x-jasper-key': apiKey } });
+      if (r.ok) {
+        const d = await r.json();
+        set({ faceEnrolled: !!d.enrolled });
       }
     } catch {}
   },

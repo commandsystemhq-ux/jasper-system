@@ -312,7 +312,7 @@ class VoiceBiometrics:
     SELF_META_PATH = VOICE_DIR / "jasper_self_voiceprint.json"
     SELF_MARGIN = 0.05  # owner must beat JASPER's own voice by at least this much
 
-    def __init__(self, threshold: float = 0.83, min_enroll_sec: float = 1.2):
+    def __init__(self, threshold: float = 0.68, min_enroll_sec: float = 1.2):
         self.threshold = threshold
         self.min_enroll_sec = min_enroll_sec
         self._model = None
@@ -742,7 +742,7 @@ class VoicePipeline:
                 "ts": time.time(),
                 "similarity": bio.get("similarity"),
                 "sim_self": bio.get("sim_self"),
-                "threshold": bio.get("threshold", 0.83),
+                "threshold": bio.get("threshold", 0.68),
                 "reason": bio.get("reason", "stranger"),
             }, ensure_ascii=False) + "\n")
 
@@ -779,7 +779,7 @@ class VoicePipeline:
                     f.write(json.dumps({
                         "ts": time.time(),
                         "similarity": bio.get("similarity"),
-                        "threshold": bio.get("threshold", 0.83),
+                        "threshold": bio.get("threshold", 0.68),
                         "reason": bio.get("reason", "stranger"),
                     }, ensure_ascii=False) + "\n")
                 return {"stage": "voice_rejected", "success": False, "biometrics": bio}

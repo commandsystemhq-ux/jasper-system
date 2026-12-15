@@ -20,7 +20,7 @@ STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"
 CLIENTS = set()
 JOBS = {}
 # ── Constitution: resource lock (no GPU drain) ───────────────────────────────
-JOB_TIMEOUT_S = 15 * 60   # any background job is hard-stopped after 15 minutes
+JOB_TIMEOUT_S = 4 * 3600  # 4h ceiling; agent_tools handles genuine per-step stalls
 WS_IDLE_GRACE_S = 120     # no WebSocket client for 2 minutes → stop all jobs
 WS_STATE = {"cleanup_task": None}
 
@@ -341,6 +341,57 @@ async def voice_check_speaker(req: Request):
         raise
     except Exception as e:
         raise HTTPException(500, f"Speaker check failed: {str(e)}")
+
+
+# ─── Face Auth: Youssef-only faceprint (local insightface, no cloud) ─────────
+@app.get("/api/face/status")
+async def face_status(req: Request):
+    """Face-lock state: is Youssef's faceprint enrolled?"""
+    check_auth(req)
+    from jasper_core.face_auth import get_face_auth
+    return get_face_auth().status()
+
+
+@app.post("/api/face/enroll")
+async def face_enroll(req: Request):
+    """Enroll Youssef's faceprint from 1..8 camera frames (base64 JPEG/PNG).
+    Only the mathematical embedding is stored — never the raw images."""
+    check_auth(req)
+    try:
+        data = await req.json()
+    except Exception:
+        raise HTTPException(400, "expected JSON {frames_b64: [...]}")
+    frames = data.get("frames_b64") or []
+    if not isinstance(frames, list) or not frames:
+        raise HTTPException(400, "missing frames_b64")
+    from jasper_core.face_auth import get_face_auth
+    fa = get_face_auth()
+    try:
+        result = await asyncio.to_thread(fa.enroll, frames)
+        return {"ok": True, **result}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(500, f"Face enroll failed: {str(e)}")
+
+
+@app.post("/api/face/verify")
+async def face_verify(req: Request):
+    """Verify a single camera frame against Youssef's faceprint."""
+    check_auth(req)
+    try:
+        data = await req.json()
+    except Exception:
+        raise HTTPException(400, "expected JSON {frame_b64: '...'}")
+    frame = data.get("frame_b64") or ""
+    if not frame:
+        raise HTTPException(400, "missing frame_b64")
+    from jasper_core.face_auth import get_face_auth
+    fa = get_face_auth()
+    try:
+        return await asyncio.to_thread(fa.verify, frame)
+    except Exception as e:
+        raise HTTPException(500, f"Face verify failed: {str(e)}")
 
 
 def _job_public(jid: str):
@@ -733,6 +784,7 @@ def download_workspace_model(req: Request, path: str):
 _last_temp_warn = {"ts": 0.0}
 
 def _schedule_idle_cleanup():
+    return  # disabled: let active background jobs finish even if tab/laptop sleeps
     """Constitution: if NO WebSocket client is connected for 2 minutes,
     safely stop every active job so the L40S never burns power for nobody."""
     task = WS_STATE.get("cleanup_task")

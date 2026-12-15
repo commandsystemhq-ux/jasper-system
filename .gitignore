@@ -40,3 +40,5 @@ audition_samples/
 jasper_core/voice/*.npy
 jasper_core/voice/*.json
 *.bak
+deploy_verify.png
+deploy_verify2.png

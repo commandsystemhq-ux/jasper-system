@@ -45,5 +45,9 @@
   {
     "topic": "general",
     "lesson": "[success] 2026-12-14: Live Execution Terminal Drawer + Job-not-found suppression + mood TECH_LOCK deployed (commit 996f9c6). Key patterns: (1) terminal drawer in CommandCenter: terminalOpen state, auto-open on send/activeJobs, reactor shrink via wrapper div with width/height transition + size=\"100%\", min-h-[calc(100vh-104px)] instead of overflow-hidden to avoid top clipping; (2) server returns {\"done\":true,\"reply\":\"Job not found\",\"steps\":[]} when job lost — guard BEFORE jd.done check in polling loop AND in WS chat_done; keep steps/text if present else polite resend message; (3) moodEngine: hard TECH_LOCK gate (ar substring + en word-boundary regex to avoid 'ui' matching 'build') returns 'serious' before scoring — casual words like 'يلا' can never override work context. Playwright: 0 console errors, DeepSleepScene start screen intact."
+  },
+  {
+    "topic": "headless playwright screenshot of WebGL/three.js UI looks black/blank",
+    "lesson": "When verifying a deploy of the J.A.R.V.I.S. UI (a three.js WebGL 3D holographic app), the Playwright headless-Chromium screenshot will look mostly BLACK/blank because headless Chromium does NOT render WebGL — the 3D scene never paints. This is a FALSE ALARM, not a broken UI. Do NOT trust the screenshot's visual appearance alone. Instead verify via: (1) playwright DOM text extraction shows all panels/readouts present, (2) errors array is empty, (3) live-updating data (GPU temp / clock advancing between two captures) proves the app is mounted and running. Arabic RTL + cyan glow elements render fine in the flat DOM layer. Only conclude 'broken' if DOM content is missing or there are console errors."
   }
 ]

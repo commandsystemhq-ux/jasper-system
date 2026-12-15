@@ -73,6 +73,7 @@ function applyTheme(lang, mood) {
 }
 
 // Default system language: ENGLISH (en-US / en-GB) — voice chat speaks Ryan British.
+if (typeof localStorage !== 'undefined' && !localStorage.getItem('jasper_en_v1')) { localStorage.setItem('jasper_lang', 'en'); localStorage.setItem('jasper_en_v1', '1'); }
 const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'en';
 const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
 applyTheme(initLang, initMood);
@@ -271,7 +272,7 @@ export const useJasperStore = create((set, get) => ({
     const st = get();
     if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') return; // already waking
     if (st.cinemaPhase === 'awake') { playHudTone('wake'); return; }
-    let liveGreeting = st.lang === 'ar' ? 'منور يا يوسف، أنا سامعك.' : 'Ready when you are, Youssef.';
+    let liveGreeting = 'Ready when you are, Youssef.';
     if (st.apiUrl) {
       fetch(`${st.apiUrl}/api/react`, {
         method: 'POST',

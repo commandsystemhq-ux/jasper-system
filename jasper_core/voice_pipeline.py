@@ -641,7 +641,7 @@ class TTS:
 
     def _ensure_model(self):
         if self._model is None:
-            from voicetut_tts import VoiceTutTTS
+            raise RuntimeError("VoiceTut disabled — en-GB-RyanNeural only")
             print(f"[TTS] Loading VoiceTut-TTS ({self.SPEAKER})...", flush=True)
             self._model = VoiceTutTTS.from_pretrained(self.REPO)
             print("[TTS] VoiceTut-TTS ready.", flush=True)

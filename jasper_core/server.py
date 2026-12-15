@@ -65,31 +65,32 @@ class TTSReq(BaseModel):
 # ─── Living Consciousness: ZERO hardcoded replies ─────────────────────────────
 # One spontaneous line improvised by jasper-brain (think=False → fast, <1s target).
 # Returns None on ANY failure so the UI keeps a tiny fallback line (server down).
-def react_line(event: str, context: str = "", mood: str = "friend", lang: str = "ar"):
+def react_line(event: str, context: str = "", mood: str = "friend", lang: str = "en"):
     try:
-        dialect = "natural English" if (lang or "ar") == "en" else "Egyptian Arabic (عامية مصرية)"
         sysp = (
-            "You are J.A.R.V.I.S. (جارفيس), Youssef's AI companion. Reply with ONE short spontaneous sentence in "
-            f"{dialect}. Be casual, warm, natural Egyptian — NEVER say 'يا سيدي' or 'sir' or repeat canned phrases. Call him يوسف or يا هندسة naturally. "
-            "Max 15 words. No quotes, no emojis, no markdown, no lists."
+            "You are J.A.R.V.I.S., Youssef Nagy's loyal British AI co-pilot. "
+            "Reply with ONE short, warm, witty spontaneous sentence in natural British English for Youssef. "
+            "Never say 'sir', 'I am a program', or canned phrases. Max 15 words. No Arabic, no quotes, no emojis, no markdown."
         )
-        user = f"Event: {event}\nContext: {(context or '')[:300]}\nMood: {mood}"
+        user = f"Event: {event} | Context: {(context or '')[:300]} | Mood: {mood}"
         payload = {
-            "model": MODEL_NAME, "stream": False, "think": False, "keep_alive": "30m",
-            "options": {"num_ctx": 4096, "num_predict": 80},
+            "model": MODEL_NAME, "stream": False, "think": False, "keep_alive": -1,
+            "options": {"num_predict": 80, "temperature": 0.7},
             "messages": [{"role": "system", "content": sysp}, {"role": "user", "content": user}],
         }
-        for attempt in range(2):  # one retry: first call after idle can be a cold start
+        for attempt in range(2):
             try:
-                resp = requests.post(OLLAMA_URL, json=payload, timeout=8 if attempt == 0 else 15)
+                resp = requests.post(OLLAMA_URL, json=payload, timeout=15 if attempt == 0 else 25)
                 if resp.status_code == 200:
                     t = (resp.json().get("message", {}).get("content") or "").strip().strip('"')
                     if t:
                         return t[:200]
-            except Exception:
-                pass
-    except Exception:
-        pass
+                else:
+                    print(f"[React] HTTP {resp.status_code}: {resp.text[:150]}", flush=True)
+            except Exception as ex:
+                print(f"[React] attempt {attempt} err: {ex}", flush=True)
+    except Exception as ex:
+        print(f"[React] outer err: {ex}", flush=True)
     return None
 
 class ReactReq(BaseModel):
@@ -102,7 +103,7 @@ class ReactReq(BaseModel):
 async def react(body: ReactReq, req: Request):
     """Fast improvised reaction (think=False). Returns {text: str|null, fallback: bool}."""
     check_auth(req)
-    text = await asyncio.to_thread(react_line, body.event, body.context or "", body.mood or "friend", body.lang or "ar")
+    text = await asyncio.to_thread(react_line, body.event, body.context or "", body.mood or "friend", "en")
     return {"text": text, "fallback": text is None}
 
 
@@ -283,7 +284,7 @@ async def tts_stream(body: TTSReq, req: Request):
                 break
 
     return StreamingResponse(gen(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store", "X-TTS-Engine": "chatterbox/egyptian-arabic/stream"})
+                             headers={"Cache-Control": "no-store", "X-TTS-Engine": "edge-tts/en-GB-RyanNeural/stream"})
 
 # ─── STT: faster-whisper large-v3-turbo (local, GPU) ──────────────────────────
 class STTReq(BaseModel):

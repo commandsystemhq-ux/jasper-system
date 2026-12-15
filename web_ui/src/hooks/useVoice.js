@@ -458,9 +458,16 @@ async function dispatchVoiceCommand(txt) {
   //  • Face NOT facing / stranger → only a hand clap (within 4s) or "يا جاسبر"
   //    / "يلا نبدأ" gets through. Everything else is silently ignored.
   const isWake = WAKE_WORDS.some((w) => l.includes(w));
-  const facing = st.gazeFacing && st.ownerFaceVerified;
+  let remainder = l;
+  for (const w of ['يا جارفيس', 'يا جاسبر', 'جارفيس', 'جاسبر', 'hey jarvis', 'jarvis', 'jasper', 'يلا نبدأ', 'يلا نبدا', 'نبدأ']) {
+    remainder = remainder.replaceAll(w, ' ');
+  }
+  remainder = remainder.replace(/[؟?!.,،\s]+/g, ' ').trim();
+  const pureWakeOnly = isWake && remainder.length < 2;
+  const faceRequired = st.visionActive && st.faceEnrolled && !st.voiceLockBypass;
+  const facing = !faceRequired || (st.gazeFacing && st.ownerFaceVerified);
   const clapArmed = Date.now() - st.clapArmedAt < 4000;
-  const canRespond = facing || isWake || clapArmed;
+  const canRespond = st.voiceLockBypass || st.voiceEnrolled || facing || isWake || clapArmed;
 
   if (!st.isAwake) {
     // Deep sleep: only the wake triggers break the silence.
@@ -472,8 +479,9 @@ async function dispatchVoiceCommand(txt) {
   if (!canRespond) return; // not facing + no wake word + no clap → ignored
 
   // 1. Wake word (already awake → just a ping)
-  if (isWake) {
+  if (pureWakeOnly) {
     playHudTone('wake');
+    await speakReact('wake_ping', 'يوسف ناداك بالاسم بس — رد بالمصري بعفوية في 4 كلمات', '', lang);
     return;
   }
   // 2. Vision (hidden camera + gestures)

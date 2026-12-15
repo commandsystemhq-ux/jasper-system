@@ -6,7 +6,7 @@ import { useJasperStore } from '../stores/useJasperStore.js';
 import { speakText, speechSummary, enrollCapsule } from '../hooks/useVoice.js';
 
 function VoiceEnrollCapsule() {
-  const { lang, voiceEnrolled, setVoiceEnrolled, faceEnrolled, setFaceEnrolled, addToast } = useJasperStore();
+  const { lang, voiceEnrolled, setVoiceEnrolled, faceEnrolled, setFaceEnrolled, voiceLockBypass, toggleVoiceLock, addToast } = useJasperStore();
   const [recording, setRecording] = useState(false);
   const [progress, setProgress] = useState(0);
   const enrolled = voiceEnrolled === true;
@@ -47,6 +47,17 @@ function VoiceEnrollCapsule() {
           >
             {lang === 'ar' ? 'إعادة التسجيل' : 'Re-record'}
           </button>
+            <button
+              type="button"
+              onClick={toggleVoiceLock}
+              className={`text-[11px] px-2.5 py-1.5 rounded-lg border transition cursor-pointer ${voiceLockBypass
+                ? 'border-amber-500/60 text-amber-300 bg-amber-500/15'
+                : 'border-emerald-500/40 text-emerald-300/90 bg-black/40 hover:border-emerald-400'}`}
+            >
+              {voiceLockBypass
+                ? (lang === 'ar' ? '🔓 اختبار مفتوح (يسمع الكل)' : '🔓 Test Mode (Open)')
+                : (lang === 'ar' ? '🔒 القفل مفعّل (يوسف فقط)' : '🔒 Locked (Youssef)')}
+            </button>
         </>
       ) : (
         <button

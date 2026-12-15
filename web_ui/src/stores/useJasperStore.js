@@ -141,6 +141,24 @@ export const useJasperStore = create((set, get) => ({
   voiceState: 'idle',         // 'idle' | 'listening' | 'thinking' | 'speaking'
   // ── Voice Lock: Youssef's REAL voiceprint (null=unknown, true/false from server) ──
   voiceEnrolled: null,
+  voiceLockBypass: false,
+  toggleVoiceLock: async () => {
+    const { apiUrl, apiKey, voiceLockBypass, addToast, lang } = get();
+    const nextBypass = !voiceLockBypass;
+    set({ voiceLockBypass: nextBypass });
+    if (apiUrl) {
+      try {
+        await fetch(`${apiUrl}/api/voice/lock`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+          body: JSON.stringify({ locked: !nextBypass }),
+        });
+      } catch {}
+    }
+    addToast('info', nextBypass
+      ? (lang === 'ar' ? 'وضع الاختبار: يسمع الجميع بدون قفل' : 'Test mode: voice lock bypassed')
+      : (lang === 'ar' ? 'تم تفعيل قفل البصمة ليوسف فقط' : 'Voice lock enabled (Youssef only)'));
+  },
   setVoiceEnrolled: (voiceEnrolled) => set({ voiceEnrolled }),
   // ── Face Lock: Youssef's REAL faceprint (gaze wake only for the owner) ──
   faceEnrolled: false,
@@ -162,6 +180,13 @@ export const useJasperStore = create((set, get) => ({
       if (r.ok) {
         const d = await r.json();
         set({ faceEnrolled: !!d.enrolled });
+      }
+    } catch {}
+    try {
+      const r = await fetch(`${apiUrl}/api/voice/lock`, { headers: { 'x-jasper-key': apiKey } });
+      if (r.ok) {
+        const d = await r.json();
+        set({ voiceLockBypass: !d.locked });
       }
     } catch {}
   },
@@ -245,9 +270,26 @@ export const useJasperStore = create((set, get) => ({
     const st = get();
     if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') return; // already waking
     if (st.cinemaPhase === 'awake') { playHudTone('wake'); return; }
-    const line = st.lang === 'ar' ? 'أهلاً بك يا سيدي.' : 'Welcome, sir.';
+    let liveGreeting = st.lang === 'ar' ? 'منور يا يوسف، أنا سامعك.' : 'Ready when you are, Youssef.';
+    if (st.apiUrl) {
+      fetch(`${st.apiUrl}/api/react`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': st.apiKey },
+        body: JSON.stringify({
+          event: 'wake',
+          context: 'يوسف لسه صحّى النظام دلوقتي — رحب بيه بعفوية مصريّة مختلفة في كل مرة، من غير يا سيدي أو sir',
+          mood: st.mood || 'serious',
+          lang: st.lang || 'ar',
+        }),
+      }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+        if (d && d.text) {
+          liveGreeting = d.text;
+          get().setLiveLine(d.text);
+        }
+      }).catch(() => {});
+    }
     st.setWakeSource(source);
-    st.setLiveLine(line);
+    st.setLiveLine(liveGreeting);
     st.setCinemaPhase('rising');
     playHudTone('wake');
     setTimeout(() => get().setCinemaPhase('bloom'), 500);
@@ -256,7 +298,7 @@ export const useJasperStore = create((set, get) => ({
       s.setCinemaPhase('awake');
       s.setAwake(true);
       s.setReactorState('idle');
-      voiceSpeak(line, s.lang); // inhale pulse + voice live inside the engine
+      voiceSpeak(liveGreeting, s.lang);
     }, 1400);
   },
   /** Deep sleep: pitch-black screen + the tiny breathing dot. */

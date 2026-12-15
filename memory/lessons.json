@@ -41,5 +41,9 @@
   {
     "topic": "general",
     "lesson": "[success] Chatterbox Egyptian TTS (المحرك الوحيد) — AliAbdallah/egyptian-arabic-tts-chatterbox فوق ChatterboxMultilingualTTS. يعمل في .venv_chatter المعزول (torch 2.6.0+cu124 + chatterbox-tts 0.1.7) عبر خادم دائم JSON-line (tts_chatterbox.py --serve) عشان الموديل يفضل ساخن. voice_pipeline.TTS بيشغّل subprocess دائم (بدون edge-tts fallback). الأداء: أول call ~20s (تشغيل+تحميل)، الـ hot calls 1.5-4s (RTF ~0.65-0.71). التفريغ بـ faster-whisper أكّد النطق: \"أربعين جيجا بايت\" و\"تسعة وستين درجة\" و\"مية في المية\" و\"إل فورتي إس\" — كلهم صح. normalize_for_egyptian_tts بيحوّل L40S→إل فورتي إس, 40GB→أربعين جيجا بايت, 100%→مية في المية, 69°C→تسعة وستين درجة. موديل عام بدون HF_TOKEN."
+  },
+  {
+    "topic": "general",
+    "lesson": "[success] 2026-12-14: Live Execution Terminal Drawer + Job-not-found suppression + mood TECH_LOCK deployed (commit 996f9c6). Key patterns: (1) terminal drawer in CommandCenter: terminalOpen state, auto-open on send/activeJobs, reactor shrink via wrapper div with width/height transition + size=\"100%\", min-h-[calc(100vh-104px)] instead of overflow-hidden to avoid top clipping; (2) server returns {\"done\":true,\"reply\":\"Job not found\",\"steps\":[]} when job lost — guard BEFORE jd.done check in polling loop AND in WS chat_done; keep steps/text if present else polite resend message; (3) moodEngine: hard TECH_LOCK gate (ar substring + en word-boundary regex to avoid 'ui' matching 'build') returns 'serious' before scoring — casual words like 'يلا' can never override work context. Playwright: 0 console errors, DeepSleepScene start screen intact."
   }
 ]

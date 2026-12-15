@@ -601,7 +601,7 @@ class TTS:
             try:
                 with tempfile.NamedTemporaryFile(suffix=".wav", dir=tmp_dir, delete=False) as tf:
                     tmp_path = tf.name
-                model.synthesize(text, speaker=self.SPEAKER, normalize=True, output=tmp_path)
+                model.synthesize(text, speaker=self.SPEAKER, normalize=True, num_step=16, output=tmp_path)
                 return Path(tmp_path).read_bytes()
             finally:
                 if tmp_path:
@@ -699,6 +699,26 @@ class VoicePipeline:
             self.biometrics.ensure_self_voiceprint()
         except Exception as e:
             print(f"[Biometrics] self-voiceprint self-heal skipped: {e}")
+
+
+    def prewarm(self) -> None:
+        """Warm TTS, STT, and Biometrics into L40S VRAM at server boot."""
+        t0 = time.perf_counter()
+        try:
+            self.biometrics._load()
+        except Exception as e:
+            print(f"[Prewarm] Biometrics skipped: {e}", flush=True)
+        try:
+            self.tts._synth_wav_sync("تمام")
+            print(f"[Prewarm] VoiceTut-TTS ready ({time.perf_counter()-t0:.1f}s)", flush=True)
+        except Exception as e:
+            print(f"[Prewarm] TTS skipped: {e}", flush=True)
+        try:
+            t1 = time.perf_counter()
+            self.stt.transcribe(np.zeros(8000, dtype=np.float32), 16000)
+            print(f"[Prewarm] QwenCleo-ASR ready ({time.perf_counter()-t1:.1f}s)", flush=True)
+        except Exception as e:
+            print(f"[Prewarm] STT skipped: {e}", flush=True)
 
     # ── Fast speaker check (Barge-In) ───────────────────────────────────────
     def check_speaker_fast(self, audio: np.ndarray, sr: int = 16000) -> dict:

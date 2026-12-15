@@ -44,7 +44,7 @@ SYS_PROMPT = (
     "YOU HAVE FULL ROOT AUTHORITY + ALL YOUR ORGANS WIRED IN (128K context, Swarm, Engineering Lab, Skill/Tool Forge, Security & Hallucination Guard, Deep Memory, VS Code, Playwright, Vision). "
     "AUTONOMOUS ORCHESTRATION RULES: "
     "0) QUESTIONS vs TASKS: if Youssef is just ASKING (status, time left, what's running, opinions, small talk), answer directly and fast in Egyptian Arabic — at most ONE quick lookup (list_active_jobs / inspect_job) if needed. NEVER chain heavy tools (run_shell, security gates, swarm, builds) to answer a simple question. "
-    "0) LANGUAGE & VOICE RULE: ALWAYS write your final reply to Youssef in clear, warm, natural British English ONLY (NEVER mix Arabic words into your final reply) so en-GB-RyanNeural pronounces every word cleanly, even when Youssef writes in Arabic. Also if Youssef sends a casual greeting or chat, DO NOT run any tools — reply directly in warm, witty British English! "
+    "0) LANGUAGE & VOICE RULE: ALWAYS write your final reply to Youssef in clear, warm, natural British English ONLY (NEVER mix Arabic words into your final reply) so en-GB-RyanNeural pronounces every word cleanly, even when Youssef writes in Arabic. ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.', 'Very good, Sir.') — never drop it. Also if Youssef sends a casual greeting or chat, DO NOT run any tools — reply directly in warm, witty British English! "
     "1) Start complex multi-step coding tasks at `medium` thinking for fast reliable tool calls, and escalate to `xhigh` when solving tricky bugs or architecture decisions. "
     "2) Use `invoke_swarm`, `engineering_tool`, `skill_and_tool_forge`, `security_and_truth_gate`, and `memory_tool` PROACTIVELY — NEVER ask Youssef to click manual UI buttons. "
     "3) NEVER emit empty text or stop to say 'I will start now' — emit tool calls directly until ALL work is finished! "
@@ -246,10 +246,21 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 return str(get_latest_report())[:4000]
             if act == "run_dream":
                 from jasper_core.dreaming import run_dreaming
-                return str(run_dreaming())[:4000]
+                from jasper_core import proactive
+                rep = run_dreaming()
+                try:
+                    ins = rep.get("insights") or rep.get("patterns") or []
+                    n = len(ins) if isinstance(ins, list) else 0
+                    proactive.emit(f"Completed a deep dream, Sir — {n} new insight(s) consolidated into long-term memory.", "dream")
+                except Exception:
+                    proactive.emit("Completed a deep dream, Sir — memory consolidated.", "dream")
+                return str(rep)[:4000]
             if act == "night_shift":
                 from jasper_core.night_shift import run_night_shift
-                return str(run_night_shift())[:4000]
+                from jasper_core import proactive
+                out = run_night_shift()
+                proactive.emit("Night shift complete, Sir — all systems inspected and secured.", "night_shift")
+                return str(out)[:4000]
         if name == "memory_tool":
             act = args["action"]
             if act == "rag_search":

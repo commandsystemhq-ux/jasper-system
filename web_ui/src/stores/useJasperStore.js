@@ -129,6 +129,10 @@ export const useJasperStore = create((set, get) => ({
   visionActive: true,
   // ── Live audio level (0..1) from the Web Audio AnalyserNode — drives the Arc Reactor ──
   audioLevel: 0,
+  // ── Live Heard Transcript: what the SERVER just heard (proves the mic works) ──
+  heardText: '',
+  heardAt: 0,
+  setHeardText: (heardText) => set({ heardText, heardAt: heardText ? Date.now() : 0 }),
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
   // ── True multi-tasking: live background jobs (chat + mic stay UNLOCKED while they run) ──
   activeJobs: [],
@@ -192,7 +196,7 @@ export const useJasperStore = create((set, get) => ({
       }
     } catch {}
   },
-  messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u064a\u0648\u0633\u0641! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
+  messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u0633\u064a\u062f\u064a! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
   systemStats: { ram_pct: null, load_1m: null, gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
   sharedMemories: [{ id: 1, date: '2026-12-13', kind: 'milestone', text: 'NVIDIA L40S 48GB Active' }],
@@ -280,10 +284,10 @@ export const useJasperStore = create((set, get) => ({
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     // Time-aware fallbacks — a wrong "Good morning" at night is impossible now.
     const TOD_FALLBACK = {
-      morning: 'Good morning, Youssef. Ready when you are.',
-      afternoon: 'Good afternoon, Youssef. Ready when you are.',
-      evening: 'Good evening, Youssef. Ready when you are.',
-      night: 'It is late, Youssef. I am ready when you are.',
+      morning: 'Good morning, Sir. Ready when you are.',
+      afternoon: 'Good afternoon, Sir. Ready when you are.',
+      evening: 'Good evening, Sir. Ready when you are.',
+      night: 'It is late, Sir. I am ready when you are.',
     };
     let chosenGreeting = TOD_FALLBACK[tod];
     const reactReq = st.apiUrl

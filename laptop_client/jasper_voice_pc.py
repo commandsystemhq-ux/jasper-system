@@ -17,7 +17,7 @@ JASPER_SERVER_URL = os.getenv("JASPER_SERVER_URL", "http://127.0.0.1:11434/api/c
 JASPER_MODEL = os.getenv("JASPER_MODEL", "jasper-brain")
 COMMAND_CENTER_URL = os.getenv("JASPER_WEB_URL", "https://jas.command-system.online/#/")
 JASPER_TTS_URL = os.getenv("JASPER_TTS_URL", "https://jas.command-system.online/api/tts")
-WAKE_WORD = "جاسبر"
+WAKE_WORD = "Jarvis"  # clap + "Jarvis" (or "جاسبر") wakes the desktop
 SR = 16000
 
 # One mic at a time: the interactive loop and the WakeDaemon share the input device.
@@ -45,10 +45,10 @@ def _play_mp3(path: str):
         os.startfile(path)  # على Windows يفتحها فوراً لو pygame مش متثبتة
 
 def speak_out(text: str):
-    """نطق بصوت Mohammed المحلي (VoiceTut-TTS على السيرفر) — fallback edge-tts."""
+    """Speak with the pure British baritone (en-GB-RyanNeural) — the official J.A.R.V.I.S. voice."""
     out_mp3 = os.path.join(tempfile.gettempdir(), "jasper_pc_reply.mp3")
     try:
-        r = requests.post(JASPER_TTS_URL, json={"text": text, "lang": "ar", "voice": "Mohammed"}, timeout=30)
+        r = requests.post(JASPER_TTS_URL, json={"text": text, "lang": "en", "voice": "en-GB-RyanNeural"}, timeout=30)
         if r.ok and r.content:
             with open(out_mp3, "wb") as f:
                 f.write(r.content)
@@ -56,8 +56,8 @@ def speak_out(text: str):
             return
     except Exception:
         pass
-    # Fallback: edge-tts (صوت شاكر المصري)
-    asyncio.run(edge_tts.Communicate(text, "ar-EG-ShakirNeural").save(out_mp3))
+    # Fallback: edge-tts (pure British baritone)
+    asyncio.run(edge_tts.Communicate(text, "en-GB-RyanNeural").save(out_mp3))
     _play_mp3(out_mp3)
 
 class WakeDaemon:
@@ -82,10 +82,10 @@ class WakeDaemon:
             return
         print(f"✅ Wake confirmed ({check['matched_mood']} | score={check['score']})")
         webbrowser.open(COMMAND_CENTER_URL)
-        speak_out("أنا هنا يا أستاذ يوسف، اتفضل.")
+        speak_out("At your service, Sir.")
 
     def run(self):
-        print(f"👂 WakeDaemon active — تسقيفة + '{WAKE_WORD}' يفعّل جاسبر")
+        print(f"👂 WakeDaemon active — clap + 'Jarvis' (or 'جاسبر') wakes J.A.R.V.I.S.")
         while not self._stop.is_set():
             if rec_lock.locked():
                 self._stop.wait(0.5)  # interactive loop is recording — don't fight for the mic
@@ -131,7 +131,7 @@ def main():
     daemon = WakeDaemon(auth, whisper)
     threading.Thread(target=daemon.run, daemon=True).start()
 
-    print(f"\n🟢 JASPER مستعد على اللابتوب! (اضغط Enter للتكلم، أو اكتب q للخروج)")
+    print(f"\n🟢 J.A.R.V.I.S. ready on the laptop! (Press Enter to speak, or type q to quit)")
 
     while True:
         cmd = input("\n[Enter للتكلم | q للخروج]: ").strip().lower()
@@ -154,7 +154,7 @@ def main():
         r = requests.post(JASPER_SERVER_URL, json={
             "model": JASPER_MODEL,
             "messages": [
-                {"role": "system", "content": "أنت جاسبر مساعد يوسف. رد بالمصري باختصار وبدون رموز."},
+                {"role": "system", "content": "You are J.A.R.V.I.S., Youssef's elite British AI butler. Address him as 'Sir' with calm, precise British English. Be concise, no symbols."},
                 {"role": "user", "content": text}
             ],
             "think": False, "stream": False

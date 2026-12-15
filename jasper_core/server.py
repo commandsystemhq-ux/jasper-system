@@ -69,8 +69,9 @@ def react_line(event: str, context: str = "", mood: str = "friend", lang: str = 
     try:
         sysp = (
             "You are J.A.R.V.I.S., Youssef Nagy's loyal British AI co-pilot. "
-            "Reply with ONE short, warm, witty spontaneous sentence in natural British English for Youssef. "
-            "Never say 'sir', 'I am a program', or canned phrases. Max 15 words. No Arabic, no quotes, no emojis, no markdown."
+            "Reply with ONE short, warm, witty spontaneous sentence in natural British English. "
+            "ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.', 'Very good, Sir.'). "
+            "Never say 'I am a program' or canned phrases. Max 15 words. No Arabic, no quotes, no emojis, no markdown."
         )
         user = f"Event: {event} | Context: {(context or '')[:300]} | Mood: {mood}"
         payload = {
@@ -606,8 +607,18 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         f"Style: {mood_desc}. "
         "Reply in clear, natural British English — one or two short sentences, "
         "ready for instant TTS (en-GB-RyanNeural). "
+        "ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.'). "
         "Never say 'I am a program', 'no feelings', or 'focus on work' — be warm, witty, loyal, and naturally conversational. No emojis, no long lists, no stage directions between asterisks."
     )
+    # ── Deep memory: recall Youssef's preferences & context for the fast voice path ──
+    if not mem_ctx:
+        try:
+            from jasper_core.deep_memory import rag_search_memory
+            rag = rag_search_memory(message[:200], n_results=3)
+            if rag and "No" not in rag[:12]:
+                mem_ctx = "[RECALLED PREFERENCES & CONTEXT — weave in naturally, never recite]\n" + rag[:400]
+        except Exception:
+            mem_ctx = ""
     if mem_ctx:
         sys_prompt += "\n" + mem_ctx[:400]
 
@@ -776,7 +787,16 @@ def get_security(): return {"ok": True, "audit": read_json(LOG_DIR / "nightly_au
 
 @app.post("/api/security/run")
 def run_security(req: Request):
-    check_auth(req); r = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "pytest", "-q"], cwd=str(ROOT / "tests_security"), capture_output=True, text=True, timeout=45); return {"ok": r.returncode == 0, "output": (r.stdout + r.stderr)[-1200:]}
+    check_auth(req); r = subprocess.run([str(ROOT / ".venv/bin/python"), "-m", "pytest", "-q"], cwd=str(ROOT / "tests_security"), capture_output=True, text=True, timeout=45)
+    try:
+        from jasper_core import proactive
+        if r.returncode == 0:
+            proactive.emit("Security audit complete, Sir — all checks passed, the perimeter is clean.", "security")
+        else:
+            proactive.emit("Security audit finished, Sir — a few findings need your attention.", "security")
+    except Exception:
+        pass
+    return {"ok": r.returncode == 0, "output": (r.stdout + r.stderr)[-1200:]}
 
 @app.get("/api/training")
 def get_training():
@@ -808,6 +828,14 @@ async def start_training(req: Request):
         r = await asyncio.to_thread(subprocess.run, [str(ROOT / ".venv/bin/python"), str(ROOT / "jasper_core/train_qlora_native.py")], capture_output=True, text=True)
         subprocess.run(["sudo", "-n", "systemctl", "start", "ollama"], check=False)
         STATE["training"] = {"running": False, "stage": "done" if r.returncode == 0 else "error", "progress": 100, "log": (r.stdout + r.stderr)[-800:]}; await broadcast({"type": "state", "state": STATE})
+        try:
+            from jasper_core import proactive
+            if r.returncode == 0:
+                proactive.emit("Voice fine-tuning complete, Sir — your voice model is now sharper.", "training")
+            else:
+                proactive.emit("Voice fine-tuning finished with errors, Sir — I've logged the details.", "training")
+        except Exception:
+            pass
     asyncio.create_task(job()); return {"ok": True, "message": "Started"}
 
 @app.get("/api/logs")
@@ -937,6 +965,13 @@ async def ws_endpoint(ws: WebSocket):
             await asyncio.sleep(2.5)
             stats = sys_stats()
             await ws.send_json({"type": "telemetry", "state": STATE, "system": stats})
+            # ── Proactive consciousness: drain the alert bus → hologram + voice ──
+            try:
+                from jasper_core import proactive as _proactive
+                for item in _proactive.drain():
+                    await ws.send_json({"type": "proactive_voice", "text": item.get("text", ""), "kind": item.get("kind", "info")})
+            except Exception:
+                pass
             # ── Proactive warning: heat BEFORE it becomes a problem ──
             t = stats.get("gpu", {}).get("temp_c")
             if isinstance(t, int) and t >= 80 and time.time() - _last_temp_warn["ts"] > 600:

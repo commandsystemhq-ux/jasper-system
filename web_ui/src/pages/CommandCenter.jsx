@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from 'react';
 import { Send, Terminal, Fingerprint, X } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';
+import { SpatialHud } from '../components/SpatialHud.jsx';
 import { DeepSleepScene, WakeBloom, TypewriterLine } from '../components/CinematicOverlays.jsx';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { speakText, speechSummary, enrollCapsule } from '../hooks/useVoice.js';
@@ -179,41 +180,41 @@ export default function CommandCenter() {
     }
   };
 
-  // Reactor shrinks smoothly while the drawer is open; the page uses min-h
-  // (scrollable) instead of overflow-hidden so the reactor is NEVER clipped.
-  const reactorSize = terminalOpen ? 'min(26vw, 20vh, 190px)' : 'min(46vw, 38vh, 400px)';
+  // The holo-bridge (360° ring + telemetry arcs + holo cards) shrinks smoothly
+  // while the drawer is open; the page uses min-h (scrollable) so nothing clips.
+  const hudSize = terminalOpen ? 'min(42vw, 36vh, 320px)' : 'min(74vw, 62vh, 560px)';
 
   return (
     <div className={`min-h-[calc(100vh-104px)] flex flex-col items-center gap-4 px-4 py-4 ${terminalOpen ? 'justify-start' : 'justify-center'}`}>
-      <div
-        className="relative shrink-0"
-        style={{
-          width: reactorSize,
-          height: reactorSize,
-          transition: 'width 550ms cubic-bezier(0.22, 1, 0.36, 1), height 550ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-      >
+      <SpatialHud size={hudSize}>
         <ArcReactor
           size="100%"
           talking={voiceState === 'speaking' || activeJobs.length > 0}
           inhale={inhale}
         />
-      </div>
+      </SpatialHud>
 
       <TypewriterLine text={liveLine} active={voiceLive} />
 
-      {/* ── Live Execution Terminal Drawer ─────────────────────────────── */}
+      {/* ── Holographic Glass Execution Stream ─────────────────────────── */}
       {terminalOpen && (
         <div className="w-full max-w-3xl">
-          <div className="rounded-xl border border-zinc-800 bg-black/85 backdrop-blur-md shadow-[0_10px_40px_rgba(0,0,0,0.55)] overflow-hidden">
-            <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-zinc-800 bg-zinc-950/90">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500/70" />
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400/70" />
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/70" />
-              <Terminal className="w-3.5 h-3.5 accent-text ms-2.5" />
-              <span className="font-mono text-[11px] accent-text tracking-wide ms-1.5" dir="ltr">
-                jasper@l40s:~$ live-execution
+          <div
+            className="rounded-xl overflow-hidden backdrop-blur-xl"
+            style={{
+              border: '1px solid color-mix(in srgb, var(--jasper-accent) 55%, transparent)',
+              background: 'linear-gradient(180deg, rgba(4,8,14,0.82), rgba(2,4,8,0.9))',
+              boxShadow: '0 0 34px var(--jasper-glow), inset 0 1px 0 rgba(255,255,255,0.06), inset 0 0 40px rgba(0,0,0,0.4)',
+            }}
+          >
+            {/* glowing top scan-line */}
+            <div className="h-[2px] w-full" style={{ background: 'linear-gradient(90deg, transparent, var(--jasper-accent), transparent)', boxShadow: '0 0 12px var(--jasper-glow)' }} />
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b" style={{ borderColor: 'color-mix(in srgb, var(--jasper-accent) 22%, transparent)' }}>
+              <Terminal className="w-3.5 h-3.5 accent-text" />
+              <span className="font-mono text-[11px] accent-text tracking-[0.18em]" dir="ltr" style={{ fontFamily: 'Orbitron, sans-serif' }}>
+                HOLOGRAPHIC EXECUTION STREAM
               </span>
+              <span className="font-mono text-[10px] text-zinc-500" dir="ltr">jasper@l40s</span>
               <span className={`ms-auto font-mono text-[10px] ${activeJobs.length > 0 ? 'text-emerald-400' : 'text-zinc-500'}`} dir="ltr">
                 {activeJobs.length > 0 ? `● ${activeJobs.length} job${activeJobs.length > 1 ? 's' : ''} running` : '○ idle'}
               </span>

@@ -31,6 +31,28 @@ export const audioBus = { level: 0 };
 // PRIMARY voice for BOTH languages: Ryan (British Oxford) — no pitch shift.
 const TTS_VOICES = { ar: 'en-GB-RyanNeural', en: 'en-GB-RyanNeural' };
 
+/**
+ * getAudioSpectrum — `bins` values (0..1) from the live Web Audio analyser.
+ * Feeds the 360° Audio Spectrum Ring. Returns zeros when no audio is flowing
+ * (the ring then renders a gentle idle breathing wave on top).
+ */
+export function getAudioSpectrum(bins = 96) {
+  const out = new Array(bins).fill(0);
+  if (typeof window === 'undefined') return out;
+  try {
+    if (analyser && freqBuf) {
+      analyser.getByteFrequencyData(freqBuf);
+      const n = freqBuf.length;
+      for (let i = 0; i < bins; i += 1) {
+        const idx = Math.floor((i / bins) * n * 0.72);
+        out[i] = freqBuf[idx] / 255;
+      }
+      return out;
+    }
+  } catch {}
+  return out;
+}
+
 // ─── Text cleaning: human speech only (no Markdown/tables/emoji) ─────────────
 const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2049}\u{20E3}]/gu;
 
@@ -86,6 +108,7 @@ let levelFrame = 0;
 let currentAudio = null;
 let currentCleanup = null;   // cleanup fn of the active TTS (revoke URL + finish)
 let echoGateUntil = 0;       // half-duplex safety: ignore mic tail right after TTS
+let streamAbort = false;     // Barge-In kill switch for the streaming TTS loop
 
 // ── Full-duplex mic engine state ────────────────────────────────────────────
 let micStream = null;
@@ -103,7 +126,7 @@ let utteranceBusy = false;
 let noiseFloor = 0.004;
 
 const SPEECH_THRESHOLD_MIN = 0.005;
-const END_OF_UTTERANCE_MS = 400;   // silence that ends a sentence (lightning-fast capture)
+const END_OF_UTTERANCE_MS = 750;   // silence that ends a sentence (never cut Youssef mid-sentence)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
 
@@ -168,6 +191,115 @@ function voiceLiveOff() {
   s.setLiveLine('');
 }
 
+// ─── Fast streaming TTS (الصوت يسبق الضوء) ────────────────────────────────────
+// /api/tts/stream yields NDJSON lines, one base64 MP3 chunk per sentence.
+// We play each chunk the instant it arrives → first audio in ~350ms, and the
+// rest keeps flowing while the GPU synthesizes it (no full-text wait).
+function b64ToBlob(b64, type = 'audio/mpeg') {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+/** Play one MP3 blob through the shared analyser; resolves when it ends. */
+function playMp3Blob(blob) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.playbackRate = 0.96;
+    currentAudio = audio;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      resolve();
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    if (audioCtx) {
+      try {
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const src = audioCtx.createMediaElementSource(audio);
+        const an = getAnalyser();
+        if (an) src.connect(an);
+        src.connect(audioCtx.destination);
+        startLevelLoop();
+      } catch {}
+    }
+    (async () => {
+      try { await audio.play(); }
+      catch {
+        if (audioCtx && audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch {} }
+        await audio.play();
+      }
+    })().catch(finish);
+  });
+}
+
+/**
+ * speakTextStreamed — sentence-by-sentence streaming TTS.
+ * Returns true if at least one chunk was played (success), false to fall back.
+ */
+async function speakTextStreamed(text, lang) {
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) return false;
+  let res;
+  try {
+    res = await fetch(`${apiUrl}/api/tts/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+      body: JSON.stringify({ text, lang: 'en' }),
+    });
+  } catch { return false; }
+  if (!res.ok || !res.body || typeof res.body.getReader !== 'function') return false;
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let playedAny = false;
+  useJasperStore.getState().setVoiceState('speaking');
+  useJasperStore.getState().setLiveLine(text);
+  inhalePulse();
+  voiceLiveOn();
+  try {
+    while (true) {
+      if (streamAbort) break;
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line) continue;
+        let obj;
+        try { obj = JSON.parse(line); } catch { continue; }
+        if (obj.ok && obj.chunk) {
+          const blob = b64ToBlob(obj.chunk, 'audio/mpeg');
+          playedAny = true;
+          await playMp3Blob(blob);
+          if (streamAbort) break;
+        } else if (!obj.ok) {
+          throw new Error(obj.error || 'tts stream error');
+        }
+        // obj.ok && obj.final → stream complete, loop exits on `done`
+      }
+      if (streamAbort) break;
+    }
+  } finally {
+    try { reader.cancel(); } catch {}
+    stopLevelLoop();
+    if (playedAny) {
+      voiceLiveOff();
+      echoGateUntil = Date.now() + 450;
+    }
+  }
+  return playedAny;
+}
+
 export async function speakText(text, lang = 'en') {
   if (!text) return;
   const clean = cleanForSpeech(text);
@@ -180,6 +312,14 @@ export async function speakText(text, lang = 'en') {
   const { apiUrl, apiKey } = useJasperStore.getState();
   useJasperStore.getState().setVoiceState('speaking');
   useJasperStore.getState().setLiveLine(clean);
+  // ── FAST PATH: stream sentence-by-sentence (first audio in ~350ms) ──
+  streamAbort = false;
+  if (apiUrl && clean.length > 60) {
+    try {
+      const ok = await speakTextStreamed(clean, lang);
+      if (ok) return;
+    } catch {}
+  }
   if (apiUrl) {
     try {
       const res = await fetch(`${apiUrl}/api/tts`, {
@@ -270,6 +410,7 @@ export async function speakText(text, lang = 'en') {
  * Instantly silences JASPER (server TTS or browser fallback).
  */
 export function stopSpeaking() {
+  streamAbort = true; // kill the streaming TTS loop immediately
   const cl = currentCleanup;
   currentCleanup = null;
   if (cl) { try { cl(); } catch {} }
@@ -421,6 +562,8 @@ async function handleUtteranceEnd(startTs) {
     }
     const txt = (d.text || '').trim();
     if (!txt) { useJasperStore.getState().setVoiceState('listening'); return; }
+    // Live Heard Transcript — prove to Youssef, instantly, that the server heard him.
+    useJasperStore.getState().setHeardText(txt);
     useJasperStore.getState().addToast('info', txt);
     await dispatchVoiceCommand(txt); // manages its own voiceState
   } catch {
@@ -517,7 +660,7 @@ async function dispatchVoiceCommand(txt) {
   // 1. Wake word (already awake → just a ping)
   if (pureWakeOnly) {
     playHudTone('wake');
-    await speakReact('wake_ping', 'Yes Youssef, I am listening.', 'en');
+    await speakReact('wake_ping', 'Yes, Sir, I am listening.', 'en');
     return;
   }
   // 2. Vision (hidden camera + gestures)
@@ -542,6 +685,13 @@ async function dispatchVoiceCommand(txt) {
     } else {
       window.location.hash = '#/';
     }
+    return;
+  }
+  // 3.5 Design / 3D projection — voice → CadQuery/engineering_tool → hologram workshop
+  if (detectDesign3D(txt)) {
+    openHologram('workshop');
+    playHudTone('ping');
+    await speakReact('design_3d', lang === 'ar' ? 'أجلب المجسم ثلاثي الأبعاد الآن يا سيدي' : 'Bringing up the 3D model now, Sir', lang);
     return;
   }
   // 4. Open hologram
@@ -586,6 +736,22 @@ function detectHologramOpen(txt) {
   }
   return null;
 }
+function detectDesign3D(txt) {
+  const l = txt.toLowerCase();
+  // Strong phrases (always trigger)
+  const strong = [
+    'bring up the bracket', 'bring up the model', 'bring up the 3d',
+    'design a drone', 'drone arm', 'ورشة التصميم', 'ورشة الهولوغرام',
+    'open the workshop', 'افتح الورشة', 'افتح ورشة',
+  ];
+  if (strong.some((k) => l.includes(k))) return true;
+  // Otherwise require a design VERB + a 3D NOUN (avoids "3 days off", "I'm a cad")
+  const verbs = ['design', 'model', 'simulate', 'simulation', 'bring up', 'build', 'render', 'تصميم', 'محاكاة', 'مجسم', 'اعمل'];
+  const nouns = ['3d', 'threed', 'cad', 'drone', 'bracket', 'arm', 'model', 'drone arm'];
+  const hasVerb = verbs.some((v) => l.includes(v));
+  const hasNoun = nouns.some((n) => new RegExp(`\\b${n}\\b`).test(l));
+  return hasVerb && hasNoun;
+}
 function detectHologramClose(txt) {
   const l = txt.toLowerCase();
   return l.includes('اقفل') || l.includes('أغلق') || l.includes('اقفل الهولوغرام') ||
@@ -600,6 +766,7 @@ export function reactLine(kind, lang = 'ar') {
     vision_on:      { ar: 'الرؤية مفعّلة', en: 'Vision enabled' },
     vision_off:     { ar: 'الرؤية متوقفة', en: 'Vision stopped' },
     sleep:          { ar: 'نوم طارئ', en: 'Emergency sleep' },
+    design_3d:      { ar: 'أجلب المجسم ثلاثي الأبعاد الآن يا سيدي', en: 'Bringing up the 3D model now, Sir' },
   };
   return (lines[kind] && lines[kind][lang]) || (lines[kind] && lines[kind].ar) || '';
 }
@@ -631,7 +798,7 @@ export function briefingLines(b, lang = 'ar') {
   if (b.jobs && b.jobs.running > 0) out.push(ar ? `عندي ${b.jobs.running} مهمة شغالة في الخلفية.` : `${b.jobs.running} job(s) running in the background.`);
   if (b.memory && b.memory.recent && b.memory.recent.length) out.push(ar ? `آخر حاجة حفظتها: ${b.memory.recent[0].text}` : `Last memory: ${b.memory.recent[0].text}`);
   if (b.security && b.security.last_scan) out.push(ar ? `آخر فحص أمان: ${b.security.last_scan}.` : `Last security scan: ${b.security.last_scan}.`);
-  if (!out.length) out.push(ar ? 'كل حاجة تمام يا يوسف، جاهز لأي أمر.' : 'All clear, Youssef. Ready for orders.');
+  if (!out.length) out.push(ar ? 'كل حاجة تمام يا سيدي، جاهز لأي أمر.' : 'All clear, Sir. Ready for orders.');
   return out;
 }
 

@@ -271,7 +271,7 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         if isinstance(audio, np.ndarray) and audio.size > 0:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
-            if rms < 0.004:
+            if rms < 0.0022:
                 return {"text": "", "language": language or "en", "language_probability": 0.0, "duration": 0.0}
         segments, info = model.transcribe(
             audio,

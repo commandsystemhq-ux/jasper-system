@@ -692,6 +692,7 @@ class VoicePipeline:
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
+        self.lock_enabled = True  # False = open test mode (keeps anti-echo)
         self._sr = 16000
         # Self-heal the anti-echo double-lock: if the negative voiceprint was
         # ever deleted (cleanup / fresh deploy), rebuild it from reference_audio.wav.
@@ -728,6 +729,8 @@ class VoicePipeline:
         Youssef → verified=True (stop JASPER), stranger/echo → verified=False
         (silently ignore, JASPER keeps talking).
         """
+        if not self.lock_enabled:
+            return {"verified": False, "enrolled": self.biometrics.is_enrolled(), "fast": True, "bypass": True}
         if not self.biometrics.is_enrolled():
             return {"verified": False, "enrolled": False, "fast": True, "reason": "not_enrolled"}
         bio = self.biometrics.verify(audio, sr, auto_enroll=False)
@@ -806,7 +809,7 @@ class VoicePipeline:
         barge_in = False
 
         if not gate["open"]:
-            if self.biometrics.is_enrolled():
+            if self.lock_enabled and self.biometrics.is_enrolled():
                 bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
                 if not bio["verified"]:
                     self._log_rejection(bio)
@@ -816,7 +819,7 @@ class VoicePipeline:
             else:
                 return {"ok": False, "stage": "echo_gate", **gate}
         else:
-            if self.biometrics.is_enrolled():
+            if self.lock_enabled and self.biometrics.is_enrolled():
                 bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
                 if not bio["verified"]:
                     self._log_rejection(bio)

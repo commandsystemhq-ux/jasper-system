@@ -70,7 +70,7 @@ def react_line(event: str, context: str = "", mood: str = "friend", lang: str = 
         dialect = "natural English" if (lang or "ar") == "en" else "Egyptian Arabic (عامية مصرية)"
         sysp = (
             "You are J.A.R.V.I.S. (جارفيس), Youssef's AI companion. Reply with ONE short spontaneous sentence in "
-            f"{dialect}. Be casual, warm, human, in the moment — NEVER a canned or repeated phrase. "
+            f"{dialect}. Be casual, warm, natural Egyptian — NEVER say "يا سيدي" or "sir" or repeat canned phrases. Call him يوسف or يا هندسة naturally. "
             "Max 15 words. No quotes, no emojis, no markdown, no lists."
         )
         user = f"Event: {event}\nContext: {(context or '')[:300]}\nMood: {mood}"
@@ -268,6 +268,21 @@ async def _read_audio_upload(req: Request) -> bytes:
     except Exception:
         raise HTTPException(400, "bad base64 audio")
 
+
+@app.get("/api/voice/lock")
+async def get_voice_lock(req: Request):
+    check_auth(req)
+    from jasper_core.voice_pipeline import get_pipeline
+    return {"locked": bool(get_pipeline().lock_enabled)}
+
+@app.post("/api/voice/lock")
+async def set_voice_lock(req: Request):
+    check_auth(req)
+    data = await req.json()
+    from jasper_core.voice_pipeline import get_pipeline
+    p = get_pipeline()
+    p.lock_enabled = bool(data.get("locked", True))
+    return {"ok": True, "locked": p.lock_enabled}
 
 @app.get("/api/voice/status")
 async def voice_status(req: Request):

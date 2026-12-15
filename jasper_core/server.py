@@ -421,8 +421,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         "ممنوع الرموز التعبيرية الكثيرة أو القوائم الطويلة أو وصف حركات بين نجمتين."
     )
     if mem_ctx:
-        sys_prompt += "
-" + mem_ctx[:400]
+        sys_prompt += "\n" + mem_ctx[:400]
 
     msgs = [{"role": "system", "content": sys_prompt}] + history + [{"role": "user", "content": message}]
     r = requests.post(

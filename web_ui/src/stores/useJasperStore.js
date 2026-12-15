@@ -107,7 +107,7 @@ function settleJobNotFound(set, get, jid, lang) {
 }
 
 export const useJasperStore = create((set, get) => ({
-  lang: initLang, mood: initMood, isAwake: false, reactorState: 'sleep',
+  lang: initLang, mood: initMood, isAwake: true, reactorState: 'idle',
   apiUrl: detectApiUrl(),
   apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
   wsConnected: false, paletteOpen: false, voiceEnabled: true, gestureEnabled: false, activeOverlay: null,
@@ -116,8 +116,8 @@ export const useJasperStore = create((set, get) => ({
   //   prewake : a clap was caught → the dot flashes + a thin beam shoots up
   //   rising  : the light mass rises from the bottom to the centre (0.5s, accelerating)
   //   bloom   : white-sky light explosion (rings + sparks), reactor settles
-  //   awake   : the Arc Reactor heart + one clean command line
-  cinemaPhase: 'sleep',
+  //   awake   : the Arc Reactor heart + one clean command line  (DEFAULT landing view)
+  cinemaPhase: 'awake',
   wakeSource: null,      // 'voice' | 'gaze' | 'clap' | 'manual'
   gazeFacing: false,     // Youssef's face is facing the camera (gaze awareness)
   faceDetected: false,   // a face is in frame

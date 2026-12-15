@@ -39,7 +39,7 @@ export const HOLOGRAMS = {
   skills:      { label: { ar: 'ساحة المهارات',  en: 'Skill Forge' },       icon: '✦' },
 };
 
-const DEFAULT_API_URL = 'https://todd-obviously-moderator-villa.trycloudflare.com';
+const DEFAULT_API_URL = 'https://api.command-system.online';
 const DEFAULT_API_KEY = '3736433d44dcdcee19161adc';
 
 function detectApiUrl() {
@@ -53,7 +53,7 @@ function detectApiUrl() {
   const saved = localStorage.getItem('jasper_api_url');
   if (saved) {
     // Ignore stale trycloudflare.com tunnels that differ from the current DEFAULT_API_URL
-    if (saved.includes('trycloudflare.com') && saved !== DEFAULT_API_URL) {
+    if (saved.includes('trycloudflare.com')) {
       localStorage.removeItem('jasper_api_url');
     } else {
       return saved;

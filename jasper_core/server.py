@@ -391,6 +391,25 @@ _NEEDS_TOOLS_RE = _re_fast.compile(
     _re_fast.IGNORECASE,
 )
 
+_JOB_ASK_RE = _re_fast.compile(
+    r"(شغال|المهمة|الوظائف|العمليات|خلصت|باقي|فترة|وقت|job|progress|status|cancel|stop)",
+    _re_fast.IGNORECASE,
+)
+
+def _is_casual_chat(message: str, web_search: bool = False) -> bool:
+    """Smart, lightweight detector: True if the message is casual small-talk
+    (no files/code/commands/search/inspection/deployment/tasks requested).
+    Casual → fast direct path (think=False, no TOOLS, no [PAST DECISIONS])."""
+    msg = (message or "").strip()
+    if not msg or web_search or len(msg) > 160:
+        return False
+    if _NEEDS_TOOLS_RE.search(msg):
+        return False
+    # Active background jobs + user asking about them → full agent (needs job tools).
+    if _JOB_ASK_RE.search(msg) and any(not j.get("done") for j in JOBS.values()):
+        return False
+    return True
+
 def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str]:
     """Sub-second conversational reply using jasper-brain (think=False, keep_alive=-1)."""
     mood_desc = {
@@ -465,9 +484,7 @@ async def chat(body: ChatReq, req: Request):
     check_auth(req)
     # ── Fast Voice Chat Path (<0.5s): runs BEFORE creating any JOBS entry ──
     _msg = (body.message or "").strip()
-    _job_ask = _re_fast.search(r"(شغال|المهمة|الوظائف|العمليات|خلصت|باقي|فترة|وقت|job|progress|status|cancel|stop)", _msg, _re_fast.IGNORECASE)
-    _has_active = any(not j.get("done") for j in JOBS.values())
-    if not body.web_search and len(_msg) <= 160 and not _NEEDS_TOOLS_RE.search(_msg) and not (_has_active and _job_ask):
+    if _is_casual_chat(_msg, body.web_search):
         try:
             fast_reply = await asyncio.to_thread(_fast_voice_chat, _msg, body.mood or STATE.get("mood", "friend"), "")
             if fast_reply:

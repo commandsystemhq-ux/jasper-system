@@ -77,6 +77,33 @@ const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('j
 applyTheme(initLang, initMood);
 let wsRef = null;
 
+/**
+ * settleJobNotFound — the server lost the job (restart / reload / prune).
+ * The raw string "Job not found" is NEVER shown to Youssef:
+ *   • if the message already has steps or real text → keep it, close quietly
+ *   • otherwise → one clear, respectful message asking to resend if needed
+ */
+function settleJobNotFound(set, get, jid, lang) {
+  const cur = get().messages.find((m) => m.id === jid);
+  const hasSteps = !!(cur && Array.isArray(cur.steps) && cur.steps.length > 0);
+  const hasText = !!(cur && typeof cur.text === 'string' && cur.text.length > 0 && !/جاري التنفيذ/.test(cur.text));
+  const polite = lang === 'ar'
+    ? 'انقطع تتبع الجلسة أو تم تحديث السيرفر — أعد إرسال الأمر لو لسه محتاجه.'
+    : 'Session tracking was lost or the server was restarted — resend the command if you still need it.';
+  const finalText = (hasSteps || hasText) ? (cur?.text || polite) : polite;
+  set((s) => {
+    const rest = s.activeJobs.filter((j) => j.id !== jid);
+    return {
+      messages: s.messages.map((m) => (m.id === jid ? { ...m, text: finalText, ts: new Date().toLocaleTimeString().slice(0, 5) } : m)),
+      activeJobs: rest,
+      reactorState: rest.length === 0 ? 'idle' : s.reactorState,
+      voiceState: 'idle',
+      chatLoading: false,
+    };
+  });
+  return finalText;
+}
+
 export const useJasperStore = create((set, get) => ({
   lang: initLang, mood: initMood, isAwake: false, reactorState: 'sleep',
   apiUrl: detectApiUrl(),
@@ -283,15 +310,19 @@ export const useJasperStore = create((set, get) => ({
             messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, steps: [...(m.steps || []), msg.step] } : m),
             activeJobs: s.activeJobs.map((j) => j.id === msg.job_id ? { ...j, last_tool: msg.step?.tool, step_count: (j.step_count || 0) + 1 } : j),
           }));
-          if (msg.type === 'chat_done' && msg.job_id) set((s) => {
-            const rest = s.activeJobs.filter((j) => j.id !== msg.job_id);
-            return {
-              messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m),
-              activeJobs: rest,
-              reactorState: rest.length === 0 ? 'idle' : s.reactorState,
-              voiceState: 'idle',
-            };
-          });
+          if (msg.type === 'chat_done' && msg.job_id) {
+            // ── "Job not found" guard: never surface the raw string ──
+            if (msg.reply === 'Job not found') { settleJobNotFound(set, get, msg.job_id, get().lang); return; }
+            set((s) => {
+              const rest = s.activeJobs.filter((j) => j.id !== msg.job_id);
+              return {
+                messages: s.messages.map((m) => m.id === msg.job_id ? { ...m, text: msg.reply || 'Done.', steps: msg.steps || m.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) } : m),
+                activeJobs: rest,
+                reactorState: rest.length === 0 ? 'idle' : s.reactorState,
+                voiceState: 'idle',
+              };
+            });
+          }
           // ── Proactive voice alert: server improvised the line (think=False) ──
           if (msg.type === 'proactive_voice' && msg.text) {
             get().addToast('info', msg.text);
@@ -342,6 +373,10 @@ export const useJasperStore = create((set, get) => ({
             const jr = await fetch(`${apiUrl}/api/chat/job/${jid}`, { headers: { 'x-jasper-key': apiKey } });
             if (jr.ok) {
               const jd = await jr.json();
+              // ── "Job not found" guard: never surface the raw string ──
+              if (jd.reply === 'Job not found' || jd.error === 'Job not found') {
+                return settleJobNotFound(set, get, jid, lang);
+              }
               if (jd.done) {
                 const finalReply = jd.reply || (lang === 'ar' ? 'تم التنفيذ بنجاح.' : 'Done.');
                 set((s) => {

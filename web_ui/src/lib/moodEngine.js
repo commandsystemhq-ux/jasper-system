@@ -23,6 +23,7 @@ const KEYWORDS = {
       'هندسة', 'تصميم', 'بنية', 'معمارية', 'سيرفر', 'قاعدة بيانات',
       'تدريب', 'نموذج', 'نظام', 'خطة', 'خطة عمل', 'مهمة', 'تنفيذ', 'إصلاح',
       'تحليل', 'قياس', 'اختبار', 'نسخ احتياطي', 'أمان', 'تشفير', 'معماري',
+      'تيرمينال', 'واجهة', 'بناء', 'أمر', 'مشغل', 'تطوير', 'سكريبت',
     ],
     en: [
       'work', 'task', 'urgent', 'project', 'code', 'coding', 'debug', 'bug',
@@ -30,6 +31,7 @@ const KEYWORDS = {
       'equation', 'engineering', 'design', 'architecture', 'api', 'server',
       'database', 'training', 'model', 'build', 'implement', 'refactor',
       'test', 'plan', 'execute', 'analyze', 'measure', 'secure', 'encrypt',
+      'git', 'react', 'python', 'terminal', 'ui', 'command', 'script',
     ],
   },
   friend: {
@@ -82,6 +84,35 @@ const KEYWORDS = {
 };
 
 /**
+ * TECH_LOCK — the HARD technical gate.
+ * If ANY of these work/programming words appears (Arabic or English), the
+ * mood is locked to `serious` (cyan) — a casual word like "يلا" can NEVER
+ * flip a work message to green `friend`.
+ */
+const TECH_LOCK = {
+  ar: [
+    'كود', 'برمجة', 'سيرفر', 'تيرمينال', 'واجهة', 'بناء', 'خطأ', 'أمر',
+    'نشر', 'إصلاح', 'تصحيح', 'مشروع', 'مهمة', 'تنفيذ', 'اختبار', 'معمارية',
+    'بنية', 'هندسة', 'قاعدة بيانات', 'نظام', 'أداء', 'سرعة', 'محاكاة',
+    'معادلة', 'تدريب', 'نموذج', 'تحليل', 'قياس', 'أمان', 'تشفير', 'عاجل',
+    'مهم', 'شغل', 'تطوير', 'سكريبت', 'مشغل',
+  ],
+  en: [
+    'code', 'coding', 'server', 'terminal', 'build', 'fix', 'deploy',
+    'react', 'python', 'git', 'debug', 'bug', 'api', 'database', 'work',
+    'task', 'urgent', 'project', 'optimize', 'performance', 'simulation',
+    'equation', 'engineering', 'architecture', 'training', 'model',
+    'implement', 'refactor', 'test', 'plan', 'execute', 'analyze',
+    'measure', 'secure', 'encrypt', 'ui', 'command', 'script',
+  ],
+};
+
+/** Word-boundary match for English keywords (so "ui" never matches "build"). */
+function hasEnWord(t, kw) {
+  return new RegExp(`\\b${kw}\\b`).test(t);
+}
+
+/**
  * detectMood — returns the best-matching mood for the given text, or null.
  * @param {string} text  Youssef's utterance (voice transcript or typed chat).
  * @param {string} lang  'ar' | 'en' — which keyword list to weight first.
@@ -92,14 +123,26 @@ export function detectMood(text, lang = 'ar') {
   const t = text.toLowerCase().trim();
   if (t.length < 2) return null;
 
+  // ── 0. HARD TECHNICAL LOCK: any work message is ALWAYS serious ──
+  //      "يلا" / "هزار" / any casual word can never override a work context.
+  if (
+    TECH_LOCK.ar.some((kw) => t.includes(kw)) ||
+    TECH_LOCK.en.some((kw) => hasEnWord(t, kw))
+  ) {
+    return 'serious';
+  }
+
   const scores = { serious: 0, friend: 0, philosopher: 0, sarcastic: 0 };
 
   // ── 1. Keyword scoring (both languages, primary lang gets a boost) ──
+  //      serious/work keywords carry extra weight (×3) — work context is a
+  //      stronger signal than casual chatter.
   for (const [mood, lists] of Object.entries(KEYWORDS)) {
     const primary = lists[lang] || lists.ar;
     const secondary = lists[lang === 'ar' ? 'en' : 'ar'] || [];
+    const w = mood === 'serious' ? 3 : 2;
     for (const kw of primary) {
-      if (t.includes(kw.toLowerCase())) scores[mood] += kw.length * 2;
+      if (t.includes(kw.toLowerCase())) scores[mood] += kw.length * w;
     }
     for (const kw of secondary) {
       if (t.includes(kw.toLowerCase())) scores[mood] += kw.length;

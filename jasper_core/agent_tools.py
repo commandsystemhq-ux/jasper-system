@@ -156,6 +156,17 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             return "\n".join(out)
         if name == "run_shell":
             cmd = args["cmd"]
+            # ── HARD GUARDRAIL: NEVER allow OS shutdown / poweroff / reboot ──
+            # Voice (or any) command must be unable to power off or reboot the
+            # L40S host. `systemctl restart jasper-api` (a service restart) is
+            # still allowed — only host-level power actions are blocked.
+            import re as _re_guard
+            if _re_guard.search(
+                r"\b(shutdown|poweroff|reboot|halt)\b|\binit\s+[06]\b|systemctl\s+(poweroff|reboot|halt)\b",
+                cmd, _re_guard.IGNORECASE,
+            ):
+                return ("BLOCKED: I will never power off or reboot the host from a command, Sir. "
+                        "This is a hard safety guardrail — use the UI or a deliberate manual action if you truly need it.")
             if "systemctl restart jasper-api" in cmd:
                 subprocess.Popen("sleep 2 && sudo systemctl restart jasper-api", shell=True)
                 return "COMMAND EXECUTED: Scheduled `sudo systemctl restart jasper-api` in 2s. EXIT=0"
@@ -391,14 +402,35 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
     action_required = _needs_action(user_msg)
-    deadline = time.time() + 900  # Sliding stall guard (resets every step); 4h total cap
-    hard_deadline = time.time() + 14400
+    deadline = time.time() + 3600  # 1h sliding stall guard (resets every step & cooldown)
+    hard_deadline = time.time() + 2000 * 3600  # 2000h ceiling
     def _cancelled():
         return cancel_event is not None and cancel_event.is_set()
     def _cancel_reply():
         return "Stopped the task safely, Sir — I was mid-work and closed it down the moment you asked.", steps
+    def _gpu_temp():
+        try:
+            out = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
+                text=True, timeout=2,
+            ).strip().splitlines()[0]
+            return int(out)
+        except Exception:
+            return None
     try:
-      for _ in range(200):
+      for _ in range(1000):
+        # ── Thermal Guard: pause smoothly at >=80°C until L40S cools <=72°C ──
+        t_gpu = _gpu_temp()
+        if t_gpu is not None and t_gpu >= 80:
+            if cb:
+                cb({"tool": "thermal_pause", "args": {"temp_c": t_gpu}, "result": f"L40S at {t_gpu}°C — cooling below 72°C..."})
+            cool_start = time.time()
+            while not _cancelled() and (time.time() - cool_start) < 180:
+                time.sleep(5)
+                deadline = time.time() + 3600
+                cur_t = _gpu_temp()
+                if cur_t is not None and cur_t <= 72:
+                    break
         if _cancelled():
             return _cancel_reply()
         if time.time() > deadline or time.time() > hard_deadline:
@@ -476,7 +508,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             steps.append(st)
             if cb: cb(st)
             msgs.append({"role": "tool", "content": res})
-            deadline = time.time() + 900
+            deadline = time.time() + 3600
         read_streak = (read_streak + 1) if turn_read_only else 0
         consecutive_failures = (consecutive_failures + 1) if turn_failed else 0
         if consecutive_failures >= 6:
@@ -487,6 +519,6 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             msgs.append({"role": "user", "content": "CIRCUIT BREAKER: 3 consecutive failures (thinking=xhigh). Diagnose root cause and pivot!"})
         elif read_streak >= 8:
             msgs.append({"role": "user", "content": "STOP READING NOW: You have enough context—start patching/writing code IMMEDIATELY."})
-      return "Reached 200-step safety limit.", steps
+      return "Reached 1000-step safety limit.", steps
     finally:
       pass

@@ -187,8 +187,6 @@ export const useJasperStore = create((set, get) => ({
   ownerFaceVerified: false,
   setOwnerFaceVerified: (ownerFaceVerified) => set({ ownerFaceVerified }),
   fetchVoiceStatus: async () => {
-    set({ voiceEnrolled: false, faceEnrolled: false, voiceLockBypass: true });
-    return;
     const { apiUrl, apiKey } = get();
     if (!apiUrl) return;
     try {
@@ -476,7 +474,7 @@ export const useJasperStore = create((set, get) => ({
         // Track it as a live background job — chat & mic stay UNLOCKED while it runs
         get().upsertActiveJob({ id: jid, started_at: Date.now(), step_count: 0, last_tool: null, status: 'running' });
         set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 Executing on L40S...', steps: [], ts: 'LIVE' }] }));
-        for (let i = 0; i < 900; i++) {
+        for (let i = 0; i < 100000; i++) {
           await new Promise((res) => setTimeout(res, 2000));
           const cur = get().messages.find((m) => m.id === jid);
           if (cur && cur.ts !== 'LIVE') return cur?.text || '';

@@ -20,8 +20,8 @@ STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"
 CLIENTS = set()
 JOBS = {}
 # ── Constitution: resource lock (no GPU drain) ───────────────────────────────
-JOB_TIMEOUT_S = 4 * 3600  # 4h ceiling; agent_tools handles genuine per-step stalls
-WS_IDLE_GRACE_S = 120     # no WebSocket client for 2 minutes → stop all jobs
+JOB_TIMEOUT_S = 2000 * 3600  # 2000h ceiling (manual cancel anytime)
+WS_IDLE_GRACE_S = 2000 * 3600  # never kill active jobs if laptop sleeps/tabs disconnect
 WS_STATE = {"cleanup_task": None}
 
 def push_feed(kind: str, text: str):
@@ -303,6 +303,7 @@ async def stt_transcribe(req: Request):
     ctype = (req.headers.get("content-type") or "").lower()
     audio_bytes = b""
     auto_enroll = True
+    owner_face_verified = False
     if "multipart/form-data" in ctype:
         form = await req.form()
         upload = form.get("file")
@@ -312,6 +313,9 @@ async def stt_transcribe(req: Request):
         ae = form.get("auto_enroll")
         if ae is not None:
             auto_enroll = str(ae).lower() in ("1", "true", "yes")
+        ofv = form.get("owner_face_verified")
+        if ofv is not None:
+            owner_face_verified = str(ofv).lower() in ("1", "true", "yes")
     else:
         try:
             data = await req.json()
@@ -325,6 +329,7 @@ async def stt_transcribe(req: Request):
         except Exception:
             raise HTTPException(400, "bad base64 audio")
         auto_enroll = bool(data.get("auto_enroll", True))
+        owner_face_verified = bool(data.get("owner_face_verified", False))
 
     if not audio_bytes:
         raise HTTPException(400, "empty audio")
@@ -338,7 +343,7 @@ async def stt_transcribe(req: Request):
             raise ValueError("audio too short")
         pipeline = get_pipeline()
         _t_stt0 = time.perf_counter()
-        result = await pipeline.transcribe_bytes(audio, auto_enroll=auto_enroll)
+        result = await pipeline.transcribe_bytes(audio, auto_enroll=auto_enroll, owner_face_verified=owner_face_verified)
         _ms = round((time.perf_counter() - _t_stt0) * 1000, 1)
         print(f"[STT-API] samples={len(audio)} ok={result.get('ok')} stage={result.get('stage')} ms={_ms} text={result.get('text','')!r}", flush=True)
         return result

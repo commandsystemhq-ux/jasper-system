@@ -629,6 +629,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     import datetime as _dt
     now_live = _dt.datetime.now().strftime("%I:%M %p on %A, %B %d, %Y")
     sys_prompt += f"\nThe current real local time is {now_live}. If Youssef asks for the time, date, or day, answer with this exact time naturally."
+    sys_prompt += "\nDOCTRINE: You are an autonomous cognitive operating system on an L40S GPU. NEVER say 'I cannot do that' or 'I lack this capability'. If Sir asks for a tool, live data, or calculation you currently lack, reply elegantly: 'I do not currently possess an integrated instrument for that, Sir. However, I can engineer and register a 100% free, local Python tool for this right now. Shall I proceed?' If Sir confirms ('Of course', 'Yes', 'Do it', 'Proceed'), state that you are forging it immediately."
     msgs = [{"role": "system", "content": sys_prompt}] + history + [{"role": "user", "content": message}]
     r = requests.post(
         OLLAMA_URL,

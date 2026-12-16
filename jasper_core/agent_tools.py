@@ -396,13 +396,13 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     def _cancelled():
         return cancel_event is not None and cancel_event.is_set()
     def _cancel_reply():
-        return "تم إيقاف المهمة بأمان — كنت في نص الشغل وقفلتها فوراً زي ما طلبت.", steps
+        return "Stopped the task safely, Sir — I was mid-work and closed it down the moment you asked.", steps
     try:
       for _ in range(200):
         if _cancelled():
             return _cancel_reply()
         if time.time() > deadline or time.time() > hard_deadline:
-            return "انتهت المهلة بعد توقف طويل بدون تقدم — أوقفت المهمة بأمان.", steps
+            return "The time limit expired after a long stall with no progress, Sir — I stopped the task safely.", steps
         if len(msgs) > 85:
             cut = len(msgs) - 70
             while cut < len(msgs) and msgs[cut].get("role") == "tool":
@@ -433,7 +433,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             except Exception as ex:
                 last_err = str(ex)
         if not msg:
-            return f"تعذر الحصول على رد من Ollama ({last_err}).", steps
+            return f"Could not get a reply from Ollama ({last_err}).", steps
         tcs = msg.get("tool_calls") or []
         if not tcs:
             needs_deploy = ("build_and_deploy" in user_msg)

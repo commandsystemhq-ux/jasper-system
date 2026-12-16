@@ -1,9 +1,16 @@
 /**
- * HologramWorkshop.jsx — Interactive 3D workshop (Suit / Arc Reactor / REAL CAD).
+ * HologramWorkshop.jsx — CINEMATIC SPATIAL 3D WORKSHOP (full-viewport dimension).
  *
  * RESPONSIBILITY SPLIT (important pattern):
- *   - THIS FILE   = UI state (React) + controls panel.
+ *   - THIS FILE   = UI state (React) + floating HUD telemetry overlays.
  *   - workshopEngine.js = all Three.js work (imperative, no React).
+ *
+ * SPATIAL ARCHITECTURE:
+ *   - NO boxed modal, NO side panels. The Three.js viewport IS the screen:
+ *     100vw × 100vh, transparent void, bursting out of the Arc Reactor core
+ *     (the burst/collapse choreography lives in App.jsx via framer-motion).
+ *   - Sleek, minimal floating HUD telemetry (pointer-events: none except the
+ *     dismiss pill) so the model stays the hero.
  *
  * REAL CAD PIPELINE (voice-opened workshop):
  *   1. Engine boots with the built-in hologram suit (instant, offline-safe).
@@ -18,7 +25,6 @@
  *   - OPEN PALM     = toggle disassemble / assemble
  */
 import { useEffect, useRef, useState } from 'react';
-import HudPanel from '../components/HudPanel.jsx';
 import { WorkshopEngine } from '../lib/workshopEngine.js';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { gestureBus } from '../lib/gestureBus.js';
@@ -27,10 +33,10 @@ export default function HologramWorkshop() {
   const mountRef = useRef(null);
   const engineRef = useRef(null);
   const lang = useJasperStore((s) => s.lang);
+  const ar = lang === 'ar';
 
   const [error, setError] = useState(null);
-  const [parts, setParts] = useState([]);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(null); // part highlight (engine-side only)
   const [loading, setLoading] = useState(true);
   const [modelSrc, setModelSrc] = useState(null); // {name, live} — real CAD vs fallback
 
@@ -49,13 +55,12 @@ export default function HologramWorkshop() {
       return undefined;
     }
     engineRef.current = engine;
-    setParts(engine.listParts());
 
     // 2) Pull the newest REAL .stl from the server workspace (with fallback).
     let cancelled = false;
     (async () => {
       const { apiUrl, apiKey, addToast } = useJasperStore.getState();
-      const ar = useJasperStore.getState().lang === 'ar';
+      const arNow = useJasperStore.getState().lang === 'ar';
       try {
         if (!apiUrl) throw new Error('no api');
         const r = await fetch(`${apiUrl}/api/workspace/models`, { headers: { 'x-jasper-key': apiKey } });
@@ -66,13 +71,12 @@ export default function HologramWorkshop() {
         const dl = `${apiUrl}/api/workspace/models/download?path=${encodeURIComponent(stl.relpath)}`;
         const res = await engine.loadSTL(dl, stl.name);
         if (cancelled) return;
-        setParts(engine.listParts());
         setModelSrc({ name: stl.name, live: true, parts: res.parts });
-        addToast('success', ar ? `مجسم حقيقي: ${stl.name}` : `Real CAD model: ${stl.name}`);
+        addToast('success', arNow ? `مجسم حقيقي: ${stl.name}` : `Real CAD model: ${stl.name}`);
       } catch {
         if (cancelled) return;
-        setModelSrc({ name: ar ? 'HOLO·SUIT (افتراضي)' : 'HOLO·SUIT (fallback)', live: false });
-        addToast('info', ar ? 'السيرفر مش متاح — مجسم افتراضي' : 'Server unavailable — fallback hologram');
+        setModelSrc({ name: arNow ? 'HOLO·SUIT (افتراضي)' : 'HOLO·SUIT (fallback)', live: false });
+        addToast('info', arNow ? 'السيرفر مش متاح — مجسم افتراضي' : 'Server unavailable — fallback hologram');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -105,88 +109,86 @@ export default function HologramWorkshop() {
 
   useEffect(() => engineRef.current?.setSelected(selected), [selected]);
 
-  const info = selected ? engineRef.current?.getPartInfo(selected) : null;
-  const ar = lang === 'ar';
-
   return (
-    <div className="grid h-full min-h-[560px] grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_260px]">
-      {/* ───────── 3D viewport (hologram + real CAD, gesture-controlled) ───────── */}
-      <section className="hud-panel relative min-h-[360px] overflow-hidden !p-0">
-        <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
-        {error && (
-          <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-danger">
-            ⚠ 3D engine unavailable: {error}
-          </div>
-        )}
-        {loading && !error && (
-          <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
-            <span className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/70 border border-[var(--jasper-accent)]/40 text-[10px] accent-text">
-              <span className="w-3 h-3 rounded-full border border-[var(--jasper-accent)] border-t-transparent animate-spin" />
-              {ar ? 'جارٍ تحميل المجسم الحقيقي…' : 'Loading real CAD model…'}
-            </span>
-          </div>
-        )}
-        <div className="pointer-events-none absolute bottom-2 left-3 text-[10px] uppercase tracking-widest text-arc/60">
-          {ar ? 'قرصة+سحب: لف · تباعد: زوم · كف مفتوح: تفكيك' : 'Pinch+drag: rotate · Spread: zoom · Open palm: disassemble'}
+    <div className="w-screen h-screen relative overflow-hidden bg-transparent select-none">
+      {/* ───────── 3D viewport — the ENTIRE spatial dimension ───────── */}
+      <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+
+      {error && (
+        <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-danger">
+          ⚠ 3D engine unavailable: {error}
         </div>
-        <div className="pointer-events-none absolute right-3 top-2 flex items-center gap-2 font-hud text-[10px] tracking-[0.3em] text-arc/70">
+      )}
+
+      {loading && !error && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
+          <span className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/70 border border-[var(--jasper-accent)]/40 text-[10px] accent-text">
+            <span className="w-3 h-3 rounded-full border border-[var(--jasper-accent)] border-t-transparent animate-spin" />
+            {ar ? 'جارٍ تحميل المجسم الحقيقي…' : 'Loading real CAD model…'}
+          </span>
+        </div>
+      )}
+
+      {/* ───────── TOP-LEFT · spatial badge (glowing pulse + CAD model name) ───────── */}
+      <div className="pointer-events-none absolute top-4 left-4 flex flex-col gap-1.5">
+        <div
+          className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--jasper-accent)]/40 bg-black/50 backdrop-blur-md"
+          style={{ boxShadow: '0 0 18px rgba(0,217,255,0.18), inset 0 0 12px rgba(0,217,255,0.06)' }}
+        >
+          <span
+            className="w-2 h-2 rounded-full bg-[var(--jasper-accent)] animate-pulse"
+            style={{ boxShadow: '0 0 10px var(--jasper-glow), 0 0 20px var(--jasper-glow)' }}
+          />
+          <span className="font-hud text-[10px] tracking-[0.3em] text-arc/90 whitespace-nowrap">
+            SPATIAL HOLOGRAPHIC WORKSHOP · 3D REAL-TIME
+          </span>
+        </div>
+        <div className="flex items-center gap-2 pl-1">
           {modelSrc?.live && (
-            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/50 text-emerald-300 bg-emerald-500/10 tracking-normal">
+            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/50 text-emerald-300 bg-emerald-500/10 text-[9px] tracking-wider">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               {ar ? 'CAD حقيقي' : 'REAL CAD'}
             </span>
           )}
-          <span dir="ltr">{modelSrc?.name || 'HOLO·SUIT'}</span>
+          <span dir="ltr" className="font-hud text-[10px] tracking-[0.2em] text-zinc-400">
+            {modelSrc?.name || 'HOLO·SUIT'}
+          </span>
         </div>
-      </section>
+      </div>
 
-      {/* ───────── Parts inspector ───────── */}
-      <aside className="flex min-h-0 flex-col gap-3">
-        <HudPanel title={ar ? 'الفحص' : 'Inspector'}>
-          {info ? (
-            <dl className="space-y-1 text-xs">
-              <div>
-                <dt className="text-arc/60">{ar ? 'الجزء' : 'Part'}</dt>
-                <dd className="font-hud text-sm text-white">{info.name}</dd>
-              </div>
-              <div>
-                <dt className="text-arc/60">ID</dt>
-                <dd>{info.id}</dd>
-              </div>
-              <div>
-                <dt className="text-arc/60">{ar ? 'الموضع الأساسي' : 'Home position'}</dt>
-                <dd>[{info.home.join(', ')}]</dd>
-              </div>
-              <div>
-                <dt className="text-arc/60">{ar ? 'المشبكات' : 'Meshes'}</dt>
-                <dd>{info.meshes}</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="text-xs text-arc/60">
-              {ar ? 'اضغط على جزء في المشهد لفحصه.' : 'Click a part in the viewport to inspect.'}
-            </p>
-          )}
-        </HudPanel>
+      {/* ───────── TOP-RIGHT · sleek glass dismiss pill ───────── */}
+      <button
+        type="button"
+        onClick={() => useJasperStore.getState().closeHologram()}
+        title={ar ? 'إغلاق الورشة (أو قل "خلاص كلوز")' : 'Dismiss (or say "خلاص كلوز")'}
+        className="absolute top-4 right-4 flex items-center gap-2 px-4 py-2 rounded-full border border-white/15 bg-white/5 backdrop-blur-xl text-[11px] tracking-[0.15em] text-zinc-200 hover:bg-white/10 hover:border-[var(--jasper-accent)]/60 hover:text-white transition-all duration-300"
+        style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08)' }}
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" style={{ boxShadow: '0 0 8px var(--jasper-glow)' }} />
+        <span dir="rtl" className="font-semibold">خلاص كلوز</span>
+        <span className="text-zinc-500">·</span>
+        <span className="font-hud">DISMISS</span>
+      </button>
 
-        <HudPanel title={ar ? `الأجزاء (${parts.length})` : `Parts (${parts.length})`} className="min-h-0 flex-1 overflow-auto">
-          <ul className="space-y-1">
-            {parts.map((p) => (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelected(p.id === selected ? null : p.id)}
-                  className={`w-full border px-2 py-1 text-left text-xs transition hover:bg-arc/10 ${
-                    p.id === selected ? 'border-arc bg-arc/20 text-white' : 'border-transparent text-arc-glow/80'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </HudPanel>
-      </aside>
+      {/* ───────── BOTTOM-LEFT · minimal gesture guide ───────── */}
+      <div className="pointer-events-none absolute bottom-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/10 bg-black/40 backdrop-blur-md">
+        <span className="font-hud text-[9px] tracking-[0.25em] text-zinc-400 whitespace-nowrap">
+          Drag: rotate · Scroll: zoom · Palm: disassemble
+        </span>
+      </div>
+
+      {/* ───────── BOTTOM-CENTER · voice prompt hint ───────── */}
+      <div className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center">
+        <div
+          className="flex items-center gap-2 px-4 py-1.5 rounded-full border border-[var(--jasper-accent)]/30 bg-black/40 backdrop-blur-md"
+          style={{ boxShadow: '0 0 14px rgba(0,217,255,0.12)' }}
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" style={{ boxShadow: '0 0 8px var(--jasper-glow)' }} />
+          <span className="text-[10px] tracking-[0.12em] text-zinc-300 whitespace-nowrap">
+            Say <span dir="rtl" className="font-semibold text-arc">"خلاص كلوز"</span> to collapse into reactor core
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

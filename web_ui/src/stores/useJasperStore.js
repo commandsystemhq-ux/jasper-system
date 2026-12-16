@@ -437,6 +437,11 @@ export const useJasperStore = create((set, get) => ({
               voiceSpeak(msg.text, get().lang);
             }
           }
+          // ── Remote command: agent opens/closes a hologram window live ──
+          if (msg.type === 'command') {
+            if (msg.action === 'open_hologram' && msg.id) get().openHologram(msg.id);
+            else if (msg.action === 'close_hologram') get().closeHologram();
+          }
         } catch {}
       };
     } catch { set({ wsConnected: false }); }

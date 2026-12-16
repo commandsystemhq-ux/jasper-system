@@ -1016,6 +1016,22 @@ async def ws_endpoint(ws: WebSocket):
             _schedule_idle_cleanup()
 
 
+# ─── Remote UI Command: open/close a hologram window from the agent ─────────
+class HologramCmd(BaseModel):
+    id: str
+    open: bool = True
+
+@app.post("/api/command/hologram")
+async def command_hologram(req: Request, body: HologramCmd):
+    check_auth(req)
+    allowed = {"workshop", "memory", "security", "training", "swarm", "engineering",
+               "night-shift", "voice", "skills", "analytics", "logs", "iphone", "settings", "about"}
+    if body.id not in allowed:
+        raise HTTPException(400, "Unknown hologram")
+    await broadcast({"type": "command", "action": "open_hologram" if body.open else "close_hologram", "id": body.id})
+    return {"ok": True, "hologram": body.id, "open": body.open, "clients": len(CLIENTS)}
+
+
 # ─── British Voice Audition Route ───────────────────────────────────────────
 @app.get("/audition")
 def audition_british_ui():

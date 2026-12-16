@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import Layout from './components/Layout.jsx';
 import ScanlineOverlay from './components/ScanlineOverlay.jsx';
+import ArcReactor from './components/ArcReactor.jsx';
 import CommandCenter from './pages/CommandCenter.jsx';
 import { TrainingLab, SwarmControl, EngineeringLab, NightShift, VoiceEngine, SkillForge, Analytics, SystemLogs, IPhoneBridge, SettingsConfig, AboutPage } from './pages/AllNewPages.jsx';
 import { ErrorBoundary, LoadingSpinner, ToastContainer, MomentOverlay, RoutineModal, CommandPalette, JarvisWakeSequence } from './components/CinematicOverlays.jsx';
@@ -15,7 +17,7 @@ const MemoryVault = lazy(() => import('./pages/MemoryVault.jsx'));
 const SecurityMatrix = lazy(() => import('./pages/SecurityMatrix.jsx'));
 
 function AppShell() {
-  const { connectWs, setPaletteOpen, addToast, gestureEnabled, lang, activeOverlay, closeHologram, fetchVoiceStatus } = useJasperStore();
+  const { connectWs, setPaletteOpen, addToast, gestureEnabled, lang, activeOverlay, closeHologram, fetchVoiceStatus, voiceState, inhale } = useJasperStore();
   const [showWake, setShowWake] = useState(false);
 
   useVoiceLoop();
@@ -91,8 +93,9 @@ function AppShell() {
         </Route>
       </Routes>
 
-      {/* ── Hologram window — opens by voice, closes by voice / ✕ / Esc ── */}
-      {OverlayComponent && (
+      {/* ── Hologram window — opens by voice, closes by voice / ✕ / Esc ──
+           (the 3D workshop is EXEMPT: it renders as a full spatial dimension) */}
+      {OverlayComponent && activeOverlay !== 'workshop' && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
           onClick={closeHologram}
@@ -140,6 +143,77 @@ function AppShell() {
           </div>
         </div>
       )}
+
+      {/* ════════════════════════════════════════════════════════════════════
+          SPATIAL 3D WORKSHOP — a full 100vw × 100vh dimension that BURSTS OUT
+          of the Arc Reactor core (scale 0 → 1 from dead center, blur 18 → 0),
+          and on "خلاص كلوز" the Singularity Inhale sucks it back into the
+          core (scale → 0, blur → 22px) while the companion orb glides home.
+          ════════════════════════════════════════════════════════════════════ */}
+      <AnimatePresence>
+        {activeOverlay === 'workshop' && (
+          <motion.div
+            key="spatial-workshop"
+            className="fixed inset-0 z-50"
+            initial={{ scale: 0, opacity: 0, filter: 'blur(18px)' }}
+            animate={{ scale: 1, opacity: 1, filter: 'blur(0px)' }}
+            exit={{ scale: 0, opacity: 0, filter: 'blur(22px)' }}
+            transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
+            style={{ transformOrigin: 'center center' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Spatial Holographic Workshop"
+          >
+            <Suspense fallback={<LoadingSpinner />}>
+              <HologramWorkshop />
+            </Suspense>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ════════════════════════════════════════════════════════════════════
+          FLOATING COMPANION ORB — the Arc Reactor's scaled-down self (~110px),
+          fully alive (audio-synced pulse, voiceState ring, inhale).
+          Enters: blooms at dead center (scale 2.2) → glides to the corner
+          (right 28 / bottom 28, scale 1).
+          Exits:  glides back to dead center and expands (scale 2.2) as the
+          3D space is inhaled — then dissolves into the pure reactor.
+          Clicking it = closeHologram().
+          ════════════════════════════════════════════════════════════════════ */}
+      <AnimatePresence>
+        {activeOverlay === 'workshop' && (
+          <motion.div
+            key="companion-orb"
+            className="fixed z-[60]"
+            style={{ left: '50%', top: '50%' }}
+            initial={{ x: 0, y: 0, xPercent: -50, yPercent: -50, scale: 2.2 }}
+            animate={{
+              x: (typeof window !== 'undefined' ? window.innerWidth : 1920) / 2 - 83,
+              y: (typeof window !== 'undefined' ? window.innerHeight : 1080) / 2 - 83,
+              xPercent: -50,
+              yPercent: -50,
+              scale: 1,
+            }}
+            exit={{ x: 0, y: 0, xPercent: -50, yPercent: -50, scale: 2.2 }}
+            transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <button
+              type="button"
+              onClick={() => closeHologram()}
+              className="rounded-full focus:outline-none"
+              title={lang === 'ar' ? 'المفاعل — انقر للإغلاق' : 'Arc Reactor — click to dismiss'}
+              aria-label="Arc Reactor companion orb"
+            >
+              <ArcReactor
+                size={110}
+                talking={voiceState === 'speaking'}
+                inhale={inhale}
+                voiceState={voiceState}
+              />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <CommandPalette />
       <RoutineModal />

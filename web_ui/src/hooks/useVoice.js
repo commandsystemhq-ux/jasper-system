@@ -1033,7 +1033,10 @@ async function dispatchVoiceCommand(txt) {
   }
 
   // 0. Sleep / Shutdown command ("Shutdown", "Shut down", "Shot down", "Should down", "Go to sleep", "Sleep", "اقفل", "نام")
-  if (/\b(shutdown|shut\s*down|shot\s*down|should\s*down|go to sleep|sleep mode|power down|stand down|sleep|اقفل|نام|انزل)\b/.test(l)) {
+  //    EXCEPTION: a hologram is open and this is a close command → let it fall
+  //    through to the close handler ("اقفل الورشة" / "خلاص كلوز" must CLOSE, not sleep).
+  const closeWins = Boolean(st.activeOverlay) && (detectHologramClose(txt) || l.includes('dismiss'));
+  if (!closeWins && /\b(shutdown|shut\s*down|shot\s*down|should\s*down|go to sleep|sleep mode|power down|stand down|sleep|اقفل|نام|انزل)\b/.test(l)) {
     try { playHudTone('ping'); } catch {}
     await speakReact('sleep', 'Standing down, Sir. Say wake up whenever you need me.', 'en');
     st.triggerSleep();
@@ -1149,6 +1152,11 @@ function detectDesign3D(txt) {
     'design a drone', 'drone arm', 'ورشة التصميم', 'ورشة الهولوغرام',
     'open the workshop', 'open 3d workshop', 'open workshop', '3d workshop',
     'افتح الورشة', 'افتح ورشة',
+    // ── Spatial workshop triggers (burst from the Arc Reactor core) ──
+    'افتح الوركسبيس', 'افتح الورك سبيس', 'الوركسبيس', 'الورك سبيس',
+    'open workspace', '3d workspace', 'open 3d workspace',
+    'الارك', 'المفاعل', 'تصميم الارك', 'تصميم المفاعل',
+    'بدله ايرون مان', 'بدلة ايرون مان', 'arc reactor',
   ];
   if (strong.some((k) => l.includes(k))) return true;
   // Otherwise require a design VERB + a 3D NOUN (avoids "3 days off", "I'm a cad")
@@ -1161,7 +1169,11 @@ function detectDesign3D(txt) {
 function detectHologramClose(txt) {
   const l = txt.toLowerCase();
   return l.includes('اقفل') || l.includes('أغلق') || l.includes('اقفل الهولوغرام') ||
-         l.includes('close') || l.includes('close the hologram') || l.includes('اخرج');
+         l.includes('close') || l.includes('close the hologram') || l.includes('اخرج') ||
+         // ── Spatial workshop dismissal (Singularity Inhale into the core) ──
+         l.includes('خلاص كلوز') || l.includes('كلوز') ||
+         l.includes('اقفل الورشة') || l.includes('اركن الورشة') || l.includes('اركن') ||
+         l.includes('close workspace') || l.includes('dismiss');
 }
 
 // ─── React lines (short spoken confirmations) ───────────────────────────────

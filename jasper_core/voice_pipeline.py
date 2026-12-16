@@ -628,53 +628,6 @@ class QwenCleoSTT:
 
 
 # ─── Edge TTS — en-GB-RyanNeural (PRIMARY voice) ─────────────────────────────
-class EdgeTTS:
-    """
-    PRIMARY TTS — en-GB-RyanNeural (British Oxford, premium studio voice).
-    NO pitch / rate modification → 100% studio purity, exactly as requested.
-    VoiceTut-TTS (Mohammed) remains as the offline fallback engine.
-    """
-    VOICE = "en-GB-RyanNeural"
-
-    def __init__(self):
-        self._lock = threading.Lock()
-
-    def _synth_mp3_sync(self, text: str, voice: Optional[str] = None) -> bytes:
-        import asyncio
-        import edge_tts
-        voice = voice or self.VOICE  # default: en-GB-RyanNeural (no pitch shift)
-
-        async def _run() -> bytes:
-            # rate="-6%": slightly slower, calmer, clearer delivery (studio feel)
-            communicate = edge_tts.Communicate(text, voice, rate="-6%")
-            buf = io.BytesIO()
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    buf.write(chunk["data"])
-            return buf.getvalue()
-
-        async def _run_timed() -> bytes:
-            # HARD 15s cap: a hung Microsoft websocket must NEVER stall the voice
-            # path — the exception propagates to the caller's clean fallback.
-            return await asyncio.wait_for(_run(), timeout=15)
-
-        with self._lock:
-            try:
-                asyncio.get_running_loop()
-            except RuntimeError:
-                return asyncio.run(_run_timed())
-            # Called from inside a running loop → run in a dedicated worker thread.
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                return ex.submit(asyncio.run, _run_timed()).result(timeout=20)
-
-    def synthesize(self, text: str) -> tuple[bytes, str]:
-        mp3 = self._synth_mp3_sync(text)
-        if not mp3:
-            raise RuntimeError("edge-tts produced no audio")
-        return mp3, "edge-tts/en-GB-RyanNeural"
-
-
 
 # ─── Kokoro-82M SOTA British Engine (The 50/50 JARVIS Blend) ────────────────
 class KokoroJarvisTTS:
@@ -733,7 +686,10 @@ class KokoroJarvisTTS:
         self._load()
         norm = self._normalize_tech_terms(text)
         gen = self._pipeline(norm, voice=self._voice_tensor, speed=speed)
-        audios = [a for _, _, a in gen]
+        audios = [
+            (a.detach().cpu().numpy().astype(np.float32) if hasattr(a, "detach") else np.asarray(a, dtype=np.float32))
+            for _, _, a in gen
+        ]
         if not audios:
             raise RuntimeError("Kokoro produced no audio")
         audio = np.concatenate(audios) if len(audios) > 1 else audios[0]
@@ -751,12 +707,11 @@ class KokoroJarvisTTS:
 # ─── TTS Engine (Ryan British PRIMARY + VoiceTut fallback) ───────────────────
 class TTS:
     """
-    Text-to-Speech — PRIMARY: Kokoro-82M 50/50 JARVIS Blend (100% LOCAL CUDA <50ms).
-    Pure British RP Oxford enunciation for language learning + instant conversation.
+    Text-to-Speech — 100% LOCAL on NVIDIA L40S CUDA (<50ms).
+    Pure Kokoro 50/50 JARVIS Blend (Primary & Local Fallback). Zero cloud.
     """
     def __init__(self):
         self.kokoro = KokoroJarvisTTS(device="cuda")
-        self.edge = EdgeTTS()
         self._cache = {}
 
     @staticmethod
@@ -767,20 +722,11 @@ class TTS:
         return 0
 
     def synthesize_wav(self, text: str, lang: str = "en", voice: Optional[str] = None) -> tuple[bytes, str]:
-        try:
-            wb = self.kokoro.synth_wav_bytes(text)
-            mp3 = _wav_to_mp3(wb)
-            if mp3:
-                return mp3, "kokoro/jarvis_blend_50_50"
-        except Exception as e:
-            print(f"[TTS] Kokoro failed ({e}) — falling back to edge-tts", flush=True)
-        try:
-            mp3 = self.edge._synth_mp3_sync(text, "en-GB-RyanNeural")
-            if mp3:
-                return mp3, "edge-tts/en-GB-RyanNeural"
-        except Exception:
-            pass
-        return b"", "error"
+        wb = self.kokoro.synth_wav_bytes(text)
+        mp3 = _wav_to_mp3(wb)
+        if mp3:
+            return mp3, "kokoro/jarvis_blend_pure_local"
+        raise RuntimeError("Kokoro local TTS produced empty audio")
 
     _SENT_SPLIT = re.compile(r"(?<=[.!؟?،؛:])\s+|\n+")
 
@@ -827,12 +773,11 @@ class TTS:
                 if mp3:
                     yield mp3
             except Exception as e:
-                print(f"[TTS Stream] Kokoro chunk failed: {e}", flush=True)
+                print(f"[TTS Stream Local] {e}", flush=True)
 
-    async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
+    async def synthesize(self, text: str, lang: str = "en", voice: Optional[str] = None) -> tuple[bytes, str]:
         audio_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang, voice)
         return audio_bytes, engine
-
 
 # ─── Full Voice Pipeline ──────────────────────────────────────────────────────
 class VoicePipeline:

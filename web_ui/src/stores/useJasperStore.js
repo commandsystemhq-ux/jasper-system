@@ -52,13 +52,19 @@ function detectApiUrl() {
   if (fromUrl) { const clean = fromUrl.trim().replace(/\/$/, ''); localStorage.setItem('jasper_api_url', clean); return clean; }
   const saved = localStorage.getItem('jasper_api_url');
   if (saved) {
-    // Ignore stale trycloudflare.com tunnels that differ from the current DEFAULT_API_URL
-    if (saved.includes('trycloudflare.com')) {
+    // PURGE stale trycloudflare.com tunnels AND any saved URL that is not the
+    // canonical production API — phones must NEVER fall back to old/local URLs.
+    if (saved.includes('trycloudflare.com') || saved !== DEFAULT_API_URL) {
       localStorage.removeItem('jasper_api_url');
     } else {
       return saved;
     }
   }
+  // FORCE the canonical API for any non-local host (mobile phones included):
+  // command-system.online domains, or anything that is not localhost/127.0.0.1.
+  const h = window.location.hostname;
+  const isLocal = h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0' || h === '::1';
+  if (h.includes('command-system.online') || !isLocal) return DEFAULT_API_URL;
   if (window.location.protocol === 'http:') return `http://${window.location.hostname}:8000`;
   return DEFAULT_API_URL;
 }

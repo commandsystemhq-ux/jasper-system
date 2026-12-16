@@ -106,6 +106,33 @@ let freqBuf = null;
 let levelRaf = 0;
 let levelFrame = 0;
 let currentAudio = null;
+
+// ── Mobile Autoplay Unlock: one reusable <audio> unlocked on first touch/click ──
+let sharedAudioEl = null;
+let audioUnlocked = false;
+function getAudioElement(url) {
+  if (typeof Audio === 'undefined') return null;
+  if (!sharedAudioEl) sharedAudioEl = new Audio();
+  sharedAudioEl.src = url;
+  sharedAudioEl.playbackRate = 0.96;
+  return sharedAudioEl;
+}
+if (typeof window !== 'undefined') {
+  const _unlockOnce = () => {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    try {
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      if (!sharedAudioEl) sharedAudioEl = new Audio();
+      sharedAudioEl.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+      sharedAudioEl.play().then(() => { sharedAudioEl.pause(); }).catch(() => {});
+    } catch {}
+  };
+  window.addEventListener('pointerdown', _unlockOnce, { passive: true });
+  window.addEventListener('touchstart', _unlockOnce, { passive: true });
+  window.addEventListener('keydown', _unlockOnce, { passive: true });
+}
+
 let currentCleanup = null;   // cleanup fn of the active TTS (revoke URL + finish)
 let echoGateUntil = 0;       // half-duplex safety: ignore mic tail right after TTS
 let streamAbort = false;     // Barge-In kill switch for the streaming TTS loop
@@ -208,7 +235,7 @@ function b64ToBlob(b64, type = 'audio/mpeg') {
 function playMp3Blob(blob) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
+    const audio = getAudioElement(url) || new Audio(url);
     audio.playbackRate = 0.96;
     currentAudio = audio;
     let settled = false;
@@ -337,7 +364,7 @@ async function speakTextStreamed(text, lang) {
 function playTtsBlob(blob, text) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
+    const audio = getAudioElement(url) || new Audio(url);
     audio.playbackRate = 0.96;
     currentAudio = audio;
     let settled = false;
@@ -738,10 +765,12 @@ function vadTick() {
   }
 
   if (jasperSpeaking()) {
-    // ── INSTANT BARGE-IN: stop JARVIS immediately the millisecond Youssef talks ──
-    if (speaking && (now - speechStartTs) >= 120) {
-      stopSpeaking();
-      playHudTone('wake');
+    // ── SAFE BARGE-IN: verify via VoiceBiometrics (8ms) so speaker echo NEVER mutes JARVIS ──
+    if (st.voiceEnrolled === true && !st.voiceLockBypass && speaking &&
+        rms > Math.max(0.035, speechThreshold() * 1.4) && !bargeChecked &&
+        (now - speechStartTs) >= 420) {
+      bargeChecked = true;
+      handleBargeInCheck();
     }
     // voiceEnrolled !== true → HALF-DUPLEX: mic ignored, JASPER keeps talking.
   } else if (speechStartTs) {

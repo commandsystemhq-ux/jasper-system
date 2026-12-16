@@ -1,4 +1,4 @@
-const CACHE = 'jarvis-v3.4';
+const CACHE = 'jarvis-v3.5';
 self.addEventListener('install', () => {
   self.skipWaiting();
 });

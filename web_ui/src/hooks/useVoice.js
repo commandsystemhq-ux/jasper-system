@@ -107,34 +107,84 @@ let levelRaf = 0;
 let levelFrame = 0;
 let currentAudio = null;
 
-// ── Mobile Autoplay Unlock: one reusable <audio> unlocked on first touch/click ──
-let sharedAudioEl = null;
-let audioUnlocked = false;
-function getAudioElement(url) {
-  if (typeof Audio === 'undefined') return null;
-  if (!sharedAudioEl) sharedAudioEl = new Audio();
-  sharedAudioEl.onended = null;
-  sharedAudioEl.onerror = null;
-  try { sharedAudioEl.pause(); } catch {}
-  sharedAudioEl.src = url;
-  sharedAudioEl.load();
-  sharedAudioEl.playbackRate = 0.96;
-  return sharedAudioEl;
+// ── Rock-Solid Web Audio API Player (never blocked by mobile/desktop autoplay) ──
+let activeWebAudio = false;
+let currentSourceNode = null;
+
+function ensureRunningAudioCtx() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
 }
+
 if (typeof window !== 'undefined') {
-  const _unlockOnce = () => {
-    if (audioUnlocked) return;
-    audioUnlocked = true;
+  const _keepAudioAwake = () => {
     try {
-      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      if (!sharedAudioEl) sharedAudioEl = new Audio();
-      sharedAudioEl.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-      sharedAudioEl.play().then(() => { sharedAudioEl.pause(); }).catch(() => {});
+      const ctx = ensureRunningAudioCtx();
+      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
     } catch {}
   };
-  window.addEventListener('pointerdown', _unlockOnce, { passive: true });
-  window.addEventListener('touchstart', _unlockOnce, { passive: true });
-  window.addEventListener('keydown', _unlockOnce, { passive: true });
+  window.addEventListener('pointerdown', _keepAudioAwake, { passive: true });
+  window.addEventListener('touchstart', _keepAudioAwake, { passive: true });
+  window.addEventListener('click', _keepAudioAwake, { passive: true });
+  window.addEventListener('keydown', _keepAudioAwake, { passive: true });
+}
+
+async function playMp3ArrayBufferWebAudio(arrayBuf) {
+  const ctx = ensureRunningAudioCtx();
+  if (!ctx) return false;
+  if (ctx.state === 'suspended') {
+    try { await ctx.resume(); } catch {}
+  }
+  if (ctx.state !== 'running') return false;
+  let decoded;
+  try {
+    decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+  } catch (e) {
+    console.warn('[JARVIS Audio] decodeAudioData failed:', e);
+    return false;
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const src = ctx.createBufferSource();
+    src.buffer = decoded;
+    src.playbackRate.value = 0.96;
+    const an = getAnalyser();
+    if (an) {
+      src.connect(an);
+      startLevelLoop();
+    }
+    src.connect(ctx.destination);
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      activeWebAudio = false;
+      if (currentSourceNode === src) currentSourceNode = null;
+      if (currentCleanup === cleanup) currentCleanup = null;
+      try { src.disconnect(); } catch {}
+      stopLevelLoop();
+      resolve(ok);
+    };
+    const cleanup = () => {
+      try { src.stop(); } catch {}
+      finish(false);
+    };
+    currentSourceNode = src;
+    currentCleanup = cleanup;
+    activeWebAudio = true;
+    src.onended = () => finish(true);
+    try {
+      src.start(0);
+    } catch (e) {
+      console.warn('[JARVIS Audio] src.start failed:', e);
+      finish(false);
+    }
+  });
 }
 
 let currentCleanup = null;   // cleanup fn of the active TTS (revoke URL + finish)
@@ -236,45 +286,32 @@ function b64ToBlob(b64, type = 'audio/mpeg') {
  *  Audio graph — if the context is suspended the element goes SILENT. So we
  *  only route when the context is running; otherwise the element plays
  *  directly to the default output. */
-function playMp3Blob(blob) {
+async function playMp3Blob(blob) {
+  try {
+    const ab = await blob.arrayBuffer();
+    const ok = await playMp3ArrayBufferWebAudio(ab);
+    if (ok) return true;
+  } catch (e) {
+    console.warn('[JARVIS Audio] WebAudio stream chunk fallback:', e);
+  }
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
-    const audio = getAudioElement(url) || new Audio(url);
+    const audio = new Audio(url);
     audio.playbackRate = 0.96;
     currentAudio = audio;
     let settled = false;
     const finish = (ok) => {
       if (settled) return;
       settled = true;
-      URL.revokeObjectURL(url);
       audio.onended = null;
       audio.onerror = null;
+      URL.revokeObjectURL(url);
       if (currentAudio === audio) currentAudio = null;
       resolve(ok);
     };
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
-    if (audioCtx) {
-      try {
-        startLevelLoop();
-      } catch {}
-    }
-    (async () => {
-      try {
-        await audio.play();
-        if (audio.paused) { finish(false); return; }
-      } catch {
-        // Autoplay policy: resume the context (if any) and retry ONCE.
-        if (audioCtx && audioCtx.state === 'suspended') {
-          try { await audioCtx.resume(); } catch {}
-        }
-        try {
-          await audio.play();
-          if (!audio.paused) return;
-        } catch {}
-        finish(false);
-      }
-    })();
+    audio.play().catch(() => finish(false));
   });
 }
 
@@ -367,20 +404,35 @@ async function speakTextStreamed(text, lang) {
 
 /** Play one FULL MP3 blob (non-stream path). Resolves true ONLY if audio
  *  actually started; false → speakText() falls back to speechSynthesis. */
-function playTtsBlob(blob, text) {
+async function playTtsBlob(blob, text) {
+  useJasperStore.getState().setVoiceState('speaking');
+  useJasperStore.getState().setLiveLine(text);
+  inhalePulse();
+  voiceLiveOn();
+  try {
+    const ab = await blob.arrayBuffer();
+    const ok = await playMp3ArrayBufferWebAudio(ab);
+    if (ok) {
+      voiceLiveOff();
+      echoGateUntil = Date.now() + 450;
+      return true;
+    }
+  } catch (e) {
+    console.warn('[JARVIS Audio] WebAudio TTS fallback:', e);
+  }
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
-    const audio = getAudioElement(url) || new Audio(url);
+    const audio = new Audio(url);
     audio.playbackRate = 0.96;
     currentAudio = audio;
     let settled = false;
-    const cleanup = () => { try { audio.pause(); } catch {} };
+    const cleanup = () => { try { audio.pause(); } catch {} finish(false); };
     const finish = (ok) => {
       if (settled) return;
       settled = true;
-      URL.revokeObjectURL(url);
       audio.onended = null;
       audio.onerror = null;
+      URL.revokeObjectURL(url);
       if (currentAudio === audio) currentAudio = null;
       if (currentCleanup === cleanup) currentCleanup = null;
       stopLevelLoop();
@@ -388,32 +440,10 @@ function playTtsBlob(blob, text) {
       echoGateUntil = Date.now() + 450;
       resolve(ok);
     };
+    currentCleanup = cleanup;
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
-    (async () => {
-      try {
-        startLevelLoop();
-      } catch {}
-      // ── Voice is LIVE: gold state + live line right before audio.play() ──
-      useJasperStore.getState().setVoiceState('speaking');
-      useJasperStore.getState().setLiveLine(text);
-      inhalePulse();
-      voiceLiveOn();
-      try {
-        await audio.play();
-        if (audio.paused) { finish(false); return; }
-      } catch {
-        // Autoplay policy: resume the context (if any) and retry ONCE.
-        if (audioCtx && audioCtx.state === 'suspended') {
-          try { await audioCtx.resume(); } catch {}
-        }
-        try {
-          await audio.play();
-          if (!audio.paused) return;
-        } catch {}
-        finish(false);
-      }
-    })();
+    audio.play().catch(() => finish(false));
   });
 }
 
@@ -504,7 +534,9 @@ export async function speakText(text, lang = 'en') {
  * Instantly silences JASPER (server TTS or browser fallback).
  */
 export function stopSpeaking() {
-  streamAbort = true; // kill the streaming TTS loop immediately
+  streamAbort = true;
+  activeWebAudio = false;
+  if (currentSourceNode) { try { currentSourceNode.stop(); currentSourceNode.disconnect(); } catch {} currentSourceNode = null; } // kill the streaming TTS loop immediately
   const cl = currentCleanup;
   currentCleanup = null;
   if (cl) { try { cl(); } catch {} }
@@ -665,7 +697,7 @@ function blobToB64(blob) {
 }
 
 function jasperSpeaking() {
-  return !!(currentAudio && !currentAudio.paused && !currentAudio.ended);
+  return activeWebAudio || !!(currentAudio && !currentAudio.paused && !currentAudio.ended);
 }
 
 // ─── Barge-In: fast speaker check while JASPER speaks ───────────────────────

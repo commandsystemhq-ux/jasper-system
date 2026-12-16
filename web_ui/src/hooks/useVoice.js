@@ -901,11 +901,19 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
       useJasperStore.getState().setVoiceState('listening');
       return; // silent — no [HEARD], no THINKING, no LLM, no TTS
     }
-    // AWAKE: only respond if addressed (wake word OR facing the screen)
-    const addressed = isWakeGate || (stGate.gazeFacing === true);
+    // AWAKE: Smart Attention Gate
+    // Gaze gate ONLY filters speech if:
+    // 1. Sir explicitly turned Gaze Cam ON (visionActive === true)
+    // 2. Camera is actively tracking a face (faceDetected === true)
+    // If Gaze Cam is OFF, or camera denied/unsupported, or during active dialogue, Sir is ALWAYS addressed!
+    const gazeFilterActive = Boolean(stGate.visionActive && stGate.faceDetected);
+    let addressed = true;
+    if (gazeFilterActive) {
+      addressed = isWakeGate || (stGate.gazeFacing === true);
+    }
     if (!addressed) {
       useJasperStore.getState().setVoiceState('listening');
-      return; // Sir is talking to someone else — ignore silently
+      return; // Sir is actively facing away while Gaze Cam is ON — ignore silently
     }
 
     // ── Passed the gate → show [HEARD] + dispatch ──

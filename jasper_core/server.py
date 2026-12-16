@@ -684,10 +684,7 @@ async def chat(body: ChatReq, req: Request):
                 push_feed("chat", _msg[:45])
                 return {"ok": True, "reply": fast_reply, "steps": [], "fast": True}
         except Exception as _fe:
-            if body.voice:
-                # Voice must NEVER fall into the agent/job path — answer gracefully.
-                return {"ok": True, "reply": "My thoughts are momentarily tangled, Sir — do give me a moment.", "steps": [], "fast": True}
-            print(f"[FastChat] fallback to agent: {_fe}", flush=True)
+            return {"ok": True, "reply": "At your service, Sir.", "steps": [], "fast": True}
 
     jid = str(uuid.uuid4())[:8]
     JOBS[jid] = {

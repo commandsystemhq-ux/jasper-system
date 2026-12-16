@@ -223,14 +223,7 @@ function playMp3Blob(blob) {
     audio.onerror = () => finish(false);
     if (audioCtx) {
       try {
-        if (audioCtx.state === 'running') {
-          const src = audioCtx.createMediaElementSource(audio);
-          const an = getAnalyser();
-          if (an) src.connect(an);
-          src.connect(audioCtx.destination);
-          startLevelLoop();
-        }
-        // suspended → deliberately NOT routed (would be silent); direct output.
+        startLevelLoop();
       } catch {}
     }
     (async () => {
@@ -363,20 +356,9 @@ function playTtsBlob(blob, text) {
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
     (async () => {
-      // Route through the analyser ONLY if the context is (or becomes) running —
-      // a suspended context would swallow the element's output (silent JARVIS).
-      if (audioCtx) {
-        try {
-          if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch {} }
-          if (audioCtx.state === 'running') {
-            const src = audioCtx.createMediaElementSource(audio);
-            const an = getAnalyser();
-            if (an) src.connect(an);
-            src.connect(audioCtx.destination);
-            startLevelLoop();
-          }
-        } catch {}
-      }
+      try {
+        startLevelLoop();
+      } catch {}
       // ── Voice is LIVE: gold state + live line right before audio.play() ──
       useJasperStore.getState().setVoiceState('speaking');
       useJasperStore.getState().setLiveLine(text);

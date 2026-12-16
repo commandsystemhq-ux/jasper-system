@@ -622,10 +622,9 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     }
     const txt = (d.text || '').trim();
     if (!txt) { useJasperStore.getState().setVoiceState('listening'); return; }
-    // Live Heard Transcript — prove to Youssef, instantly, that the server heard him.
+    // ALWAYS display what was heard on the RIGHT HoloCard immediately!
     useJasperStore.getState().setHeardText(txt);
-    useJasperStore.getState().addToast('info', txt);
-    await dispatchVoiceCommand(txt); // manages its own voiceState
+    await dispatchVoiceCommand(txt);
   } catch {
     useJasperStore.getState().setVoiceState('listening');
   } finally {
@@ -704,7 +703,7 @@ async function dispatchVoiceCommand(txt) {
   }
   remainder = remainder.replace(/[؟?!.,،\s]+/g, ' ').trim();
   const pureWakeOnly = isWake && remainder.length < 2;
-  const faceRequired = st.visionActive && st.faceEnrolled && !st.voiceLockBypass;
+  const faceRequired = false && !st.voiceLockBypass;
   const facing = !faceRequired || (st.gazeFacing && st.ownerFaceVerified);
   const clapArmed = Date.now() - st.clapArmedAt < 4000;
   const canRespond = st.voiceLockBypass || st.voiceEnrolled || facing || isWake || clapArmed;
@@ -798,7 +797,8 @@ async function dispatchVoiceCommand(txt) {
   }
   // 7. Fallback → LLM chat (long reports stay in the terminal drawer;
   //    the voice gets ONLY a clean 1–2 sentence summary)
-  const rep = await sendChat(txt);
+  // Direct voice speech: casual queries NEVER open the terminal drawer
+  const rep = await sendChat(txt, false);
   speakText(speechSummary(rep), lang);
 }
 

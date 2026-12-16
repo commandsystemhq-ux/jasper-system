@@ -26,9 +26,11 @@ def check_iron_gate(command_or_path: str) -> tuple[bool, str]:
 def scan_secrets(target_dir: str = BASE_DIR) -> dict:
     """فحص كل الملفات عن أي مفاتيح أو أسرار متسربة"""
     findings = []
-    skip_dirs = {".git", "cache", "__pycache__", ".pytest_cache", ".ruff_cache"}
+    skip_dirs = {".git", "cache", "__pycache__", ".pytest_cache", ".ruff_cache",
+                 "node_modules", "dist", "build"}
     for root, dirs, files in os.walk(target_dir):
-        dirs[:] = [d for d in dirs if d not in skip_dirs]
+        # Never scan virtualenvs / third-party site-packages — only project code.
+        dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".venv")]
         for fn in files:
             if not fn.endswith((".py", ".js", ".ts", ".html", ".json", ".yml", ".env")):
                 continue

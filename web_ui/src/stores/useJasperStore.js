@@ -40,7 +40,7 @@ export const HOLOGRAMS = {
 };
 
 const DEFAULT_API_URL = 'https://api.command-system.online';
-const DEFAULT_API_KEY = '3736433d44dcdcee19161adc';
+const JASPER_DASHBOARD_KEY = '3736433d44dcdcee19161adc';
 
 function detectApiUrl() {
   if (typeof window === 'undefined') return DEFAULT_API_URL;
@@ -162,7 +162,7 @@ function settleJobNotFound(set, get, jid, lang) {
 export const useJasperStore = create((set, get) => ({
   lang: initLang, mood: initMood, isAwake: true, reactorState: 'idle',
   apiUrl: detectApiUrl(),
-  apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || DEFAULT_API_KEY,
+  apiKey: (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_api_key')) || JASPER_DASHBOARD_KEY,
   wsConnected: false, paletteOpen: false, voiceEnabled: true, gestureEnabled: false, activeOverlay: null,
   // ── Cinematic state machine: sleep → prewake → rising → bloom → awake ──
   //   sleep   : pitch-black screen, one tiny blue dot pulsing at the bottom edge

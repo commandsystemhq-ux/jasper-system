@@ -53,5 +53,9 @@
   {
     "topic": "general",
     "lesson": "Custom tool registration on this server: project root is /home/ubuntu/jasper (NOT /kaggle/working/jasper — that path from old memory does not exist here). Tools live in /home/ubuntu/jasper/tools_custom/<name>.py where the function name MUST equal the tool name; register in tools_custom/registry.json; verify via jasper_core/dynamic_tools.load_all_custom_tools. pip needs --break-system-packages (PEP 668). geopy 2.5.0 installed from GitHub (git+https://github.com/geopy/geopy.git). Nominatim.reverse() requires coordinates, not an IP; ip-api.com 403s without a custom User-Agent header."
+  },
+  {
+    "topic": "general",
+    "lesson": "Swarm import-chain root cause: jasper_v3.py top-level imports (kaggle_secrets, playwright, arxiv, pint, ultralytics) were missing from the venv, so invoke_swarm would crash at runtime even though the API service stayed up (it lazy-imports jasper_v3). Fixed by: (1) try/except import for kaggle_secrets with graceful save_to_github guard, (2) pip install playwright arxiv pint ultralytics into /home/ubuntu/jasper/.venv (torch+cv2 already present). ALWAYS validate with: .venv/bin/python -c \"import jasper_core.swarm\" before deploying swarm changes."
   }
 ]

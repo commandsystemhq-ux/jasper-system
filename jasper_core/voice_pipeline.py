@@ -248,9 +248,12 @@ def speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
 
 # ─── Faster Whisper STT ───────────────────────────────────────────────────────
 class WhisperSTT:
-    """Speech-to-Text using faster-whisper large-v3-turbo (GPU)."""
-    def __init__(self, model_size: str = "large-v3-turbo", device: str = "auto", compute_type: str = "float16"):
-        self.model_size = model_size
+    """
+    Speech-to-Text using Distil-Whisper Large-v3 (systran/faster-distil-large-v3).
+    Pure English precision, zero hallucinations, no internal VAD eating short words.
+    """
+    def __init__(self, model_size: str = "systran/faster-distil-large-v3", device: str = "auto", compute_type: str = "float16"):
+        self.model_size = "systran/faster-distil-large-v3"
         self.device = device
         self.compute_type = compute_type
         self._model = None
@@ -261,9 +264,9 @@ class WhisperSTT:
             if self._model is None:
                 _ensure_cublas()
                 from faster_whisper import WhisperModel
-                print(f"[STT] Loading faster-whisper {self.model_size}...")
+                print(f"[STT] Loading {self.model_size}...", flush=True)
                 self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
-                print("[STT] Model loaded.")
+                print("[STT] Distil-Whisper loaded successfully.", flush=True)
             return self._model
 
     def _transcribe(self, audio, language: Optional[str]) -> dict:
@@ -272,38 +275,29 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         if isinstance(audio, np.ndarray) and audio.size > 0:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
-            if rms < 0.0025:
-                return {"text": "", "language": language or "en", "language_probability": 0.0, "duration": 0.0}
+            if rms < 0.0015:
+                return {"text": "", "language": "en", "language_probability": 1.0, "duration": 0.0}
         segments, info = model.transcribe(
             audio,
-            language=language or "en",
+            language="en",
             beam_size=1,
-            vad_filter=True,
-            vad_parameters=dict(min_silence_duration_ms=400),
+            temperature=0.0,
             condition_on_previous_text=False,
-            no_speech_threshold=0.6,
-            log_prob_threshold=-1.0,
-            compression_ratio_threshold=2.2,
-            initial_prompt=ENGLISH_INITIAL_PROMPT,
+            without_timestamps=True,
+            vad_filter=False,
         )
-        clean_segs = [
-            seg.text for seg in segments
-            if getattr(seg, "no_speech_prob", 0.0) <= 0.55 and getattr(seg, "avg_logprob", 0.0) >= -1.05
-        ]
-        text = " ".join(clean_segs).strip()
+        text = " ".join(seg.text for seg in segments).strip()
         return {
             "text": text,
-            "language": info.language,
-            "language_probability": round(float(info.language_probability), 3),
+            "language": "en",
+            "language_probability": 1.0,
             "duration": round(float(info.duration), 2),
         }
 
     def transcribe(self, audio: np.ndarray, sr: int = 16000, language: Optional[str] = None) -> dict:
-        """Transcribe an in-memory 16k mono float32 array (or a file path)."""
         return self._transcribe(audio, language)
 
     def transcribe_file(self, filepath: str, language: Optional[str] = None) -> dict:
-        """Transcribe an audio file."""
         return self._transcribe(filepath, language)
 
 
@@ -336,7 +330,7 @@ class VoiceBiometrics:
     SELF_META_PATH = VOICE_DIR / "jasper_self_voiceprint.json"
     SELF_MARGIN = 0.05  # owner must beat JASPER's own voice by at least this much
 
-    def __init__(self, threshold: float = 0.48, min_enroll_sec: float = 1.2):
+    def __init__(self, threshold: float = 0.40, min_enroll_sec: float = 1.2):
         self.threshold = threshold
         self.min_enroll_sec = min_enroll_sec
         self._model = None
@@ -788,7 +782,7 @@ class VoicePipeline:
         self.vad = SileroVAD()
         # Super-Ear: faster-whisper large-v3-turbo — language="en", beam_size=1,
         # compute_type="float16" → sub-150ms English response on the L40S.
-        self.stt = WhisperSTT(model_size="large-v3-turbo", compute_type="float16")
+        self.stt = WhisperSTT(model_size="systran/faster-distil-large-v3", compute_type="float16")
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)

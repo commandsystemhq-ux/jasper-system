@@ -113,7 +113,11 @@ let audioUnlocked = false;
 function getAudioElement(url) {
   if (typeof Audio === 'undefined') return null;
   if (!sharedAudioEl) sharedAudioEl = new Audio();
+  sharedAudioEl.onended = null;
+  sharedAudioEl.onerror = null;
+  try { sharedAudioEl.pause(); } catch {}
   sharedAudioEl.src = url;
+  sharedAudioEl.load();
   sharedAudioEl.playbackRate = 0.96;
   return sharedAudioEl;
 }
@@ -243,6 +247,8 @@ function playMp3Blob(blob) {
       if (settled) return;
       settled = true;
       URL.revokeObjectURL(url);
+      audio.onended = null;
+      audio.onerror = null;
       if (currentAudio === audio) currentAudio = null;
       resolve(ok);
     };
@@ -373,6 +379,8 @@ function playTtsBlob(blob, text) {
       if (settled) return;
       settled = true;
       URL.revokeObjectURL(url);
+      audio.onended = null;
+      audio.onerror = null;
       if (currentAudio === audio) currentAudio = null;
       if (currentCleanup === cleanup) currentCleanup = null;
       stopLevelLoop();

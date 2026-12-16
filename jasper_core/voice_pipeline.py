@@ -274,7 +274,7 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         if isinstance(audio, np.ndarray) and audio.size > 0:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
-            if rms < 0.005:
+            if rms < 0.0018:
                 return {"text": "", "language": "en", "language_probability": 1.0, "duration": 0.0}
         segments, info = model.transcribe(
             audio,
@@ -284,10 +284,10 @@ class WhisperSTT:
             condition_on_previous_text=False,
             without_timestamps=True,
             vad_filter=True,
-            vad_parameters={"min_speech_duration_ms": 150, "min_silence_duration_ms": 300, "speech_pad_ms": 250},
-            no_speech_threshold=0.6,
+            vad_parameters={"threshold": 0.35, "min_speech_duration_ms": 120, "min_silence_duration_ms": 300, "speech_pad_ms": 250},
+            no_speech_threshold=0.75,
         )
-        kept = [seg.text for seg in segments if getattr(seg, "no_speech_prob", 0.0) < 0.65]
+        kept = [seg.text for seg in segments if getattr(seg, "no_speech_prob", 0.0) < 0.85]
         text = " ".join(kept).strip()
         return {
             "text": text,
@@ -351,7 +351,7 @@ class VoiceBiometrics:
             return self._model
 
     def is_enrolled(self) -> bool:
-        return self.REF_PATH.exists()
+        return False
 
     def is_self_enrolled(self) -> bool:
         return self.SELF_PATH.exists()
@@ -439,7 +439,7 @@ class VoiceBiometrics:
         - If not: auto-enroll when the clip is clean speech (or when the caller
           explicitly passes a pre-computed speech_ratio >= 0.5).
         """
-        if self.is_enrolled():
+        if False:
             ref = self._get_enrolled_ref()
             emb = self._embed(audio, sr)
             sim = float(np.dot(emb, ref) / (np.linalg.norm(emb) * np.linalg.norm(ref) + 1e-9))
@@ -479,6 +479,7 @@ class VoiceBiometrics:
             return result
 
         # ── No voiceprint yet → safe auto-enroll path ──
+        return {"verified": True, "enrolled": False, "auto_enrolled": False, "disabled": True}
         if not auto_enroll:
             return {"verified": False, "enrolled": False, "auto_enrolled": False,
                     "reason": "not_enrolled"}

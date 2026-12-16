@@ -43,7 +43,7 @@ def load16k(path):
     return _decode_audio_16k(open(path, "rb").read())
 
 def silence_wav(path, seconds=3):
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r=16000:cl=mono",
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
                     "-t", str(seconds), "-y", path], check=True)
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -178,7 +178,7 @@ if up:
           f"sim_owner={d.get('similarity')} sim_self={d.get('sim_self')}")
 
     # enroll with SILENCE → must be rejected (400, no clean speech)
-    sil = f"/tmp/jasper_test_silence.wav"
+    sil = "/tmp/jasper_test_silence.wav"
     silence_wav(sil, 3)
     with open(sil, "rb") as f:
         r = requests.post(f"{base}/api/voice/enroll", headers=H, files={"file": ("sil.wav", f, "audio/wav")})

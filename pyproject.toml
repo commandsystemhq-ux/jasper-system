@@ -1,0 +1,29 @@
+# JASPER — project configuration
+#
+# Ruff policy (deliberate, documented):
+#   * Enforce  F  (pyflakes)  → real bugs: undefined names (F821),
+#     redefinitions (F811), unused locals (F841), syntax-level errors.
+#   * Enforce  E9            → runtime/syntax errors.
+#   * Ignore   F401          → unused imports are often intentional here
+#     (side-effect imports, re-exports, optional backends).
+#   * The codebase's established style (broad excepts, open() without
+#     `with`, Optional[X] annotations, unsorted imports, subprocess
+#     without check=True) is a fast-moving local-AI-system convention;
+#     we do NOT force a 500-line style refactor through the gate.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = [
+    ".venv",
+    ".venv_asr",
+    ".venv_chatter",
+    "web_ui",
+    "node_modules",
+    "models_voice",
+    "jasper_lora_adapter",
+]
+
+[tool.ruff.lint]
+select = ["F", "E9"]
+ignore = ["F401"]

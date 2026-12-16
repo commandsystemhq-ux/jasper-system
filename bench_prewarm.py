@@ -28,7 +28,7 @@ from jasper_core.voice_pipeline import _decode_audio_16k
 t0 = time.perf_counter(); audio = _decode_audio_16k(wav_bytes); dt_dec = (time.perf_counter()-t0)*1000
 t0 = time.perf_counter(); bio = pipe.biometrics.verify(audio, 16000, auto_enroll=False); dt_bio = (time.perf_counter()-t0)*1000
 t0 = time.perf_counter(); stt = pipe.stt.transcribe(audio, 16000); dt_stt = (time.perf_counter()-t0)*1000
-print(f"FIRST REAL REQUEST after prewarm:")
+print("FIRST REAL REQUEST after prewarm:")
 print(f"  decode     {dt_dec:8.1f} ms")
 print(f"  biometrics {dt_bio:8.1f} ms  (verified={bio.get('verified')})")
 print(f"  whisper    {dt_stt:8.1f} ms  (text={stt.get('text')!r})")

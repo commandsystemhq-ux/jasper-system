@@ -164,12 +164,6 @@ def detect_wake(audio: np.ndarray, sr: int = SR,
             text = " ".join(s.text.strip() for s in segs).strip()
             result["transcript"] = text
             result["wake_word_found"] = _keyword_in_text(text)
-            # Find the keyword's start time (first segment containing it)
-            if result["wake_word_found"]:
-                for s in segs:
-                    if _keyword_in_text(s.text):
-                        kw_start_sec = s.start
-                        break
         except Exception as e:
             result["transcript"] = f"[transcribe error: {e}]"
     else:

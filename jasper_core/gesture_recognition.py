@@ -3,6 +3,7 @@ JASPER Gesture Recognition
 MediaPipe Hands + FaceMesh + Iris + Pose
 """
 import json
+import time
 from pathlib import Path
 from typing import Optional
 import numpy as np
@@ -120,7 +121,6 @@ class GestureRecognizer:
         # Thumbs up: thumb extended, others curled
         thumb_tip = landmarks[4]
         thumb_mcp = landmarks[2]
-        wrist_y = landmarks[0][1]
         if thumb_tip[1] < thumb_mcp[1] and not index_ext and not middle_ext:
             return "thumbs_up"
         

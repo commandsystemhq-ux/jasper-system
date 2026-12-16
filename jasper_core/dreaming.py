@@ -95,7 +95,7 @@ def _extract_patterns(episodes: list, conversations: list) -> list:
         patterns.append({
             "type": "activity_pattern",
             "description": f"أكثر نشاط في الساعة {peak_hour}:00",
-            "insight": f"أنت أنتاجي أكتر في الفترة دي. حاول تنجز أهم المهام في نفس التوقيت.",
+            "insight": "أنت أنتاجي أكتر في الفترة دي. حاول تنجز أهم المهام في نفس التوقيت.",
             "severity": "info"
         })
     

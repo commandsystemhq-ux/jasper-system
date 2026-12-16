@@ -239,13 +239,6 @@ def save_verified_training_example(instruction: str, solution_code: str, verific
     count = sum(1 for _ in open(VERIFIED_DATASET_FILE, "r", encoding="utf-8"))
     return f"تم الحفظ في verified_dataset.jsonl (الإجمالي: {count})."
 
-def load_relevant_memory(prompt: str) -> str:
-    facts = json.load(open(FACTS_FILE, "r", encoding="utf-8")) if os.path.exists(FACTS_FILE) else {}
-    lessons = json.load(open(LESSONS_FILE, "r", encoding="utf-8")) if os.path.exists(LESSONS_FILE) else []
-    words = set(prompt.lower().split())
-    scored = sorted(lessons, key=lambda x: sum(1 for w in words if w in (x["topic"] + " " + x["lesson"]).lower()), reverse=True)[:5]
-    return f"FACTS:\n{json.dumps(facts, ensure_ascii=False)}\n\nRELEVANT LESSONS:\n{json.dumps(scored, ensure_ascii=False)}"
-
 def write_spec(project_name: str, spec_markdown: str) -> str:
     print(f"📐 [كتابة المخطط]: {project_name}")
     open(SPEC_FILE, "w", encoding="utf-8").write(f"# {project_name}\n\n{spec_markdown}")

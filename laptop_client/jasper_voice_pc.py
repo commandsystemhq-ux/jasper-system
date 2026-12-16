@@ -85,7 +85,7 @@ class WakeDaemon:
         speak_out("At your service, Sir.")
 
     def run(self):
-        print(f"👂 WakeDaemon active — clap + 'Jarvis' (or 'جاسبر') wakes J.A.R.V.I.S.")
+        print("👂 WakeDaemon active — clap + 'Jarvis' (or 'جاسبر') wakes J.A.R.V.I.S.")
         while not self._stop.is_set():
             if rec_lock.locked():
                 self._stop.wait(0.5)  # interactive loop is recording — don't fight for the mic
@@ -131,7 +131,7 @@ def main():
     daemon = WakeDaemon(auth, whisper)
     threading.Thread(target=daemon.run, daemon=True).start()
 
-    print(f"\n🟢 J.A.R.V.I.S. ready on the laptop! (Press Enter to speak, or type q to quit)")
+    print("\n🟢 J.A.R.V.I.S. ready on the laptop! (Press Enter to speak, or type q to quit)")
 
     while True:
         cmd = input("\n[Enter للتكلم | q للخروج]: ").strip().lower()

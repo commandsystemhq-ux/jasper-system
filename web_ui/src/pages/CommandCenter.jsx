@@ -416,8 +416,19 @@ export default function CommandCenter() {
             </span>
             <button
               type="button"
+              onClick={() => (terminalVisible ? useJasperStore.getState().closeTerminal() : useJasperStore.getState().openTerminal())}
+              title={terminalVisible ? (lang === 'ar' ? 'إخفاء البث الحي للتنفيذ' : 'Hide live execution stream') : (lang === 'ar' ? 'عرض البث الحي للتنفيذ' : 'Show live execution stream')}
+              aria-label={terminalVisible ? 'Hide terminal' : 'Show terminal'}
+              className={`ms-auto p-1.5 rounded-md border transition ${terminalVisible
+                ? 'border-[var(--jasper-accent)]/60 accent-text bg-[var(--jasper-accent)]/10 shadow-[0_0_12px_var(--jasper-glow)]'
+                : 'border-zinc-700/70 text-zinc-500 hover:text-zinc-200 hover:border-zinc-500'}`}
+            >
+              <Terminal className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => setCapsuleOpen(false)}
-              className="ms-auto text-[10px] text-zinc-500 hover:text-zinc-200 transition"
+              className="text-[10px] text-zinc-500 hover:text-zinc-200 transition"
             >
               {lang === 'ar' ? 'إخفاء' : 'hide'}
             </button>

@@ -49,5 +49,9 @@
   {
     "topic": "headless playwright screenshot of WebGL/three.js UI looks black/blank",
     "lesson": "When verifying a deploy of the J.A.R.V.I.S. UI (a three.js WebGL 3D holographic app), the Playwright headless-Chromium screenshot will look mostly BLACK/blank because headless Chromium does NOT render WebGL — the 3D scene never paints. This is a FALSE ALARM, not a broken UI. Do NOT trust the screenshot's visual appearance alone. Instead verify via: (1) playwright DOM text extraction shows all panels/readouts present, (2) errors array is empty, (3) live-updating data (GPU temp / clock advancing between two captures) proves the app is mounted and running. Arabic RTL + cyan glow elements render fine in the flat DOM layer. Only conclude 'broken' if DOM content is missing or there are console errors."
+  },
+  {
+    "topic": "general",
+    "lesson": "Custom tool registration on this server: project root is /home/ubuntu/jasper (NOT /kaggle/working/jasper — that path from old memory does not exist here). Tools live in /home/ubuntu/jasper/tools_custom/<name>.py where the function name MUST equal the tool name; register in tools_custom/registry.json; verify via jasper_core/dynamic_tools.load_all_custom_tools. pip needs --break-system-packages (PEP 668). geopy 2.5.0 installed from GitHub (git+https://github.com/geopy/geopy.git). Nominatim.reverse() requires coordinates, not an IP; ip-api.com 403s without a custom User-Agent header."
   }
 ]

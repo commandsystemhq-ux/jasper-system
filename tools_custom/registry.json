@@ -1,6 +1,10 @@
 {
+  "get_current_location": {
+    "file": "/home/ubuntu/jasper/tools_custom/get_current_location.py",
+    "description": "Resolve this machine's public IP, fetch its coordinates via ip-api (ipinfo.io fallback), then reverse-geocode the coordinates with geopy for a human-readable address. Returns IP, lat/lon, city, address, timezone as JSON."
+  },
   "calc_kinetic_energy": {
-    "file": "/kaggle/working/jasper/tools_custom/calc_kinetic_energy.py",
+    "file": "/home/ubuntu/jasper/tools_custom/calc_kinetic_energy.py",
     "description": "Calculate kinetic energy E = 0.5 * m * v^2 in Joules."
   }
 }

@@ -106,7 +106,7 @@ def _precondition_audio(audio: np.ndarray, sr: int = 16000) -> np.ndarray:
     a = _highpass_80hz(a, sr)                 # 2) 80Hz high-pass
     peak = float(np.abs(a).max())             # 3) peak normalization → 0.85
     if peak > 1e-9:
-        gain = min(0.85 / peak, 20.0)
+        gain = min(0.75 / peak, 8.0)
         a = np.clip(a * gain, -0.98, 0.98)
     return a.astype(np.float32)
 
@@ -323,7 +323,7 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         if isinstance(audio, np.ndarray) and audio.size > 0:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
-            if rms < 0.0018:
+            if rms < 0.0042:
                 return {"text": "", "language": "en", "language_probability": 1.0, "duration": 0.0}
             # ── Studio-grade pre-conditioning (DC removal + 80Hz HP + peak norm) ──
             try:
@@ -341,13 +341,18 @@ class WhisperSTT:
             temperature=0.0,
             condition_on_previous_text=False,
             without_timestamps=True,
-            vad_filter=False,
+            vad_filter=True,
+            vad_parameters={"threshold": 0.42, "min_speech_duration_ms": 90, "min_silence_duration_ms": 320, "speech_pad_ms": 350},
             initial_prompt=ENGLISH_INITIAL_PROMPT,
             hotwords=ENGLISH_HOTWORDS,
             no_speech_threshold=0.75,
         )
-        kept = [seg.text for seg in segments if getattr(seg, "no_speech_prob", 0.0) < 0.85]
+        segs = list(segments)
+        kept = [seg.text for seg in segs if getattr(seg, "no_speech_prob", 0.0) < 0.55 and getattr(seg, "avg_logprob", 0.0) > -1.15]
         text = " ".join(kept).strip()
+        _halluc = {"thank you", "thanks", "thanks for watching", "thank you for watching", "you", "bye", "subtitles by", "amara.org"}
+        if text.lower().strip(".!?, ") in _halluc and (float(getattr(info, "duration", 0.0) or 0.0) < 1.5 or not segs or max(getattr(s, "no_speech_prob", 0.0) for s in segs) > 0.30):
+            text = "" 
         return {
             "text": text,
             "language": "en",

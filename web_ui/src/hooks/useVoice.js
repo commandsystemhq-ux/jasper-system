@@ -248,7 +248,7 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.003;  // works smoothly for both distant laptop mics and close phone mics
+const SPEECH_THRESHOLD_MIN = 0.008;  // works smoothly for both distant laptop mics and close phone mics
 const END_OF_UTTERANCE_MS = 580;   // VAD silence that ends a sentence (natural pauses don't cut words in half)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const MAX_UTTERANCE_MS = 6000;     // hard cap: an utterance can never "stall" past 6s
@@ -657,7 +657,7 @@ function speechThreshold() {
   // Steep noise-floor multiplier (4.5x): a fan / AC / room hum that lifts the
   // floor must NOT keep `lastSpeechTs` fresh for seconds after real speech
   // stops — only a clearly-louder voice beats the bar.
-  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 1.8);
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 2.5);
 }
 
 // ─── Rock-Solid PCM 16kHz mono capture (NO WebM/Opus, NO ffmpeg corruption) ──
@@ -854,7 +854,7 @@ async function handleBargeInCheck() {
 async function handleUtteranceEnd(startTs, speechDuration = 0) {
   if (utteranceBusy) return;
   // IGNORE transient noise (clicks, fan blips, breaths < 100ms of sustained speech)
-  if (speechDuration < 100) {
+  if (speechDuration < 150) {
     return;
   }
   utteranceBusy = true;

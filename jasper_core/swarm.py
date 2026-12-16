@@ -20,22 +20,25 @@ Every stage reports to the next through files in workspace/ — no stage may
 claim a result it did not verify on disk.
 """
 import json
+import os
 import time
 
 import requests
 
 import jasper_core.jasper_v3 as jv3
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-MODEL = "jasper-brain"
+OLLAMA_URL = os.getenv("JASPER_OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
+MODEL = os.getenv("JASPER_MODEL", "jasper-brain")
 WORKSPACE = jv3.WORKSPACE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Core agent loop: chat ⇄ tools until the stage reports back
 # ─────────────────────────────────────────────────────────────────────────────
-def _chat_stream(payload):
-    r = requests.post(OLLAMA_URL, json=payload, stream=True, timeout=(15, 120))
+def _chat_stream(payload, read_timeout=600):
+    # The swarm is a background pipeline: it must patiently queue behind any
+    # live UI chat turn on the single-slot model, so allow a long read timeout.
+    r = requests.post(OLLAMA_URL, json=payload, stream=True, timeout=(15, read_timeout))
     r.raise_for_status()
     content_parts, tool_calls, count = [], [], 0
     for line in r.iter_lines():
@@ -85,7 +88,7 @@ def _run_role(role_name, role_prompt, task, allowed_tools, max_steps=15,
         if not tool_calls:
             if not content:
                 messages.append({"role": "user", "content": "Write your final summary of this stage now."})
-                content, _ = _chat_stream({"model": MODEL, "messages": messages, "think": False, "stream": True})
+                content, _ = _chat_stream({"model": MODEL, "messages": messages, "think": False, "stream": True}, read_timeout=300)
             return content or "Done."
 
         for call in tool_calls:

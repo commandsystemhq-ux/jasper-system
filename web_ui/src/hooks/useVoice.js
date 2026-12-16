@@ -239,7 +239,7 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.008;  // works smoothly for both distant laptop mics and close phone mics
+const SPEECH_THRESHOLD_MIN = 0.003;  // works smoothly for both distant laptop mics and close phone mics
 const END_OF_UTTERANCE_MS = 380;   // VAD silence that ends a sentence (fast: 380ms)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const MAX_UTTERANCE_MS = 6000;     // hard cap: an utterance can never "stall" past 6s
@@ -648,7 +648,7 @@ function speechThreshold() {
   // Steep noise-floor multiplier (4.5x): a fan / AC / room hum that lifts the
   // floor must NOT keep `lastSpeechTs` fresh for seconds after real speech
   // stops — only a clearly-louder voice beats the bar.
-  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 3.0);
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 1.8);
 }
 
 // ─── Rock-Solid PCM 16kHz mono capture (NO WebM/Opus, NO ffmpeg corruption) ──
@@ -777,7 +777,7 @@ export async function recordCleanPcmWav(seconds = 4, onProgress = null) {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) throw new Error('Web Audio unavailable');
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 },
   });
   const ctx = audioCtx || (audioCtx = new Ctx());
   if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
@@ -845,7 +845,7 @@ async function handleBargeInCheck() {
 async function handleUtteranceEnd(startTs, speechDuration = 0) {
   if (utteranceBusy) return;
   // IGNORE transient noise (clicks, fan blips, breaths < 350ms of sustained speech)
-  if (speechDuration < 300) {
+  if (speechDuration < 200) {
     return;
   }
   utteranceBusy = true;
@@ -855,7 +855,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     if (!apiUrl) { st.setVoiceState('listening'); return; }
     const blob = grabAudioSince(startTs - 250);
     // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
-    if (!blob || blob.size < 8000) { return; }
+    if (!blob || blob.size < 4000) { return; }
     if (!instantPrewarmStarted) prewarmInstantPhrases();
     // ── Strict 12s AbortController timeout: /api/stt can NEVER hang THINKING ──
     const controller = new AbortController();
@@ -1242,7 +1242,7 @@ export async function enrollVoiceprint({ seconds = 4, onProgress } = {}) {
   if (!apiUrl) throw new Error('no server url');
   if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices) throw new Error('recording unavailable');
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 },
   });
   const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
   let rec;
@@ -1295,7 +1295,7 @@ export async function enrollCapsule({ seconds = 10, onProgress } = {}) {
   if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices) throw new Error('recording unavailable');
 
   const audio = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 },
   });
   let video = null;
   let vid = null;
@@ -1403,7 +1403,7 @@ export function useVoiceLoop() {
     (async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 },
         });
         if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         micStream = stream;

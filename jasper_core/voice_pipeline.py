@@ -249,11 +249,11 @@ def speech_ratio(audio: np.ndarray, sr: int = 16000) -> float:
 # ─── Faster Whisper STT ───────────────────────────────────────────────────────
 class WhisperSTT:
     """
-    Speech-to-Text using Distil-Whisper Large-v3 (systran/faster-distil-large-v3).
+    Speech-to-Text using Distil-Whisper Large-v3 (Systran/faster-distil-whisper-large-v3).
     Pure English precision, zero hallucinations, no internal VAD eating short words.
     """
-    def __init__(self, model_size: str = "systran/faster-distil-large-v3", device: str = "auto", compute_type: str = "float16"):
-        self.model_size = "systran/faster-distil-large-v3"
+    def __init__(self, model_size: str = "Systran/faster-distil-whisper-large-v3", device: str = "auto", compute_type: str = "float16"):
+        self.model_size = "Systran/faster-distil-whisper-large-v3"
         self.device = device
         self.compute_type = compute_type
         self._model = None
@@ -782,7 +782,7 @@ class VoicePipeline:
         self.vad = SileroVAD()
         # Super-Ear: faster-whisper large-v3-turbo — language="en", beam_size=1,
         # compute_type="float16" → sub-150ms English response on the L40S.
-        self.stt = WhisperSTT(model_size="systran/faster-distil-large-v3", compute_type="float16")
+        self.stt = WhisperSTT(model_size="Systran/faster-distil-whisper-large-v3", compute_type="float16")
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
@@ -821,7 +821,7 @@ class VoicePipeline:
         # ── TTS: EdgeTTS + zero-latency cached acknowledgements ──
         try:
             self.tts.kokoro.synth_wav_bytes("All systems operational, Sir.")
-            print(f"[Prewarm] EdgeTTS en-GB-RyanNeural ready ({time.perf_counter()-t0:.1f}s)", flush=True)
+            print(f"[Prewarm] Kokoro-82M JARVIS Blend ready ({time.perf_counter()-t0:.1f}s)", flush=True)
             self.tts.precache()  # zero-latency cached acknowledgements (<50ms)
         except Exception as e:
             print(f"[Prewarm] EdgeTTS skipped: {e}", flush=True)

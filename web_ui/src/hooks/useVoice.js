@@ -902,12 +902,15 @@ async function dispatchVoiceCommand(txt) {
     await speakReact('hologram_open', '', lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}` : `Opened ${HOLOGRAMS[holo].label.en}`);
     return;
   }
-  // 5. Auto mood
-  const mood = detectMood(txt, lang);
-  if (mood) {
-    autoMood(txt);
-    playHudTone('ping');
-    return;
+  // 5. Explicit mood switch ONLY (autoMood already runs inside sendChat; never hijack normal speech!)
+  if (/\b(serious|friend|philosopher|sarcastic)\s+mode\b|وضع\s+(جاد|صديق|فيلسوف|ساخر)/.test(l)) {
+    const mood = detectMood(txt, lang);
+    if (mood) {
+      autoMood(txt);
+      playHudTone('ping');
+      await speakReact('mood_set', `Switched to ${mood} mode, Sir.`, 'en');
+      return;
+    }
   }
   // 6. Routines
   if (l.includes('صباح الخير') || l.includes('good morning')) {

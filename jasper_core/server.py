@@ -15,7 +15,7 @@ MODEL_NAME = os.getenv("JASPER_MODEL", "jasper-brain")
 API_KEY = os.getenv("JASPER_API_KEY", "")
 
 app = FastAPI(title="J.A.R.V.I.S. Self-Builder", version="3.3")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], max_age=86400)
 STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"running": False, "stage": "idle", "progress": 0}, "feed": []}
 CLIENTS = set()
 JOBS = {}
@@ -336,7 +336,10 @@ async def stt_transcribe(req: Request):
         if len(audio) < 1600:  # <0.1s
             raise ValueError("audio too short")
         pipeline = get_pipeline()
+        _t_stt0 = time.perf_counter()
         result = await pipeline.transcribe_bytes(audio, auto_enroll=auto_enroll)
+        _ms = round((time.perf_counter() - _t_stt0) * 1000, 1)
+        print(f"[STT-API] samples={len(audio)} ok={result.get('ok')} stage={result.get('stage')} ms={_ms} text={result.get('text','')!r}", flush=True)
         return result
     except HTTPException:
         raise

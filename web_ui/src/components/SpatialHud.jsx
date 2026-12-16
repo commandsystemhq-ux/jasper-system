@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Cpu, MemoryStick, Activity, Shield, Radio, Terminal } from 'lucide-react';
 import { audioBus, getAudioSpectrum } from '../hooks/useVoice.js';
@@ -152,7 +152,11 @@ export function TelemetryArcs() {
 /**
  * HoloCard — a single floating contextual holo card (glass, glowing border).
  */
-import { ErrorBoundary } from './CinematicOverlays.jsx';
+class SafeHudBoundary extends Component {
+  constructor(p) { super(p); this.state = { err: false }; }
+  static getDerivedStateFromError() { return { err: true }; }
+  render() { return this.state.err ? null : this.props.children; }
+}
 
 export function HoloCard({ side, icon: Icon, title, body, tone = 'accent' }) {
   const toneColor = tone === 'warn' ? '#ff3366' : tone === 'ok' ? '#00ff88' : 'var(--jasper-accent)';
@@ -266,7 +270,7 @@ export function SpatialHud({ size, children }) {
       <AudioSpectrumRing />
       <TelemetryArcs />
       <div className="relative" style={{ width: '68%', height: '68%' }}>{children}</div>
-      <ErrorBoundary fallback={null}><HoloCards /></ErrorBoundary>
+      <SafeHudBoundary><HoloCards /></SafeHudBoundary>
     </div>
   );
 }

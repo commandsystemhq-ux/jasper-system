@@ -8,6 +8,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel
 
+# ── Titan: prime the L40S allocator BEFORE any torch import (expandable segments) ──
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 ROOT = Path("/home/ubuntu/jasper").resolve()
 MEM_DIR, LOG_DIR = ROOT / "memory", ROOT / "logs"
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
@@ -573,6 +576,18 @@ _JOB_ASK_RE = _re_fast.compile(
     _re_fast.IGNORECASE,
 )
 
+# ── Smart Voice Token Scaling: deep questions (physics / CAD / analysis) get a
+#    long, unclipped, articulate British explanation; small talk stays snappy. ──
+_DEEP_QUESTION_RE = _re_fast.compile(
+    r"\b(?:explain|explaining|how|why|compare|comparison|theory|theoretical|material|materials|"
+    r"physics|analysis|analyse|analyze|derive|design|spec|specification|benchmark|efficiency|"
+    r"torque|stress|strain|fatigue|thermal|fluid|cfd|aerodynamic|structural|kinematics|"
+    r"architecture|trade-?off|pros|cons|advantage|disadvantage|recommend|difference|"
+    r"describe|detail|details|in depth|deep dive|lecture|teach|what is|what are|"
+    r"how does|how do|why does|why do|mechanism|principle|principles)\b",
+    _re_fast.IGNORECASE,
+)
+
 def _is_casual_chat(message: str, web_search: bool = False) -> bool:
     """Smart, lightweight detector: True if the message is casual small-talk
     (no files/code/commands/search/inspection/deployment/tasks requested).
@@ -589,13 +604,24 @@ def _is_casual_chat(message: str, web_search: bool = False) -> bool:
 
 def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str]:
     """Sub-second conversational reply using jasper-brain (think=False, keep_alive=-1).
-    Ultra-fast voice path: num_predict=60 → reply in <400ms, straight to TTS."""
+    Smart Voice Token Scaling: quick small talk → ~90 tokens (sub-second snappiness);
+    deep questions (explain / how / why / compare / theory / material / physics / CAD /
+    analysis) → up to 450 tokens so Sir receives unclipped, articulate British explanations."""
     mood_desc = {
         "serious": "firm, direct, concise",
         "friend": "warm, friendly, lively — like Youssef's brother in the workshop",
         "philosopher": "deep, calm, inspiring",
         "sarcastic": "light-hearted, gently witty",
     }.get(mood, "warm and natural")
+
+    # ── Smart Voice Token Scaling ──
+    deep = bool(_DEEP_QUESTION_RE.search(message or ""))
+    num_predict = 450 if deep else 90
+    style_len = (
+        "three to five articulate, well-structured sentences — unclipped, precise, and genuinely informative"
+        if deep
+        else "one or two short sentences"
+    )
 
     history = []
     try:
@@ -614,7 +640,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     sys_prompt = (
         "You are J.A.R.V.I.S., Youssef Nagy's personal AI on an NVIDIA L40S server. "
         f"Style: {mood_desc}. "
-        "Reply in clear, natural British English with pristine Oxford diction — one or two short sentences, perfect for learning English listening, "
+        f"Reply in clear, natural British English with pristine Oxford diction — {style_len}, perfect for learning English listening, "
         "ready for instant local Kokoro British TTS. "
         "ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.'). "
         "Never say 'I am a program', 'no feelings', or 'focus on work' — be warm, witty, loyal, and naturally conversational. No emojis, no long lists, no stage directions between asterisks."
@@ -645,7 +671,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
             "stream": False,
             "think": False,
             "keep_alive": -1,
-            "options": {"num_ctx": 65536, "num_predict": 120, "temperature": 0.7},
+            "options": {"num_ctx": 65536, "num_predict": num_predict, "temperature": 0.7},
         },
         timeout=60,
     )
@@ -676,9 +702,33 @@ async def _startup_prewarm():
         except Exception as e:
             print(f"[Prewarm] Voice pipeline skipped: {e}", flush=True)
 
+    def _cuda_prewarm():
+        """Titan: actively prime the idle 24GB L40S — NVIDIA Warp on CUDA plus a
+        torch CUDA tensor — so the first physics/fluid call has zero launch latency."""
+        try:
+            import warp as wp
+            wp.init()
+            print("[Prewarm] NVIDIA Warp initialised on CUDA", flush=True)
+        except Exception as e:
+            print(f"[Prewarm] Warp skipped: {e}", flush=True)
+        try:
+            import torch
+            if torch.cuda.is_available():
+                x = torch.zeros(1024, 1024, device="cuda")
+                _ = (x * x).sum().item()
+                torch.cuda.synchronize()
+                del x
+                torch.cuda.empty_cache()
+                print(f"[Prewarm] Torch CUDA primed on {torch.cuda.get_device_name(0)}", flush=True)
+            else:
+                print("[Prewarm] Torch CUDA unavailable — skipped", flush=True)
+        except Exception as e:
+            print(f"[Prewarm] Torch CUDA skipped: {e}", flush=True)
+
     # Ollama pin runs in parallel — it must never delay STT/biometrics/TTS.
     threading.Thread(target=_ollama_pin, daemon=True).start()
     threading.Thread(target=_voice_prewarm, daemon=True).start()
+    threading.Thread(target=_cuda_prewarm, daemon=True).start()
 
 
 @app.post("/api/chat")
@@ -996,8 +1046,36 @@ def download_workspace_model(req: Request, path: str):
     fp = (ROOT / safe).resolve()
     if not str(fp).startswith(str(WORKSPACE.resolve())) or not fp.is_file():
         raise HTTPException(404, "Not found")
+    # ── Proactive Engineering Eye: the moment Sir loads a model, evaluate it
+    #    (bounding volume, centre of mass, safety factor) and voice the debrief. ──
+    if fp.suffix.lower() == ".stl":
+        def _eye(path=str(fp)):
+            try:
+                from jasper_core.proactive import emit_engineering_eye
+                emit_engineering_eye(path)
+            except Exception:
+                pass
+        threading.Thread(target=_eye, daemon=True).start()
     media = "model/stl" if fp.suffix.lower() == ".stl" else "application/octet-stream"
     return FileResponse(str(fp), media_type=media, filename=fp.name)
+
+
+@app.get("/api/workspace/evaluate")
+def evaluate_workspace_model(req: Request, path: str):
+    """Proactive Engineering Eye: bounding volume, centre of mass, mass estimate,
+    and a heuristic static stress safety factor for a workspace STL."""
+    check_auth(req)
+    safe = (path or "").replace("\\", "/")
+    if ".." in safe or not safe.startswith("workspace/"):
+        raise HTTPException(400, "Bad path")
+    fp = (ROOT / safe).resolve()
+    if not str(fp).startswith(str(WORKSPACE.resolve())) or fp.suffix.lower() != ".stl" or not fp.is_file():
+        raise HTTPException(404, "Not found")
+    from jasper_core.proactive import evaluate_stl
+    try:
+        return {"ok": True, "metrics": evaluate_stl(str(fp))}
+    except Exception as e:
+        raise HTTPException(500, f"Evaluation failed: {e}")
 
 # Proactive heat warning — at most once per 10 minutes (module-level clock).
 _last_temp_warn = {"ts": 0.0}

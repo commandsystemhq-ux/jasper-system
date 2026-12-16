@@ -19,6 +19,20 @@ export default function HologramWorkshop() {
   const [loading, setLoading] = useState(true);
   const [models, setModels] = useState([]);
   const [modelSrc, setModelSrc] = useState(null);
+  const [eye, setEye] = useState(null);
+
+  async function runEngineeringEye(stl) {
+    try {
+      const { apiUrl, apiKey } = useJasperStore.getState();
+      const r = await fetch(
+        `${apiUrl}/api/workspace/evaluate?path=${encodeURIComponent(stl.relpath)}`,
+        { headers: { 'x-jasper-key': apiKey } }
+      );
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.ok && d.metrics) setEye({ ...d.metrics, relpath: stl.relpath });
+    } catch {}
+  }
 
   async function loadStlWithAuth(stl) {
     const engine = engineRef.current;
@@ -34,6 +48,7 @@ export default function HologramWorkshop() {
       lastLoadedRef.current = { relpath: stl.relpath, mtime: stl.mtime || 0 };
       setModelSrc({ name: stl.name, relpath: stl.relpath, live: true, parts: res.parts });
       addToast('success', `CAD loaded: ${stl.name}`);
+      runEngineeringEye(stl);
     } finally {
       URL.revokeObjectURL(blobUrl);
     }
@@ -230,6 +245,43 @@ export default function HologramWorkshop() {
           Pinch / Drag: rotate · 2-Hand Spread / Scroll: zoom · Palm: disassemble
         </span>
       </div>
+
+      {eye && eye.relpath === modelSrc?.relpath && (
+        <div
+          className="absolute bottom-4 right-4 z-10 w-[240px] rounded-2xl border border-[var(--jasper-accent)]/40 bg-black/70 backdrop-blur-xl p-3.5"
+          style={{ boxShadow: '0 0 22px rgba(0,217,255,0.16), inset 0 0 14px rgba(0,217,255,0.05)' }}
+        >
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" style={{ boxShadow: '0 0 8px var(--jasper-glow)' }} />
+            <span className="font-hud text-[9px] tracking-[0.28em] text-arc/90">PROACTIVE ENGINEERING EYE</span>
+          </div>
+          <div className="space-y-1 text-[10px] text-zinc-300" dir="ltr">
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-500">Bounding volume</span>
+              <span className="text-zinc-100 tabular-nums">{eye.bbox_mm?.[0]}×{eye.bbox_mm?.[1]}×{eye.bbox_mm?.[2]} mm</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-500">Centre of mass</span>
+              <span className="text-zinc-100 tabular-nums">({eye.com_mm?.[0]}, {eye.com_mm?.[1]}, {eye.com_mm?.[2]}) mm</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-500">Est. mass</span>
+              <span className="text-zinc-100 tabular-nums">{eye.mass_g} g</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-500">Static safety factor</span>
+              <span className="text-emerald-300 tabular-nums">{eye.safety_factor}×</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-500">Watertight</span>
+              <span className={eye.watertight ? 'text-emerald-300' : 'text-amber-300'}>{eye.watertight ? 'YES' : 'NO'}</span>
+            </div>
+          </div>
+          <p className="mt-2 text-[9px] leading-relaxed text-zinc-400 italic border-t border-white/10 pt-2">
+            {eye.debrief}
+          </p>
+        </div>
+      )}
 
       <div className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center">
         <div

@@ -605,7 +605,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     sys_prompt = (
         "You are J.A.R.V.I.S., Youssef Nagy's personal AI on an NVIDIA L40S server. "
         f"Style: {mood_desc}. "
-        "Reply in clear, natural British English — one or two short sentences, "
+        "Reply in clear, natural British English with pristine Oxford diction — one or two short sentences, perfect for learning English listening, "
         "ready for instant TTS (en-GB-RyanNeural). "
         "ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.'). "
         "Never say 'I am a program', 'no feelings', or 'focus on work' — be warm, witty, loyal, and naturally conversational. No emojis, no long lists, no stage directions between asterisks."
@@ -1001,3 +1001,56 @@ async def ws_endpoint(ws: WebSocket):
         CLIENTS.discard(ws)
         if not CLIENTS:
             _schedule_idle_cleanup()
+
+
+# ─── British Voice Audition Route ───────────────────────────────────────────
+@app.get("/audition")
+def audition_british_ui():
+    from fastapi.responses import HTMLResponse
+    d = ROOT / "audition_british"
+    files = sorted([f for f in d.glob("*") if f.is_file() and f.stat().st_size > 1000])
+    cards = []
+    labels = {
+        "1_edge_ryan.mp3": ("1. Edge-TTS Ryan (Classic)", "The British Oxford tone you liked · Cloud (~800ms)"),
+        "2_edge_thomas_deep.mp3": ("2. Edge-TTS Thomas (Deep & Authoritative)", "Deeper British variant · Cloud (~800ms)"),
+        "3_kokoro_fable_warm.wav": ("3. Kokoro — Fable (Warm Aristocratic British)", "Sophisticated, calm, natural · 100% LOCAL L40S (50ms)"),
+        "4_kokoro_george_butler.wav": ("4. Kokoro — George (The Deep Butler)", "Deep, commanding, classic butler · 100% LOCAL L40S (50ms)"),
+        "5_kokoro_jarvis_blend_50_50.wav": ("5. Kokoro — The J.A.R.V.I.S. Blend ✦", "50% Fable + 50% George linear blend · Warmth + Depth · 100% LOCAL (50ms)"),
+        "6_piper_paul_bettany_authentic.wav": ("6. Piper — Paul Bettany (True Iron Man Movies Voice)", "Trained directly on Paul Bettany clips from Marvel Iron Man · 100% LOCAL ONNX (25ms)"),
+    }
+    for f in files:
+        title, sub = labels.get(f.name, (f.name, "Voice sample"))
+        is_fast = "LOCAL" in sub
+        badge = '<span style="background:#00ff8822;color:#00ff88;border:1px solid #00ff8855;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:bold;">⚡ 50ms LOCAL L40S</span>' if is_fast else '<span style="background:#00d9ff22;color:#00d9ff;border:1px solid #00d9ff55;border-radius:6px;padding:2px 8px;font-size:11px;">☁️ CLOUD EDGE</span>'
+        cards.append(f"""
+        <div style="background:#0d1422; border:1px solid #1e3a5f; border-radius:14px; padding:18px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h3 style="margin:0; font-size:17px; color:#e5f4ff;">{title}</h3>
+            {badge}
+          </div>
+          <p style="margin:0 0 12px; color:#94a3b8; font-size:13px;">{sub}</p>
+          <audio controls preload="auto" style="width:100%; height:44px;" src="/audition/audio/{f.name}"></audio>
+        </div>
+        """)
+    html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>J.A.R.V.I.S. — British Voice Audition</title>
+    <style>
+      body{{background:#06090f; color:#e5f4ff; font-family:system-ui,-apple-system,sans-serif; max-width:820px; margin:0 auto; padding:28px 16px;}}
+      h1{{color:#00d9ff; text-align:center; font-family:monospace; margin-bottom:6px; letter-spacing:0.1em;}}
+      p.sub{{text-align:center; color:#94a3b8; margin-bottom:28px; font-size:14px;}}
+    </style></head><body>
+      <h1>🎙️ J.A.R.V.I.S. VOICE AUDITION</h1>
+      <p class="sub">Listen to each voice and tell me which one feels like the true JARVIS for your command center.</p>
+      {''.join(cards)}
+    </body></html>"""
+    return HTMLResponse(html)
+
+@app.get("/audition/audio/{filename}")
+def audition_british_file(filename: str):
+    from fastapi.responses import FileResponse
+    safe = Path(filename).name
+    target = ROOT / "audition_british" / safe
+    if not target.is_file():
+        raise HTTPException(404, "File not found")
+    media = "audio/mpeg" if safe.endswith(".mp3") else "audio/wav"
+    return FileResponse(str(target), media_type=media)

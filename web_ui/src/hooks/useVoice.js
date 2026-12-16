@@ -738,11 +738,10 @@ function vadTick() {
   }
 
   if (jasperSpeaking()) {
-    // ── JASPER is talking ──
-    if (st.voiceEnrolled === true && !st.voiceLockBypass && speaking && !bargeChecked &&
-        (now - speechStartTs) >= BARGE_IN_SPEECH_MS) {
-      bargeChecked = true;
-      handleBargeInCheck();
+    // ── INSTANT BARGE-IN: stop JARVIS immediately the millisecond Youssef talks ──
+    if (speaking && (now - speechStartTs) >= 120) {
+      stopSpeaking();
+      playHudTone('wake');
     }
     // voiceEnrolled !== true → HALF-DUPLEX: mic ignored, JASPER keeps talking.
   } else if (speechStartTs) {

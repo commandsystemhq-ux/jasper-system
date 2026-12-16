@@ -54,7 +54,7 @@ def check_auth(req: Request):
     if API_KEY and req.headers.get("x-jasper-key") != API_KEY: raise HTTPException(401, "Invalid key")
 
 class ChatReq(BaseModel):
-    message: str; mood: Optional[str] = None; web_search: bool = False
+    message: str; mood: Optional[str] = None; web_search: bool = False; voice: bool = False
 class MemoryReq(BaseModel):
     topic: str; content: str; kind: str = "lesson"
 class MoodReq(BaseModel):
@@ -663,8 +663,10 @@ async def _startup_prewarm():
 async def chat(body: ChatReq, req: Request):
     check_auth(req)
     # ── Fast Voice Chat Path (<0.5s): runs BEFORE creating any JOBS entry ──
+    # VOICE requests (from the mic) ALWAYS take this path — a spoken sentence
+    # must NEVER become a background job or open the terminal.
     _msg = (body.message or "").strip()
-    if _is_casual_chat(_msg, body.web_search):
+    if body.voice or _is_casual_chat(_msg, body.web_search):
         try:
             fast_reply = await asyncio.to_thread(_fast_voice_chat, _msg, body.mood or STATE.get("mood", "friend"), "")
             if fast_reply:
@@ -673,6 +675,9 @@ async def chat(body: ChatReq, req: Request):
                 push_feed("chat", _msg[:45])
                 return {"ok": True, "reply": fast_reply, "steps": [], "fast": True}
         except Exception as _fe:
+            if body.voice:
+                # Voice must NEVER fall into the agent/job path — answer gracefully.
+                return {"ok": True, "reply": "My thoughts are momentarily tangled, Sir — do give me a moment.", "steps": [], "fast": True}
             print(f"[FastChat] fallback to agent: {_fe}", flush=True)
 
     jid = str(uuid.uuid4())[:8]

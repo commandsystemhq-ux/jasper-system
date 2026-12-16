@@ -189,9 +189,9 @@ export default function CommandCenter() {
     setInput('');
     const reply = await useJasperStore.getState().sendChat(clean);
     if (reply) {
-      const r = String(reply);
-      if (r.length > 160 || /##|\|/.test(r)) useJasperStore.getState().openTerminal();
-      speakText(speechSummary(r), lang);
+      // The terminal ONLY opens on an explicit request
+      // ("Show terminal" / "Where is the build") — never automatically.
+      speakText(speechSummary(String(reply)), lang);
     }
   };
 

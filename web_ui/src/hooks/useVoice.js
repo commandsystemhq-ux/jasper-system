@@ -595,8 +595,8 @@ async function handleBargeInCheck() {
 // ─── End of utterance → /api/stt → command dispatch ─────────────────────────
 async function handleUtteranceEnd(startTs, speechDuration = 0) {
   if (utteranceBusy) return;
-  // IGNORE transient noise (clicks, fan blips, breaths < 320ms of sustained speech)
-  if (speechDuration < 320) {
+  // IGNORE transient noise (clicks, fan blips, breaths < 350ms of sustained speech)
+  if (speechDuration < 350) {
     return;
   }
   utteranceBusy = true;
@@ -691,11 +691,9 @@ async function dispatchVoiceCommand(txt) {
   const { lang, setRoutineModal, sendChat, openHologram, closeHologram, autoMood } = st;
   const l = txt.toLowerCase();
 
-  // ── Gaze-awareness gate (وعي النظر) ──────────────────────────────────────
-  //  • Face FACING the camera + verified as Youssef → respond immediately,
-  //    no wake word needed.
-  //  • Face NOT facing / stranger → only a hand clap (within 4s) or "يا جاسبر"
-  //    / "يلا نبدأ" gets through. Everything else is silently ignored.
+  // ── Gaze is NEVER required (voice works in the dark, without looking) ─────
+  //  • Voice is always live: enrolled or not, facing or not, clap or not.
+  //  • The terminal opens ONLY on an explicit request ("Show terminal").
   const isWake = WAKE_WORDS.some((w) => l.includes(w));
   let remainder = l;
   for (const w of ['يا جارفيس', 'يا جاسبر', 'جارفيس', 'جاسبر', 'hey jarvis', 'jarvis', 'hey jasper', 'jasper', 'wake up', 'يلا نبدأ', 'يلا نبدا', 'نبدأ']) {
@@ -703,10 +701,10 @@ async function dispatchVoiceCommand(txt) {
   }
   remainder = remainder.replace(/[؟?!.,،\s]+/g, ' ').trim();
   const pureWakeOnly = isWake && remainder.length < 2;
-  const faceRequired = false && !st.voiceLockBypass;
+  const faceRequired = false; // permanently cancelled — no camera gate on voice
   const facing = !faceRequired || (st.gazeFacing && st.ownerFaceVerified);
   const clapArmed = Date.now() - st.clapArmedAt < 4000;
-  const canRespond = st.voiceLockBypass || st.voiceEnrolled || facing || isWake || clapArmed;
+  const canRespond = true; // voice is ALWAYS live for Youssef
 
   if (!st.isAwake) {
     // Deep sleep: only the wake triggers break the silence.
@@ -797,8 +795,10 @@ async function dispatchVoiceCommand(txt) {
   }
   // 7. Fallback → LLM chat (long reports stay in the terminal drawer;
   //    the voice gets ONLY a clean 1–2 sentence summary)
-  // Direct voice speech: casual queries NEVER open the terminal drawer
-  const rep = await sendChat(txt, false);
+  // Direct voice speech: casual queries NEVER open the terminal drawer and
+  // NEVER become a background job — the server's fast path (fast: true)
+  // answers in <0.5s and the reply goes straight to /api/tts (Ryan).
+  const rep = await sendChat(txt, false, true);
   speakText(speechSummary(rep), lang);
 }
 

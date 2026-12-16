@@ -335,7 +335,7 @@ class VoiceBiometrics:
     SELF_META_PATH = VOICE_DIR / "jasper_self_voiceprint.json"
     SELF_MARGIN = 0.05  # owner must beat JASPER's own voice by at least this much
 
-    def __init__(self, threshold: float = 0.68, min_enroll_sec: float = 1.2):
+    def __init__(self, threshold: float = 0.48, min_enroll_sec: float = 1.2):
         self.threshold = threshold
         self.min_enroll_sec = min_enroll_sec
         self._model = None
@@ -411,9 +411,16 @@ class VoiceBiometrics:
         audio = np.ascontiguousarray(audio, dtype=np.float32)
         return model.embed_utterance(audio)
 
+    def _get_enrolled_ref(self) -> np.ndarray:
+        """In-memory enrolled reference (kept fresh by online self-learning)."""
+        if getattr(self, "_enrolled_embedding", None) is None:
+            self._enrolled_embedding = np.load(self.REF_PATH)
+        return self._enrolled_embedding
+
     def enroll(self, audio: np.ndarray, sr: int = 16000, note: str = "") -> dict:
         """Enroll (or re-enroll) Youssef's voiceprint from a clean utterance."""
         embedding = self._embed(audio, sr)
+        self._enrolled_embedding = embedding  # keep in memory (online learning base)
         np.save(self.REF_PATH, embedding)
         self.META_PATH.write_text(json.dumps({
             "enrolled_at": time.time(),
@@ -432,7 +439,7 @@ class VoiceBiometrics:
           explicitly passes a pre-computed speech_ratio >= 0.5).
         """
         if self.is_enrolled():
-            ref = np.load(self.REF_PATH)
+            ref = self._get_enrolled_ref()
             emb = self._embed(audio, sr)
             sim = float(np.dot(emb, ref) / (np.linalg.norm(emb) * np.linalg.norm(ref) + 1e-9))
             result = {
@@ -443,8 +450,10 @@ class VoiceBiometrics:
                 "threshold": self.threshold,
             }
             # ── DOUBLE LOCK: JASPER's own voice / its echo must never pass ──
-            # Even if the clip is close to the owner, it must beat the
-            # self-voiceprint by SELF_MARGIN (sim_owner > sim_self + 0.05).
+            # A TRUE echo of JASPER is clearly closer to the self-voiceprint
+            # (sim_self > 0.60 AND closer than to the owner). Youssef's own
+            # voice may resemble JASPER's on short/tired clips — never reject
+            # the owner for that (his real range: 0.50–0.66).
             self_ref = self._self_emb
             if self_ref is None and self.is_self_enrolled():
                 self_ref = np.load(self.SELF_PATH)
@@ -452,9 +461,18 @@ class VoiceBiometrics:
             if self_ref is not None:
                 sim_self = float(np.dot(emb, self_ref) / (np.linalg.norm(emb) * np.linalg.norm(self_ref) + 1e-9))
                 result["sim_self"] = round(sim_self, 4)
-                if result["verified"] and sim <= sim_self + self.SELF_MARGIN:
+                if result["verified"] and sim_self > 0.60 and sim_self > sim:
                     result["verified"] = False
                     result["reason"] = "self_voice_or_echo"
+            if result["verified"]:
+                # ── ONLINE SELF-LEARNING: adapt the voiceprint 5% per accepted
+                # sentence so it tracks morning / evening / tired voice. ──
+                self.update_voiceprint_online(emb, alpha=0.05)
+                try:
+                    np.save(self.REF_PATH, self._enrolled_embedding)
+                except Exception:
+                    pass
+                result["online_learned"] = True
             return result
 
         # ── No voiceprint yet → safe auto-enroll path ──
@@ -683,6 +701,7 @@ class TTS:
     CACHED_PHRASES = [
         "At your service, Sir.",
         "Right away, Sir.",
+        "Yes, Sir, I am listening.",
         "Workshop online, Sir. What are we building today, and what shall we name this project?",
         "All systems nominal, Sir.",
     ]
@@ -972,6 +991,11 @@ class VoicePipeline:
           voice may pass (barge_in=True); stranger/echo → voice_rejected.
         - Gate CLOSED + NOT enrolled → safe HALF-DUPLEX (echo_gate_closed).
         """
+        # ── VAD STABILITY: reject breaths / noise blips shorter than 350ms ──
+        # (prevents fake "thinking" loops during silence)
+        arr = np.asarray(audio).ravel() if audio is not None else np.zeros(0)
+        if arr.size < int(16000 * 0.35):
+            return {"ok": False, "stage": "too_short", "reason": "clip under 350ms"}
         gate = self.echo_gate.check()
         bio = None
         barge_in = False

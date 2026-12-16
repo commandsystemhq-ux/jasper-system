@@ -227,12 +227,14 @@ export function HoloCards() {
         />
       )}
 
-      {/* RIGHT: what the server just heard (proves the mic works) */}
+      {/* RIGHT: what the server just heard (proves the mic works) —
+          glows for ~9s so Youssef can read exactly what was captured */}
       {heardFresh && (
         <HoloCard
+          key={heardText}
           side="right"
           icon={Radio}
-          title={ar ? 'سمعتك' : 'HEARD'}
+          title="HEARD · SIR ✦"
           body={heardText.slice(0, 64)}
           tone="ok"
           autoHideMs={9000}

@@ -439,7 +439,7 @@ export const useJasperStore = create((set, get) => ({
     if (!apiUrl) return get().addToast('warning', 'Set Server URL in Settings');
     try { const r = await fetch(`${apiUrl}/api/training/start`, { method: 'POST', headers: { 'x-jasper-key': apiKey } }); const d = await r.json(); if (d.ok) get().triggerMoment('success', 'QLoRA Self-Training Started!'); else get().addToast('warning', d.message || 'Busy'); } catch { get().triggerMoment('error', 'Failed'); }
   },
-  sendChat: async (message, webSearch = false) => {
+  sendChat: async (message, webSearch = false, voice = false) => {
     const { apiUrl, apiKey, mood, lang } = get();
     // ── Auto-Mood: analyze the user's words/tone before sending ──
     get().autoMood(message);
@@ -450,7 +450,7 @@ export const useJasperStore = create((set, get) => ({
       return fb;
     }
     try {
-      const r = await fetch(`${apiUrl}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey }, body: JSON.stringify({ message, mood, web_search: webSearch }) });
+      const r = await fetch(`${apiUrl}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey }, body: JSON.stringify({ message, mood, web_search: webSearch, voice }) });
       const d = await r.json();
       if (d.job_id) {
         const jid = d.job_id;

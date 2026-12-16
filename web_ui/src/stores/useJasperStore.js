@@ -161,8 +161,8 @@ export const useJasperStore = create((set, get) => ({
   // ── New: live voice state for the waveform ──
   voiceState: 'idle',         // 'idle' | 'listening' | 'thinking' | 'speaking'
   // ── Voice Lock: Youssef's REAL voiceprint (null=unknown, true/false from server) ──
-  voiceEnrolled: null,
-  voiceLockBypass: false,
+  voiceEnrolled: false,
+  voiceLockBypass: true,
   toggleVoiceLock: async () => {
     const { apiUrl, apiKey, voiceLockBypass, addToast, lang } = get();
     const nextBypass = !voiceLockBypass;

@@ -274,7 +274,7 @@ class WhisperSTT:
             audio = audio.astype(np.float32, copy=False)
         if isinstance(audio, np.ndarray) and audio.size > 0:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
-            if rms < 0.0015:
+            if rms < 0.005:
                 return {"text": "", "language": "en", "language_probability": 1.0, "duration": 0.0}
         segments, info = model.transcribe(
             audio,
@@ -283,9 +283,12 @@ class WhisperSTT:
             temperature=0.0,
             condition_on_previous_text=False,
             without_timestamps=True,
-            vad_filter=False,
+            vad_filter=True,
+            vad_parameters={"min_speech_duration_ms": 150, "min_silence_duration_ms": 300, "speech_pad_ms": 250},
+            no_speech_threshold=0.6,
         )
-        text = " ".join(seg.text for seg in segments).strip()
+        kept = [seg.text for seg in segments if getattr(seg, "no_speech_prob", 0.0) < 0.65]
+        text = " ".join(kept).strip()
         return {
             "text": text,
             "language": "en",
@@ -762,7 +765,7 @@ class VoicePipeline:
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()
         self.echo_gate = HalfDuplexEchoGate(cooldown_ms=450)
-        self.lock_enabled = True  # False = open test mode (keeps anti-echo)
+        self.lock_enabled = False  # False = open test mode (keeps anti-echo)
         self._sr = 16000
         # Self-heal the anti-echo double-lock: if the negative voiceprint was
         # ever deleted (cleanup / fresh deploy), rebuild it from reference_audio.wav.
@@ -840,7 +843,7 @@ class VoicePipeline:
 
     # ── STT side ────────────────────────────────────────────────────────────
     async def process_audio(self, audio: np.ndarray, sr: int = 16000,
-                            require_voiceprint: bool = True,
+                            require_voiceprint: bool = False,
                             auto_enroll: bool = True) -> dict:
         """Process a 16k mono clip through the full gated pipeline."""
         # Stage 0: Half-Duplex Echo Gate (never hear ourselves)

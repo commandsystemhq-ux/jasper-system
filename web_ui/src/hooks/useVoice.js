@@ -182,6 +182,7 @@ async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null, epoch = spea
     return false;
   }
   if (epoch !== speakEpoch) return false;
+  if (epoch !== speakEpoch) return false;
   return new Promise((resolve) => {
     let settled = false;
     const src = ctx.createBufferSource();
@@ -222,8 +223,8 @@ async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null, epoch = spea
 }
 
 let currentCleanup = null;   // cleanup fn of the active TTS (revoke URL + finish)
-let speakEpoch = 0;          // monotonic counter: new speech kills any in-flight speech
-let activeSpeakAbort = null; // AbortController of active /api/tts* fetch
+let speakEpoch = 0;
+let activeSpeakAbort = null;
 let echoGateUntil = 0;       // half-duplex safety: ignore mic tail right after TTS
 let streamAbort = false;     // Barge-In kill switch for the streaming TTS loop
 
@@ -238,7 +239,7 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.009;  // works smoothly for both distant laptop mics and close phone mics
+const SPEECH_THRESHOLD_MIN = 0.016;  // works smoothly for both distant laptop mics and close phone mics
 const END_OF_UTTERANCE_MS = 380;   // VAD silence that ends a sentence (fast: 380ms)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const MAX_UTTERANCE_MS = 6000;     // hard cap: an utterance can never "stall" past 6s
@@ -647,7 +648,7 @@ function speechThreshold() {
   // Steep noise-floor multiplier (4.5x): a fan / AC / room hum that lifts the
   // floor must NOT keep `lastSpeechTs` fresh for seconds after real speech
   // stops — only a clearly-louder voice beats the bar.
-  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 3.5);
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 4.2);
 }
 
 // ─── Rock-Solid PCM 16kHz mono capture (NO WebM/Opus, NO ffmpeg corruption) ──
@@ -714,6 +715,7 @@ function startMicCapture() {
     pcmGain = audioCtx.createGain();
     pcmGain.gain.value = 0; // muted — we only READ the samples, never hear them
     pcmProcessor.onaudioprocess = (e) => {
+      if (jasperSpeaking() || Date.now() < echoGateUntil) return;
       const input = e.inputBuffer.getChannelData(0);
       if (!input || !input.length) return;
       const res = resampleTo16k(input, audioCtx.sampleRate);
@@ -797,7 +799,7 @@ async function handleBargeInCheck() {
 async function handleUtteranceEnd(startTs, speechDuration = 0) {
   if (utteranceBusy) return;
   // IGNORE transient noise (clicks, fan blips, breaths < 350ms of sustained speech)
-  if (speechDuration < 350) {
+  if (speechDuration < 480) {
     return;
   }
   utteranceBusy = true;
@@ -807,7 +809,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     if (!apiUrl) { st.setVoiceState('listening'); return; }
     const blob = grabAudioSince(startTs - 250);
     // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
-    if (!blob || blob.size < 9000) { return; }
+    if (!blob || blob.size < 14000) { return; }
     if (!instantPrewarmStarted) prewarmInstantPhrases();
     // ── Strict 12s AbortController timeout: /api/stt can NEVER hang THINKING ──
     const controller = new AbortController();
@@ -853,7 +855,10 @@ function vadTick() {
   const st = useJasperStore.getState();
   if (!st.voiceEnabled || !micStream) return;
   const now = Date.now();
-  if (now < echoGateUntil) return; // TTS tail cooldown (half-duplex safety)
+  if (jasperSpeaking() || now < echoGateUntil) {
+    speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
+    return;
+  }
 
   const rms = micRms();
   const speaking = rms > speechThreshold();

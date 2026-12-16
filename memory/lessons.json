@@ -57,5 +57,9 @@
   {
     "topic": "general",
     "lesson": "Swarm import-chain root cause: jasper_v3.py top-level imports (kaggle_secrets, playwright, arxiv, pint, ultralytics) were missing from the venv, so invoke_swarm would crash at runtime even though the API service stayed up (it lazy-imports jasper_v3). Fixed by: (1) try/except import for kaggle_secrets with graceful save_to_github guard, (2) pip install playwright arxiv pint ultralytics into /home/ubuntu/jasper/.venv (torch+cv2 already present). ALWAYS validate with: .venv/bin/python -c \"import jasper_core.swarm\" before deploying swarm changes."
+  },
+  {
+    "topic": "general",
+    "lesson": "Ollama runs single-slot (-np 1) on the L40S. While Youssef's live UI chat session is active (30k-token turns every ~20s), background requests (swarm, /api/react, tests) queue behind it and can be starved for 10+ minutes. This is NOT a bug — Ollama serves every request successfully (200 OK, ~74 t/s). Do not diagnose this as an outage; do not hammer Ollama with test probes while the user is chatting (causes false 'consecutive failures'). Swarm background runs should use long read timeouts (600s+) and be scheduled when the UI is idle. The JASPER dashboard (web_ui) is NOT hosted on the server — it runs locally from the GitHub repo; build_and_deploy = npm build + git push. command-system.online is a separate landing site, not the dashboard."
   }
 ]

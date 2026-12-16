@@ -202,7 +202,7 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.020;  // raised from 0.014: room/fan noise must NOT read as speech
+const SPEECH_THRESHOLD_MIN = 0.009;  // works smoothly for both distant laptop mics and close phone mics
 const END_OF_UTTERANCE_MS = 380;   // VAD silence that ends a sentence (fast: 380ms)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const MAX_UTTERANCE_MS = 6000;     // hard cap: an utterance can never "stall" past 6s
@@ -579,7 +579,7 @@ function speechThreshold() {
   // Steep noise-floor multiplier (4.5x): a fan / AC / room hum that lifts the
   // floor must NOT keep `lastSpeechTs` fresh for seconds after real speech
   // stops — only a clearly-louder voice beats the bar.
-  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 4.5);
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 3.5);
 }
 
 // ─── Rock-Solid PCM 16kHz mono capture (NO WebM/Opus, NO ffmpeg corruption) ──
@@ -718,7 +718,7 @@ async function handleBargeInCheck() {
     if (d.verified) {
       // ── BARGE-IN: it's Youssef → stop JASPER INSTANTLY, keep listening ──
       stopSpeaking();
-      playHudTone('wake');
+      try { playHudTone('wake'); } catch {}
       // Youssef keeps talking → end-of-utterance will send the full sentence to /api/stt
     }
     // verified=false → stranger or echo: silently ignored, JASPER keeps talking.
@@ -866,30 +866,40 @@ async function dispatchVoiceCommand(txt) {
   const canRespond = true; // voice is ALWAYS live for Youssef
 
   if (!st.isAwake) {
-    // Deep sleep: only the wake triggers break the silence.
-    if (isWake) { st.triggerWake('voice'); return; }
-    if (facing) { st.triggerWake('gaze'); return; }
-    if (clapArmed) { st.triggerWake('clap'); return; }
-    return; // silently ignored — the dot keeps breathing
+    if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') {
+      // Mid-wake animation: do NOT drop his command or greeting!
+    } else {
+      // Deep sleep: only the wake triggers break the silence.
+      if (isWake) {
+        st.triggerWake('voice');
+        if (!pureWakeOnly && remainder.length >= 2) {
+          // If he said "Jarvis, how are you" from sleep, answer after waking!
+        } else {
+          return;
+        }
+      } else if (facing) { st.triggerWake('gaze'); return; }
+      else if (clapArmed) { st.triggerWake('clap'); return; }
+      else { return; }
+    }
   }
   if (!canRespond) return; // not facing + no wake word + no clap → ignored
 
   // 1. Wake word (already awake → just a ping)
   if (pureWakeOnly) {
-    playHudTone('wake');
+    try { playHudTone('wake'); } catch {}
     await speakReact('wake_ping', 'Yes, Sir, I am listening.', 'en');
     return;
   }
   // 2. Vision (hidden camera + gestures)
   if (l.includes('شغّل الرؤية') || l.includes('vision on') || l.includes('كاميرا')) {
     st.setVisionActive(true);
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('vision_on', '', lang === 'ar' ? 'الرؤية مفعّلة' : 'Vision enabled');
     return;
   }
   if (l.includes('أوقف الرؤية') || l.includes('vision off')) {
     st.setVisionActive(false);
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('vision_off', '', lang === 'ar' ? 'الرؤية متوقفة' : 'Vision stopped');
     return;
   }
@@ -897,7 +907,7 @@ async function dispatchVoiceCommand(txt) {
   if (l.includes('show terminal') || l.includes('where is the build') || l.includes('show the build') ||
       l.includes('افتح التيرمينال') || l.includes('وين البيلد') || l.includes('وين التنفيذ')) {
     st.openTerminal();
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('terminal_open', 'The live build stream is open, Sir.', 'en');
     return;
   }
@@ -906,7 +916,7 @@ async function dispatchVoiceCommand(txt) {
   if (diagramMatch) {
     const subject = diagramMatch[1].replace(/[؟?!.,،\s]+$/, '').trim() || 'the subject';
     st.showDiagram(subject);
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('diagram_show', `Here is the technical schematic of ${subject}, Sir.`, 'en');
     return;
   }
@@ -915,14 +925,14 @@ async function dispatchVoiceCommand(txt) {
     st.closeHologram();
     st.closeTerminal();
     st.hideDiagram();
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('hologram_close', 'Dismissed, Sir.', 'en');
     return;
   }
   // 3.5 Design / 3D projection — voice → hologram workshop (emanates from the core)
   if (detectDesign3D(txt)) {
     openHologram('workshop');
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('design_3d', 'Workshop online, Sir. What are we building today, and what shall we name this project?', 'en');
     return;
   }
@@ -930,7 +940,7 @@ async function dispatchVoiceCommand(txt) {
   const holo = detectHologramOpen(txt);
   if (holo) {
     openHologram(holo);
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     await speakReact('hologram_open', '', lang === 'ar' ? `فتح ${HOLOGRAMS[holo].label.ar}` : `Opened ${HOLOGRAMS[holo].label.en}`);
     return;
   }
@@ -939,7 +949,7 @@ async function dispatchVoiceCommand(txt) {
     const mood = detectMood(txt, lang);
     if (mood) {
       autoMood(txt);
-      playHudTone('ping');
+      try { playHudTone('ping'); } catch {}
       await speakReact('mood_set', `Switched to ${mood} mode, Sir.`, 'en');
       return;
     }
@@ -947,7 +957,7 @@ async function dispatchVoiceCommand(txt) {
   // 6. Routines
   if (l.includes('صباح الخير') || l.includes('good morning')) {
     setRoutineModal('morning');
-    playHudTone('ping');
+    try { playHudTone('ping'); } catch {}
     return;
   }
   if (l.includes('نام') || l.includes('sleep')) {

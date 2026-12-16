@@ -167,7 +167,7 @@ async function prewarmInstantPhrases() {
   }
 }
 
-async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null) {
+async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null, epoch = speakEpoch) {
   const ctx = ensureRunningAudioCtx();
   if (!ctx) return false;
   if (ctx.state === 'suspended') {
@@ -181,6 +181,7 @@ async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null) {
     console.warn('[JARVIS Audio] decodeAudioData failed:', e);
     return false;
   }
+  if (epoch !== speakEpoch) return false;
   return new Promise((resolve) => {
     let settled = false;
     const src = ctx.createBufferSource();
@@ -221,6 +222,8 @@ async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null) {
 }
 
 let currentCleanup = null;   // cleanup fn of the active TTS (revoke URL + finish)
+let speakEpoch = 0;          // monotonic counter: new speech kills any in-flight speech
+let activeSpeakAbort = null; // AbortController of active /api/tts* fetch
 let echoGateUntil = 0;       // half-duplex safety: ignore mic tail right after TTS
 let streamAbort = false;     // Barge-In kill switch for the streaming TTS loop
 
@@ -319,14 +322,16 @@ function b64ToBlob(b64, type = 'audio/mpeg') {
  *  Audio graph — if the context is suspended the element goes SILENT. So we
  *  only route when the context is running; otherwise the element plays
  *  directly to the default output. */
-async function playMp3Blob(blob, onStart = null) {
+async function playMp3Blob(blob, onStart = null, epoch = speakEpoch) {
   try {
     const ab = await blob.arrayBuffer();
-    const ok = await playMp3ArrayBufferWebAudio(ab, onStart);
+    if (epoch !== speakEpoch) return false;
+    const ok = await playMp3ArrayBufferWebAudio(ab, onStart, epoch);
     if (ok) return true;
   } catch (e) {
     console.warn('[JARVIS Audio] WebAudio stream chunk fallback:', e);
   }
+  if (epoch !== speakEpoch) return false;
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
@@ -357,12 +362,13 @@ async function playMp3Blob(blob, onStart = null) {
  * speakTextStreamed — sentence-by-sentence streaming TTS.
  * Returns true if at least one chunk was played (success), false to fall back.
  */
-async function speakTextStreamed(text, lang) {
+async function speakTextStreamed(text, lang, epoch = speakEpoch) {
   const { apiUrl, apiKey } = useJasperStore.getState();
   if (!apiUrl) return false;
   // ── Strict 10s watchdog: the stream must NEVER hang the voice forever ──
   // (aborts the fetch AND any in-flight body read; re-armed on every chunk).
   const controller = new AbortController();
+  activeSpeakAbort = controller;
   let idleTimer = null;
   const bumpIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
@@ -387,10 +393,10 @@ async function speakTextStreamed(text, lang) {
   // NOTE: NO speaking state / gold color / live line until REAL audio arrives.
   try {
     while (true) {
-      if (streamAbort) break;
+      if (streamAbort || epoch !== speakEpoch) break;
       bumpIdle();
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done || streamAbort || epoch !== speakEpoch) break;
       buf += decoder.decode(value, { stream: true });
       let idx;
       while ((idx = buf.indexOf('\n')) >= 0) {
@@ -407,7 +413,8 @@ async function speakTextStreamed(text, lang) {
             inhalePulse();
             voiceLiveOn();
           } : null;
-          const ok = await playMp3Blob(blob, fireLive);
+          const ok = await playMp3Blob(blob, fireLive, epoch);
+          if (epoch !== speakEpoch) break;
           if (!ok) {
             // Playback failed (autoplay policy / dead context) → abort the
             // stream; speakText() will fall back to browser speechSynthesis.
@@ -426,6 +433,7 @@ async function speakTextStreamed(text, lang) {
   } catch {
     return false;
   } finally {
+    if (activeSpeakAbort === controller) activeSpeakAbort = null;
     if (idleTimer) clearTimeout(idleTimer);
     try { reader.cancel(); } catch {}
     stopLevelLoop();
@@ -441,23 +449,25 @@ async function speakTextStreamed(text, lang) {
 
 /** Play one FULL MP3 blob (non-stream path). Resolves true ONLY if audio
  *  actually started; false → speakText() falls back to speechSynthesis. */
-async function playTtsArrayBuffer(ab, text, fallbackBlob = null) {
+async function playTtsArrayBuffer(ab, text, fallbackBlob = null, epoch = speakEpoch) {
+  if (epoch !== speakEpoch) return false;
   const onStart = () => {
+    if (epoch !== speakEpoch) return;
     useJasperStore.getState().setVoiceState('speaking');
     useJasperStore.getState().setLiveLine(text);
     inhalePulse();
     voiceLiveOn();
   };
   try {
-    const ok = await playMp3ArrayBufferWebAudio(ab, onStart);
+    const ok = await playMp3ArrayBufferWebAudio(ab, onStart, epoch);
     if (ok) {
-      voiceLiveOff();
-      echoGateUntil = Date.now() + 450;
+      if (epoch === speakEpoch) { voiceLiveOff(); echoGateUntil = Date.now() + 450; }
       return true;
     }
   } catch (e) {
     console.warn('[JARVIS Audio] WebAudio TTS fallback:', e);
   }
+  if (epoch !== speakEpoch) return false;
   const blob = fallbackBlob || new Blob([ab], { type: 'audio/wav' });
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
@@ -526,6 +536,10 @@ export async function speakText(text, lang = 'en') {
   if (!text) return;
   const clean = cleanForSpeech(text);
   if (!clean) return;
+  const myEpoch = ++speakEpoch;
+  streamAbort = true;
+  if (activeSpeakAbort) { try { activeSpeakAbort.abort(); } catch {} activeSpeakAbort = null; }
+  if (currentSourceNode) { try { currentSourceNode.stop(); currentSourceNode.disconnect(); } catch {} currentSourceNode = null; }
   if (currentCleanup) { try { currentCleanup(); } catch {} currentCleanup = null; }
   if (currentAudio) { try { currentAudio.pause(); currentAudio.src = ''; } catch {} currentAudio = null; }
   if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -536,46 +550,48 @@ export async function speakText(text, lang = 'en') {
   const cacheKey = clean.trim().toLowerCase();
   const cachedAb = instantAudioCache.get(cacheKey);
   if (cachedAb) {
-    const played = await playTtsArrayBuffer(cachedAb, clean);
-    if (played) return;
+    const played = await playTtsArrayBuffer(cachedAb, clean, null, myEpoch);
+    if (played || myEpoch !== speakEpoch) return;
   }
-  // ── FAST PATH: stream sentence-by-sentence (first audio in ~350ms) ──
+  // ── FAST PATH: stream sentence-by-sentence ──
   streamAbort = false;
   if (apiUrl && clean.length > 55) {
     try {
-      const ok = await speakTextStreamed(clean, lang);
-      if (ok) return;
+      const ok = await speakTextStreamed(clean, lang, myEpoch);
+      if (ok || myEpoch !== speakEpoch) return;
     } catch {}
   }
+  if (myEpoch !== speakEpoch) return;
   if (apiUrl) {
+    const controller = new AbortController();
+    activeSpeakAbort = controller;
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
-      let res;
-      try {
-        res = await fetch(`${apiUrl}/api/tts`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-          body: JSON.stringify({ text: clean, lang: 'en' }),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
+      const res = await fetch(`${apiUrl}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ text: clean, lang: 'en' }),
+        signal: controller.signal,
+      });
+      if (myEpoch !== speakEpoch) return;
       if (res.ok) {
         const ab = await res.arrayBuffer();
+        if (myEpoch !== speakEpoch) return;
         if (ab.byteLength > 1000) {
           if (cacheKey.length <= 160 && instantAudioCache.size < 40) {
             instantAudioCache.set(cacheKey, ab);
           }
           const ctype = res.headers.get('content-type') || 'audio/wav';
-          const played = await playTtsArrayBuffer(ab, clean, new Blob([ab], { type: ctype }));
-          if (played) return;
+          const played = await playTtsArrayBuffer(ab, clean, new Blob([ab], { type: ctype }), myEpoch);
+          if (played || myEpoch !== speakEpoch) return;
         }
       }
-    } catch {}
+    } catch {} finally {
+      clearTimeout(timer);
+      if (activeSpeakAbort === controller) activeSpeakAbort = null;
+    }
   }
-  // ── Last resort: the browser's own voice — JARVIS is NEVER completely mute ──
+  if (myEpoch !== speakEpoch) return;
   await browserFallbackSpeak(clean);
 }
 
@@ -584,7 +600,9 @@ export async function speakText(text, lang = 'en') {
  * Instantly silences JASPER (server TTS or browser fallback).
  */
 export function stopSpeaking() {
+  speakEpoch += 1;
   streamAbort = true;
+  if (activeSpeakAbort) { try { activeSpeakAbort.abort(); } catch {} activeSpeakAbort = null; }
   activeWebAudio = false;
   if (currentSourceNode) { try { currentSourceNode.stop(); currentSourceNode.disconnect(); } catch {} currentSourceNode = null; } // kill the streaming TTS loop immediately
   const cl = currentCleanup;

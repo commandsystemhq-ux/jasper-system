@@ -44,6 +44,9 @@ function AppShell() {
   useEffect(() => {
     connectWs();
     fetchVoiceStatus(); // Voice Lock: is Youssef's REAL voiceprint enrolled?
+  }, []);
+
+  useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(true); }
       if (ctrlShiftJ(e)) {

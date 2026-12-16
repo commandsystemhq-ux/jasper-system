@@ -433,7 +433,9 @@ export const useJasperStore = create((set, get) => ({
           // ── Proactive voice alert: server improvised the line (think=False) ──
           if (msg.type === 'proactive_voice' && msg.text) {
             get().addToast('info', msg.text);
-            voiceSpeak(msg.text, get().lang); // via voiceBridge — no circular import, no Vite warning
+            if (!msg.job_id && get().voiceState === 'idle') {
+              voiceSpeak(msg.text, get().lang);
+            }
           }
         } catch {}
       };

@@ -144,7 +144,7 @@ const INSTANT_PHRASES = [
   'Standing down, Sir. Say wake up whenever you need me.',
   'The live build stream is open, Sir.',
   // ── Workspace open/close confirmations (prewarmed for <50ms playback) ──
-  'Workshop online, Sir. What are we building today, and what shall we name this project?',
+  'Workspace ready, Sir.',
   'Opened Memory Vault',
   'Opened Security Matrix',
   'Opened Swarm Control',
@@ -1108,7 +1108,7 @@ async function dispatchVoiceCommand(txt) {
   if (detectDesign3D(txt)) {
     openHologram('workshop');
     try { playHudTone('ping'); } catch {}
-    await speakReact('design_3d', 'Workshop online, Sir. What are we building today, and what shall we name this project?', 'en');
+    await speakReact('design_3d', 'Workspace ready, Sir.', 'en');
     return;
   }
   // 4. Open hologram
@@ -1163,16 +1163,11 @@ function detectHologramOpen(txt) {
 }
 function detectDesign3D(txt) {
   const l = txt.toLowerCase();
-  const strong = [
+  const explicitOpen = [
     'workspace', 'open workspace', 'work space', 'open work space', '3d workspace',
-    'workshop', 'open workshop', '3d workshop', 'hologram workshop', 'hologram workspace',
-    'bring up the bracket', 'bring up the model', 'bring up the 3d',
-    'design a drone', 'drone arm', 'arc reactor',
+    'open workshop', '3d workshop', 'hologram workshop', 'hologram workspace', 'show workspace',
   ];
-  if (strong.some((k) => l.includes(k))) return true;
-  const verbs = ['design', 'model', 'simulate', 'simulation', 'bring up', 'build', 'render'];
-  const nouns = ['3d', 'threed', 'cad', 'drone', 'bracket', 'arm', 'model'];
-  return verbs.some((v) => l.includes(v)) && nouns.some((n) => new RegExp(`\b${n}\b`).test(l));
+  return explicitOpen.some((k) => l.includes(k));
 }
 function detectHologramClose(txt) {
   const l = txt.toLowerCase();
@@ -1189,7 +1184,7 @@ export function reactLine(kind, lang = 'en') {
     vision_on:      { ar: 'الرؤية مفعّلة', en: 'Vision enabled' },
     vision_off:     { ar: 'الرؤية متوقفة', en: 'Vision stopped' },
     sleep:          { ar: 'نوم طارئ', en: 'Emergency sleep' },
-    design_3d:      { ar: 'الورشة جاهزة يا سيدي', en: 'Workshop online, Sir. What are we building today, and what shall we name this project?' },
+    design_3d:      { ar: 'الورشة جاهزة يا سيدي', en: 'Workspace ready, Sir.' },
     terminal_open:  { ar: 'التيرمينال الحي مفتوح', en: 'The live build stream is open, Sir.' },
     diagram_show:   { ar: 'المخطط الهولوجرامي', en: 'Here is the technical schematic, Sir.' },
   };

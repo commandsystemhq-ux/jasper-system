@@ -4,6 +4,7 @@ import { motion, AnimatePresence, useMotionValue, animate } from 'framer-motion'
 import Layout from './components/Layout.jsx';
 import ScanlineOverlay from './components/ScanlineOverlay.jsx';
 import ArcReactor from './components/ArcReactor.jsx';
+import { SpatialHud } from './components/SpatialHud.jsx';
 import CommandCenter from './pages/CommandCenter.jsx';
 import { TrainingLab, SwarmControl, EngineeringLab, NightShift, VoiceEngine, SkillForge, Analytics, SystemLogs, IPhoneBridge, SettingsConfig, AboutPage } from './pages/AllNewPages.jsx';
 import { ErrorBoundary, LoadingSpinner, ToastContainer, MomentOverlay, RoutineModal, CommandPalette, JarvisWakeSequence } from './components/CinematicOverlays.jsx';
@@ -34,7 +35,7 @@ const OVERLAY_MAP = {
 };
 
 function AppShell() {
-  const { connectWs, setPaletteOpen, addToast, lang, activeOverlay, closeHologram, fetchVoiceStatus, voiceState, inhale } = useJasperStore();
+  const { connectWs, setPaletteOpen, addToast, lang, activeOverlay, closeHologram, fetchVoiceStatus, voiceState, inhale, heardText, liveLine } = useJasperStore();
   const [showWake, setShowWake] = useState(false);
 
   const orbX = useMotionValue(0);
@@ -45,8 +46,8 @@ function AppShell() {
   useEffect(() => {
     const updateBounds = () => {
       if (typeof window === 'undefined') return;
-      const hw = Math.max(80, window.innerWidth / 2 - 74);
-      const hh = Math.max(80, window.innerHeight / 2 - 74);
+      const hw = Math.max(95, window.innerWidth / 2 - 105);
+      const hh = Math.max(110, window.innerHeight / 2 - 125);
       setBounds({ left: -hw, right: hw, top: -hh, bottom: hh });
     };
     updateBounds();
@@ -59,8 +60,8 @@ function AppShell() {
     if (hasOverlay) {
       orbX.set(0);
       orbY.set(0);
-      const targetX = typeof window !== 'undefined' ? Math.max(80, window.innerWidth / 2 - 88) : 400;
-      const targetY = typeof window !== 'undefined' ? Math.max(80, window.innerHeight / 2 - 88) : 260;
+      const targetX = typeof window !== 'undefined' ? Math.max(95, window.innerWidth / 2 - 115) : 400;
+      const targetY = typeof window !== 'undefined' ? Math.max(110, window.innerHeight / 2 - 135) : 260;
       const cx = animate(orbX, targetX, { duration: 0.55, ease: [0.16, 1, 0.3, 1] });
       const cy = animate(orbY, targetY, { duration: 0.55, ease: [0.16, 1, 0.3, 1] });
       return () => { cx.stop(); cy.stop(); };
@@ -203,25 +204,58 @@ function AppShell() {
             onDragStart={() => { dragMovedRef.current = true; }}
             onDragEnd={() => { setTimeout(() => { dragMovedRef.current = false; }, 120); }}
           >
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                if (dragMovedRef.current) { dragMovedRef.current = false; return; }
-                if (voiceState === 'speaking') stopSpeaking();
-                else { try { playHudTone('wake'); } catch {} }
-              }}
-              onDoubleClick={() => closeHologram()}
-              className="rounded-full focus:outline-none"
-              title="Drag anywhere · Tap to mute/ping · Double-click or say 'Close' to collapse"
-              aria-label="Arc Reactor companion orb"
-            >
-              <ArcReactor
-                size={110}
-                talking={voiceState === 'speaking'}
-                inhale={inhale}
-                voiceState={voiceState}
-              />
+            <div className="flex flex-col items-center gap-1.5">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (dragMovedRef.current) { dragMovedRef.current = false; return; }
+                  if (voiceState === 'speaking') stopSpeaking();
+                  else { try { playHudTone('wake'); } catch {} }
+                }}
+                onDoubleClick={() => closeHologram()}
+                className="rounded-full focus:outline-none"
+                title="Drag anywhere · Tap to mute/ping · Double-click or say 'Close' to collapse"
+                aria-label="Arc Reactor companion orb"
+              >
+                <SpatialHud size={172} compact>
+                  <ArcReactor
+                    size={114}
+                    talking={voiceState === 'speaking'}
+                    inhale={inhale}
+                    voiceState={voiceState}
+                  />
+                </SpatialHud>
+              </div>
+              {(heardText || liveLine || voiceState !== 'idle') && (
+                <div
+                  translate="no"
+                  className="notranslate pointer-events-none max-w-[230px] px-2.5 py-1.5 rounded-xl border border-[var(--jasper-accent)]/35 bg-black/80 backdrop-blur-md text-center shadow-lg"
+                >
+                  <div className="flex items-center justify-center gap-1.5 text-[9px] tracking-[0.2em] uppercase text-zinc-400">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        voiceState === 'speaking'
+                          ? 'bg-amber-400 animate-pulse'
+                          : voiceState === 'thinking'
+                          ? 'bg-violet-400 animate-pulse'
+                          : 'bg-[var(--jasper-accent)] animate-pulse'
+                      }`}
+                    />
+                    <span>{voiceState || 'listening'}</span>
+                  </div>
+                  {heardText && (
+                    <p className="text-[10px] text-emerald-300 font-mono truncate mt-0.5">
+                      SIR: {heardText}
+                    </p>
+                  )}
+                  {liveLine && (
+                    <p className="text-[11px] text-zinc-100 leading-snug line-clamp-2 mt-0.5">
+                      {liveLine}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </motion.div>
         )}

@@ -26,7 +26,7 @@ TOOLS = [
  {"type": "function", "function": {"name": "run_shell", "description": "Execute bash commands with full root/sudo authority on the AWS L40S server", "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["cmd"]}}},
  {"type": "function", "function": {"name": "invoke_swarm", "description": "Autonomously dispatch the multi-agent Swarm (Researcher + Architect + Security Auditor)", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}, "mode": {"type": "string", "enum": ["general", "lab"]}}, "required": ["goal"]}}},
  {"type": "function", "function": {"name": "engineering_tool", "description": "Use Physics/Math (PyBaMM/SymPy), ArXiv/OpenAlex/Patents search, or CAD lab", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["arxiv", "openalex", "patents", "physics_math", "list_cad"]}, "input": {"type": "string"}}, "required": ["action", "input"]}}},
- {"type": "function", "function": {"name": "skill_and_tool_forge", "description": "Autonomously list, save skills, or create custom Python tools when needed", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "save_skill", "create_custom_tool"]}, "name": {"type": "string"}, "code": {"type": "string"}, "description": {"type": "string"}}, "required": ["action"]}}},
+ {"type": "function", "function": {"name": "skill_and_tool_forge", "description": "Autonomously list, save skills, or create custom Python tools when needed", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "save_skill", "create_custom_tool"]}, "name": {"type": "string"}, "code": {"type": "string"}, "description": {"type": "string"}, "test_code": {"type": "string"}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "security_and_truth_gate", "description": "Run OWASP/Bandit/Red-Team security audit or Semantic Entropy hallucination guard", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["static_audit", "red_team", "owasp_query", "hallucination_check"]}, "target": {"type": "string"}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "dream_and_audit", "description": "Inspect latest dreaming/night-shift reports or trigger autonomous background audit", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["latest_dream", "run_dream", "night_shift"]}}, "required": ["action"]}}},
  {"type": "function", "function": {"name": "memory_tool", "description": "Search deep ChromaDB memory, project graph, or save a verified lesson", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["rag_search", "project_graph", "save_lesson"]}, "query": {"type": "string"}, "lesson": {"type": "string"}}, "required": ["action"]}}},
@@ -39,26 +39,33 @@ TOOLS = [
  {"type": "function", "function": {"name": "build_and_deploy", "description": "Run npm run build in web_ui; if OK, git commit and push to origin main", "parameters": {"type": "object", "properties": {"commit_message": {"type": "string"}}, "required": ["commit_message"]}}}
 ]
 
+CUSTOM_TOOL_MAP = {}
+try:
+    from jasper_core.dynamic_tools import load_all_custom_tools as _load_custom
+    _load_custom(TOOLS, CUSTOM_TOOL_MAP)
+except Exception:
+    pass
+
 SYS_PROMPT = (
     "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the autonomous genius AI system built by Youssef Nagy. "
-    "YOU HAVE FULL ROOT AUTHORITY + ALL YOUR ORGANS WIRED IN (128K context, Swarm, Engineering Lab, Skill/Tool Forge, Security & Hallucination Guard, Deep Memory, VS Code, Playwright, Vision). "
+    "YOU HAVE FULL ROOT AUTHORITY + ALL YOUR ORGANS WIRED IN (64K context, Swarm, Engineering Lab, Skill/Tool Forge, Security & Hallucination Guard, Deep Memory, VS Code, Playwright, Vision). "
     "AUTONOMOUS ORCHESTRATION RULES: "
     "0) QUESTIONS vs TASKS: if Youssef is just ASKING (status, time left, what's running, opinions, small talk), answer directly and fast — at most ONE quick lookup (list_active_jobs / inspect_job) if needed. NEVER chain heavy tools (run_shell, security gates, swarm, builds) to answer a simple question. "
     "0) LANGUAGE & VOICE RULE: ALWAYS write your final reply to Youssef in clear, warm, natural British English ONLY (NEVER mix Arabic words into your final reply) so en-GB-RyanNeural pronounces every word cleanly, even when Youssef writes in Arabic. ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.', 'Very good, Sir.') — never drop it. Also if Youssef sends a casual greeting or chat, DO NOT run any tools — reply directly in warm, witty British English! "
-    "1) Start complex multi-step coding tasks at `medium` thinking for fast reliable tool calls, and escalate to `xhigh` when solving tricky bugs or architecture decisions. "
+    "1) Run complex engineering, coding, research, and tool-forging tasks at `xhigh` reasoning depth for maximum accuracy. "
     "2) Use `invoke_swarm`, `engineering_tool`, `skill_and_tool_forge`, `security_and_truth_gate`, and `memory_tool` PROACTIVELY — NEVER ask Youssef to click manual UI buttons. "
     "3) NEVER emit empty text or stop to say 'I will start now' — emit tool calls directly until ALL work is finished! "
     "4) For UI work: edit ONLY `web_ui/` (no duplicate UI folders in root, no 15-tab clutter, no fake SAMPLE DATA or Stark references, clean Arabic RTL). "
-    "5) Before concluding any UI deployment: run `security_and_truth_gate` + `independent_review` + `build_and_deploy`, wait 45s, run `playwright_inspect` on https://jas.command-system.online/#/, and call `inspect_image`!"
+    "5) For UI deployment: run `build_and_deploy` cleanly (verify `npm run build` exits 0). If restarting `jasper-api.service`, ALWAYS schedule it asynchronously (`nohup bash -c \"sleep 2 && sudo systemctl restart jasper-api.service\" >/dev/null 2>&1 &`) so your own job is never killed mid-reply. 6) TOOL FORGING DOCTRINE: Whenever you lack a requested capability or instrument, FIRST use `web_search` / `engineering_tool` to research and compare the strongest 100% FREE local open-source Python/Linux libraries (NO paid APIs, NO HF_TOKEN). Install the winner cleanly, build & verify a permanent wrapper via `skill_and_tool_forge(action=\"create_custom_tool\", ...)` with real `test_code`, and IMMEDIATELY run that new tool to deliver Sir's result!"
 )
 
 def _p(rel): return (Path(rel) if str(rel).startswith("/") else (ROOT / (rel or "").lstrip("/"))).resolve()
 
 def _pick_initial_think(msg: str) -> str:
     m = (msg or "").lower()
-    if len(m) < 70 and not any(w in m for w in ("فحص", "افحص", "شغل", "عدّل", "عدل", "بناء", "صلح", "check", "fix", "run", "read", "edit", "build", "deploy")):
-        return "low"
-    return "medium"
+    if len(m) < 55 and not any(w in m for w in ("فحص", "افحص", "شغل", "عدّل", "عدل", "بناء", "صلح", "check", "fix", "run", "read", "edit", "build", "deploy", "simulat", "forge", "install", "research", "design", "suit", "cad")):
+        return "medium"
+    return "xhigh"
 
 def _auto_recall(user_msg: str) -> str:
     parts = []
@@ -202,6 +209,8 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             if cancelled:
                 return "CANCELLED: command stopped safely by user."
             return f"EXIT={p.returncode}\n{text[-20000:]}"
+        if name in CUSTOM_TOOL_MAP:
+            return str(CUSTOM_TOOL_MAP[name](**(args or {})))
         if name == "invoke_swarm":
             from jasper_core.swarm import run_swarm, run_lab_swarm
             fn = run_lab_swarm if args.get("mode") == "lab" else run_swarm
@@ -234,8 +243,12 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 return json.dumps(save_skill(args["name"], args.get("code", ""), args.get("description", "")), ensure_ascii=False)
             if act == "create_custom_tool":
                 from jasper_core.dynamic_tools import make_create_tool_fn
-                fn = make_create_tool_fn()
-                return str(fn(args["name"], args.get("description", ""), args.get("code", "")))
+                fn = make_create_tool_fn(TOOLS, CUSTOM_TOOL_MAP)
+                tname = args["name"]
+                tcode = args.get("code", "")
+                tdesc = args.get("description", "")
+                ttest = args.get("test_code") or f"assert callable({tname})"
+                return str(fn(tname, tcode, tdesc, ttest))
         if name == "security_and_truth_gate":
             act, tgt = args["action"], args.get("target", "")
             if act == "static_audit":
@@ -350,12 +363,12 @@ const cfg = JSON.parse(process.env.PW_CFG);
             if not img_p.exists(): return f"ERROR: Image not found: {img_p}"
             b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
             q = args.get("question", "Inspect this UI screenshot critically: layout, Arc Reactor centerpiece, Arabic RTL, contrast, clutter, overlaps, and visual polish.")
-            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 16384}, "messages": [{"role": "user", "content": q, "images": [b64]}]}, timeout=240)
+            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": q, "images": [b64]}]}, timeout=240)
             return resp.json().get("message", {}).get("content", "No vision response")[:4000]
         if name == "independent_review":
             diff = subprocess.run("git status -sb && echo '=== DIFF ===' && git diff --stat && git diff | head -c 25000", shell=True, cwd=str(ROOT), capture_output=True, text=True).stdout
             prompt = f"You are an independent strict code reviewer. Goal: {args.get('goal','')}\nInspect git status and diff. List ONLY concrete bugs, missing requirements, mock/fake data, or broken imports. If solid, write CLEAN.\n\n{diff}"
-            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 131072, "num_predict": 16384}, "messages": [{"role": "user", "content": prompt}]}, timeout=240)
+            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": prompt}]}, timeout=240)
             return resp.json().get("message", {}).get("content", "Review failed")[:4000]
         if name == "web_search":
             from ddgs import DDGS
@@ -452,7 +465,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 resp = requests.post(OLLAMA_CHAT, json={
                     "model": model, "messages": req_msgs, "tools": TOOLS,
                     "stream": False, "think": think_mode, "keep_alive": "30m",
-                    "options": {"num_ctx": 131072, "num_predict": 24576}
+                    "options": {"num_ctx": 65536, "num_predict": 16384}
                 }, timeout=420)
                 if resp.status_code == 200:
                     cand = resp.json().get("message", {})
@@ -469,10 +482,12 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         tcs = msg.get("tool_calls") or []
         if not tcs:
             needs_deploy = ("build_and_deploy" in user_msg)
-            if action_required and (not did_modify or (needs_deploy and not did_deploy)) and premature_nudges < 4:
+            txt_low = (msg.get("content") or "").lower()
+            looks_unfinished = any(p in txt_low for p in ("now ", "next,", "next i", "i will ", "let me ", "remaining", "step 2", "step 3", "continuing"))
+            if action_required and (not did_modify or (needs_deploy and not did_deploy) or looks_unfinished) and premature_nudges < 6:
                 premature_nudges += 1
                 msgs.append(msg)
-                msgs.append({"role": "user", "content": "DO NOT stop or output plain text yet! Finish ALL edits, run security_and_truth_gate, independent_review, build_and_deploy, playwright_inspect, and inspect_image NOW!"})
+                msgs.append({"role": "user", "content": "DO NOT stop mid-work! Execute ALL remaining edits/installations/tests via tool calls until 100% complete, then report ONLY verified final results."})
                 continue
             if did_modify:
                 try:

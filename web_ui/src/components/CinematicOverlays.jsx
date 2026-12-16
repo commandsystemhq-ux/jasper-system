@@ -439,7 +439,7 @@ export function TypewriterLine({ text, active }) {
   if (!shown) return null;
   const done = n >= shown.length;
   return (
-    <p className="text-base sm:text-lg text-zinc-100 tracking-wide text-glow min-h-[1.75rem] text-center max-w-2xl whitespace-normal break-words mx-auto px-4">
+    <p key={shown} translate="no" className="notranslate text-base sm:text-lg text-zinc-100 tracking-wide text-glow min-h-[1.75rem] text-center max-w-2xl whitespace-normal break-words mx-auto px-4">
       <span>{shown.slice(0, n)}</span>
       <span
         className="text-[var(--jasper-accent)]"

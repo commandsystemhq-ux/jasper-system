@@ -261,7 +261,7 @@ export function HoloCards() {
  * SpatialHud — the full holo-bridge: 360° spectrum ring + telemetry arcs +
  * contextual holo cards, all orbiting the Arc Reactor (rendered as children).
  */
-export function SpatialHud({ size, children }) {
+export function SpatialHud({ size, compact = false, children }) {
   return (
     <div
       className="relative shrink-0 flex items-center justify-center"
@@ -269,8 +269,8 @@ export function SpatialHud({ size, children }) {
     >
       <AudioSpectrumRing />
       <TelemetryArcs />
-      <div className="relative" style={{ width: '68%', height: '68%' }}>{children}</div>
-      <SafeHudBoundary><HoloCards /></SafeHudBoundary>
+      <div className="relative flex items-center justify-center" style={{ width: '68%', height: '68%' }}>{children}</div>
+      {!compact && <SafeHudBoundary><HoloCards /></SafeHudBoundary>}
     </div>
   );
 }

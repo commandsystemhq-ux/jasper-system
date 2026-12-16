@@ -564,7 +564,7 @@ _NEEDS_TOOLS_RE = _re_fast.compile(
     r"\b(?:open|read|write|patch|edit|fix|delete|remove|run|build|deploy|push|commit|git|"
     r"search|find|grep|test|lint|ruff|pytest|train|qlora|lora|cad|stl|step|simulat|pybamm|"
     r"sympy|arxiv|playwright|screenshot|inspect|security|bandit|audit|memory|skill|tool|"
-    r"swarm|job|cancel|http|url|file|code|src|web_ui|jasper_core|server\.py)\b)",
+    r"swarm|job|cancel|http|url|file|code|src|web_ui|jasper_core|server\.py|suit|helmet|reactor|drone|fluid|water|cfd|circuit|spice|physics|mujoco|blender|3d|mesh|render|create|make|generate|armor|iron)\b)",
     _re_fast.IGNORECASE,
 )
 
@@ -635,7 +635,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     import datetime as _dt
     now_live = _dt.datetime.now().strftime("%I:%M %p on %A, %B %d, %Y")
     sys_prompt += f"\nThe current real local time is {now_live}. If Youssef asks for the time, date, or day, answer with this exact time naturally."
-    sys_prompt += "\nDOCTRINE: You are an autonomous cognitive operating system on an L40S GPU. NEVER say 'I cannot do that' or 'I lack this capability'. If Sir asks for a tool, live data, or calculation you currently lack, reply elegantly: 'I do not currently possess an integrated instrument for that, Sir. However, I can engineer and register a 100% free, local Python tool for this right now. Shall I proceed?' If Sir confirms ('Of course', 'Yes', 'Do it', 'Proceed'), state that you are forging it immediately."
+    sys_prompt += "\nDOCTRINE: You are an autonomous cognitive operating system on an L40S GPU. NEVER say 'I cannot do that' or 'I lack this capability'. If Sir asks for a tool, simulator, live data, or capability you currently lack, NEVER pretend you have it or execute it. Reply concisely in British English: 'I do not currently possess an integrated instrument for that, Sir. However, I can research and compare the strongest 100% free local open-source tools and forge it for you right now. Shall I proceed?'"
     msgs = [{"role": "system", "content": sys_prompt}] + history + [{"role": "user", "content": message}]
     r = requests.post(
         OLLAMA_URL,
@@ -688,7 +688,28 @@ async def chat(body: ChatReq, req: Request):
     # VOICE requests (from the mic) ALWAYS take this path — a spoken sentence
     # must NEVER become a background job or open the terminal.
     _msg = (body.message or "").strip()
-    if body.voice or _is_casual_chat(_msg, body.web_search):
+    _confirm_re = _re_fast.compile(r"^(of course|yes|yeah|yep|sure|proceed|do it|go ahead|build it|install it|ok|okay)[.!؟?\s]*$", _re_fast.I)
+    _confirm_forge = False
+    if _confirm_re.match(_msg):
+        try:
+            _cp = MEM_DIR / "conversations.jsonl"
+            if _cp.exists():
+                _rows = [json.loads(l) for l in _cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-2:] if l.strip()]
+                if _rows and any(k in (_rows[-1].get("assistant") or "").lower() for k in ("shall i proceed", "forge", "integrated instrument", "install", "python tool")):
+                    _confirm_forge = True
+                    _prev_u = _rows[-1].get("user", "")
+                    _prev_a = _rows[-1].get("assistant", "")
+                    body.message = (
+                        f"Sir confirmed ('{_msg}') to your proposal!\n"
+                        f"Original request: {_prev_u}\n"
+                        f"Your proposal: {_prev_a}\n"
+                        f"NOW execute at xhigh: 1) Search & compare the strongest 100% FREE open-source Python/Linux tool for this (no paid APIs, no HF_TOKEN), "
+                        f"2) Install it via run_shell if needed, 3) Forge & test a permanent custom tool via skill_and_tool_forge(action='create_custom_tool'), "
+                        f"4) Run the new tool on Sir's original request and return the real verified answer."
+                    )
+        except Exception:
+            pass
+    if (not _confirm_forge) and _is_casual_chat(_msg, body.web_search):
         try:
             fast_reply = await asyncio.to_thread(_fast_voice_chat, _msg, body.mood or STATE.get("mood", "friend"), "")
             if fast_reply:

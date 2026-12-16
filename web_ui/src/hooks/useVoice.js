@@ -121,7 +121,7 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.005;
+const SPEECH_THRESHOLD_MIN = 0.014;
 const END_OF_UTTERANCE_MS = 650;   // VAD silence that ends a sentence (spec: 650ms)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
@@ -593,15 +593,20 @@ async function handleBargeInCheck() {
 }
 
 // ─── End of utterance → /api/stt → command dispatch ─────────────────────────
-async function handleUtteranceEnd(startTs) {
+async function handleUtteranceEnd(startTs, speechDuration = 0) {
   if (utteranceBusy) return;
+  // IGNORE transient noise (clicks, fan blips, breaths < 320ms of sustained speech)
+  if (speechDuration < 320) {
+    return;
+  }
   utteranceBusy = true;
   try {
     const st = useJasperStore.getState();
     const { apiUrl, apiKey } = st;
     if (!apiUrl) { st.setVoiceState('listening'); return; }
     const blob = grabAudioSince(startTs - 250);
-    if (!blob || blob.size < 6000) { st.setVoiceState('listening'); return; } // too short
+    // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
+    if (!blob || blob.size < 22000) { return; }
     useJasperStore.getState().setVoiceState('thinking');
     const res = await fetch(`${apiUrl}/api/stt`, {
       method: 'POST',
@@ -663,10 +668,11 @@ function vadTick() {
     }
     // voiceEnrolled !== true → HALF-DUPLEX: mic ignored, JASPER keeps talking.
   } else if (speechStartTs && (now - lastSpeechTs) >= END_OF_UTTERANCE_MS) {
-    // ── JASPER silent + Youssef finished his sentence ──
+    // ── JASPER silent + sentence finished ──
     const start = speechStartTs;
+    const duration = lastSpeechTs - speechStartTs;
     speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
-    handleUtteranceEnd(start);
+    handleUtteranceEnd(start, duration);
   }
 }
 

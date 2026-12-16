@@ -308,6 +308,19 @@ class WhisperSTT:
 
 # ─── Voice Biometrics (resemblyzer) ──────────────────────────────────────────
 class VoiceBiometrics:
+    def update_voiceprint_online(self, new_emb: np.ndarray, alpha: float = 0.05):
+        """Self-learning: incrementally adapts Youssef's voiceprint (morning, tired, evening)
+        without requiring re-enrollment. Centroid = (1-alpha)*Centroid + alpha*new_emb."""
+        try:
+            if not hasattr(self, "_enrolled_embedding") or self._enrolled_embedding is None:
+                return
+            new_norm = new_emb / (np.linalg.norm(new_emb) + 1e-8)
+            curr = self._enrolled_embedding / (np.linalg.norm(self._enrolled_embedding) + 1e-8)
+            updated = (1.0 - alpha) * curr + alpha * new_norm
+            self._enrolled_embedding = updated / (np.linalg.norm(updated) + 1e-8)
+        except Exception:
+            pass
+
     """
     Speaker verification with resemblyzer (GE2E embeddings, 256-d).
     - Enrolled  → verify against Youssef's voiceprint; strangers REJECTED.

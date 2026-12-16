@@ -464,13 +464,15 @@ class VoiceBiometrics:
                     result["verified"] = False
                     result["reason"] = "self_voice_or_echo"
             if result["verified"]:
-                # ── ONLINE SELF-LEARNING: adapt the voiceprint 5% per accepted
-                # sentence so it tracks morning / evening / tired voice. ──
+                # ── ONLINE SELF-LEARNING: adapt in RAM, flush to disk at most every 60s ──
                 self.update_voiceprint_online(emb, alpha=0.05)
-                try:
-                    np.save(self.REF_PATH, self._ref_emb)
-                except Exception:
-                    pass
+                now_t = time.monotonic()
+                if now_t - getattr(self, "_last_ref_save", 0.0) > 60.0:
+                    try:
+                        np.save(self.REF_PATH, self._ref_emb)
+                        self._last_ref_save = now_t
+                    except Exception:
+                        pass
                 result["online_learned"] = True
             return result
 
@@ -704,23 +706,61 @@ class TTS:
     Text-to-Speech — 100% LOCAL on NVIDIA L40S CUDA (<50ms).
     Pure Kokoro 50/50 JARVIS Blend (Primary & Local Fallback). Zero cloud.
     """
+    PRECACHE_PHRASES = (
+        "Yes, Sir, I am listening.",
+        "Online and ready, Sir.",
+        "At your service, Sir.",
+        "Dismissed, Sir.",
+        "Standing down, Sir. Say wake up whenever you need me.",
+        "The live build stream is open, Sir.",
+        "Workshop online, Sir. What are we building today, and what shall we name this project?",
+        "All systems operational, Sir.",
+        "Right away, Sir.",
+        "Working on it, Sir.",
+    )
+
     def __init__(self):
         self.kokoro = KokoroJarvisTTS(device="cuda")
         self._cache = {}
+        self._cache_lock = threading.Lock()
 
     @staticmethod
     def _cache_key(text: str) -> str:
-        return (text or "").strip().lower()
+        return re.sub(r"\s+", " ", (text or "").strip()).lower()
 
     def precache(self) -> int:
-        return 0
+        count = 0
+        for phrase in self.PRECACHE_PHRASES:
+            try:
+                key = self._cache_key(phrase)
+                with self._cache_lock:
+                    if key in self._cache:
+                        continue
+                wb = self.kokoro.synth_wav_bytes(phrase)
+                if wb:
+                    with self._cache_lock:
+                        self._cache[key] = wb
+                    count += 1
+            except Exception as e:
+                print(f"[Prewarm] TTS precache skip ({phrase}): {e}", flush=True)
+        print(f"[Prewarm] TTS cached {len(self._cache)} instant phrases in RAM", flush=True)
+        return count
 
     def synthesize_wav(self, text: str, lang: str = "en", voice: Optional[str] = None) -> tuple[bytes, str]:
+        key = self._cache_key(text)
+        with self._cache_lock:
+            cached = self._cache.get(key)
+        if cached:
+            return cached, "kokoro/jarvis_blend_cached"
         wb = self.kokoro.synth_wav_bytes(text)
-        mp3 = _wav_to_mp3(wb)
-        if mp3:
-            return mp3, "kokoro/jarvis_blend_pure_local"
-        raise RuntimeError("Kokoro local TTS produced empty audio")
+        if not wb:
+            raise RuntimeError("Kokoro local TTS produced empty audio")
+        if len(key) <= 280:
+            with self._cache_lock:
+                if len(self._cache) >= 256:
+                    self._cache.pop(next(iter(self._cache)))
+                self._cache[key] = wb
+        return wb, "kokoro/jarvis_blend_wav"
 
     _SENT_SPLIT = re.compile(r"(?<=[.!؟?،؛:])\s+|\n+")
 
@@ -762,10 +802,13 @@ class TTS:
             return
         for chunk in chunks:
             try:
-                wb = self.kokoro.synth_wav_bytes(chunk)
-                mp3 = _wav_to_mp3(wb)
-                if mp3:
-                    yield mp3
+                key = self._cache_key(chunk)
+                with self._cache_lock:
+                    wb = self._cache.get(key)
+                if not wb:
+                    wb = self.kokoro.synth_wav_bytes(chunk)
+                if wb:
+                    yield wb
             except Exception as e:
                 print(f"[TTS Stream Local] {e}", flush=True)
 
@@ -818,17 +861,13 @@ class VoicePipeline:
         except Exception as e:
             print(f"[Prewarm] Biometrics skipped: {e}", flush=True)
 
-        # ── TTS: EdgeTTS + zero-latency cached acknowledgements ──
+        # ── TTS: Kokoro-82M CUDA + zero-latency cached acknowledgements ──
         try:
             self.tts.kokoro.synth_wav_bytes("All systems operational, Sir.")
             print(f"[Prewarm] Kokoro-82M JARVIS Blend ready ({time.perf_counter()-t0:.1f}s)", flush=True)
-            self.tts.precache()  # zero-latency cached acknowledgements (<50ms)
+            self.tts.precache()
         except Exception as e:
-            print(f"[Prewarm] EdgeTTS skipped: {e}", flush=True)
-            try:
-                self.tts._synth_wav_sync("تمام")
-            except Exception:
-                pass
+            print(f"[Prewarm] KokoroTTS skipped: {e}", flush=True)
 
         # ── STT: REAL (non-silent) transcribe so the full GPU path warms ──
         try:

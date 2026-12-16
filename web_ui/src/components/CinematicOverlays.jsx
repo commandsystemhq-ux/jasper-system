@@ -278,9 +278,9 @@ export function DeepSleepScene() {
         type="button"
         onClick={() => useJasperStore.getState().triggerWake('manual')}
         className="absolute bottom-6 left-6 z-50 flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[var(--jasper-accent)]/60 bg-black/90 text-xs accent-text hover:bg-[var(--jasper-accent)]/25 transition shadow-[0_0_20px_var(--jasper-glow)] cursor-pointer font-bold"
-        title="إفاقة فورية"
+        title="Instant Wake"
       >
-        <span>⚡ إفاقة فورية</span>
+        <span>⚡ Instant Wake</span>
       </button>
       {/* Pre-wake beam: a 2px vertical ray from the dot to the top of the screen */}
       {prewake && (
@@ -440,7 +440,7 @@ export function TypewriterLine({ text, active }) {
   const done = n >= shown.length;
   return (
     <p className="text-base sm:text-lg text-zinc-100 tracking-wide text-glow min-h-[1.75rem] text-center max-w-2xl whitespace-normal break-words mx-auto px-4">
-      {shown.slice(0, n)}
+      <span>{shown.slice(0, n)}</span>
       <span
         className="text-[var(--jasper-accent)]"
         style={done ? { opacity: 0.6 } : { animation: 'caretBlink 0.8s step-end infinite' }}

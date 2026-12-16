@@ -239,9 +239,10 @@ async def tts_synthesize(body: TTSReq, req: Request):
         mp3, engine = await pipeline.text_to_speech(text, body.lang, body.voice)
         if not mp3:
             raise RuntimeError("TTS produced no audio")
+        mtype = "audio/wav" if mp3[:4] == b"RIFF" else "audio/mpeg"
         return StreamingResponse(
             iter([mp3]),
-            media_type="audio/mpeg",
+            media_type=mtype,
             headers={"X-TTS-Engine": engine, "Cache-Control": "no-store"},
         )
     except Exception as e:
@@ -276,7 +277,8 @@ async def tts_stream(body: TTSReq, req: Request):
         while True:
             kind, payload = await asyncio.to_thread(q.get)
             if kind == "chunk":
-                yield (json.dumps({"ok": True, "chunk": base64.b64encode(payload).decode(), "final": False}) + "\n").encode()
+                mime = "audio/wav" if payload[:4] == b"RIFF" else "audio/mpeg"
+                yield (json.dumps({"ok": True, "chunk": base64.b64encode(payload).decode(), "mime": mime, "final": False}) + "\n").encode()
             elif kind == "error":
                 yield (json.dumps({"ok": False, "error": payload, "final": True}) + "\n").encode()
                 break
@@ -285,7 +287,7 @@ async def tts_stream(body: TTSReq, req: Request):
                 break
 
     return StreamingResponse(gen(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store", "X-TTS-Engine": "edge-tts/en-GB-RyanNeural/stream"})
+                             headers={"Cache-Control": "no-store", "X-TTS-Engine": "kokoro/jarvis_blend/stream"})
 
 # ─── STT: faster-whisper large-v3-turbo (local, GPU) ──────────────────────────
 class STTReq(BaseModel):

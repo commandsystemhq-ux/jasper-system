@@ -32,4 +32,4 @@ export const TRANSLATIONS = {
     installApp: 'Install App',
   }
 };
-export const tr = (lang, path) => path.split('.').reduce((a, k) => a?.[k], TRANSLATIONS[lang] || TRANSLATIONS.ar) ?? path;
+export const tr = (lang, path) => path.split('.').reduce((a, k) => a?.[k], TRANSLATIONS[lang] || TRANSLATIONS.en) ?? path;

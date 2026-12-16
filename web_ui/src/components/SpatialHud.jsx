@@ -152,38 +152,30 @@ export function TelemetryArcs() {
 /**
  * HoloCard — a single floating contextual holo card (glass, glowing border).
  */
-export function HoloCard({ side, icon: Icon, title, body, tone = 'accent', autoHideMs = 0 }) {
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    if (!autoHideMs) return undefined;
-    const t = setTimeout(() => setHidden(true), autoHideMs);
-    return () => clearTimeout(t);
-  }, [autoHideMs]);
+import { ErrorBoundary } from './CinematicOverlays.jsx';
+
+export function HoloCard({ side, icon: Icon, title, body, tone = 'accent' }) {
   const toneColor = tone === 'warn' ? '#ff3366' : tone === 'ok' ? '#00ff88' : 'var(--jasper-accent)';
   return (
-    <AnimatePresence>
-      {!hidden && (
-        <motion.div
-          initial={{ opacity: 0, x: side === 'left' ? -24 : 24, scale: 0.96 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          exit={{ opacity: 0, x: side === 'left' ? -24 : 24, scale: 0.96 }}
-          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute top-1/2 -translate-y-1/2 w-40 sm:w-44 pointer-events-none"
-          style={{ [side]: '6%' }}
-        >
-          <div
-            className="rounded-xl border bg-black/55 backdrop-blur-md p-3"
-            style={{ borderColor: `${toneColor}66`, boxShadow: `0 0 22px ${toneColor}33, inset 0 0 18px ${toneColor}11` }}
-          >
-            <div className="flex items-center gap-1.5 mb-1.5" style={{ color: toneColor }}>
-              {Icon && <Icon className="w-3.5 h-3.5" />}
-              <span className="text-[9px] uppercase tracking-[0.22em]" style={{ fontFamily: 'Orbitron, sans-serif' }}>{title}</span>
-            </div>
-            <div className="text-[11px] text-zinc-200 leading-relaxed font-mono" dir="ltr">{body}</div>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <motion.div
+      initial={{ opacity: 0, x: side === 'left' ? -24 : 24, scale: 0.96 }}
+      animate={{ opacity: 1, x: 0, scale: 1 }}
+      exit={{ opacity: 0, x: side === 'left' ? -24 : 24, scale: 0.96 }}
+      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      className="absolute top-1/2 -translate-y-1/2 w-40 sm:w-44 pointer-events-none"
+      style={{ [side]: '6%' }}
+    >
+      <div
+        className="rounded-xl border bg-black/55 backdrop-blur-md p-3"
+        style={{ borderColor: `${toneColor}66`, boxShadow: `0 0 22px ${toneColor}33, inset 0 0 18px ${toneColor}11` }}
+      >
+        <div className="flex items-center gap-1.5 mb-1.5" style={{ color: toneColor }}>
+          {Icon && <Icon className="w-3.5 h-3.5" />}
+          <span className="text-[9px] uppercase tracking-[0.22em]" style={{ fontFamily: 'Orbitron, sans-serif' }}>{title}</span>
+        </div>
+        <div className="text-[11px] text-zinc-200 leading-relaxed font-mono" dir="ltr">{body}</div>
+      </div>
+    </motion.div>
   );
 }
 
@@ -202,14 +194,14 @@ export function HoloCards() {
   const ar = lang === 'ar';
 
   const running = activeJobs[0];
-  const heardFresh = heardText && Date.now() - heardAt < 9000;
+  const heardFresh = Boolean(heardText);
   const overlay = activeOverlay && HOLOGRAMS[activeOverlay];
 
   return (
-    <>
-      {/* LEFT: live execution / processing */}
+    <AnimatePresence>
       {running && (
         <HoloCard
+          key="left-exec"
           side="left"
           icon={Terminal}
           title={ar ? 'تنفيذ حي' : 'LIVE EXEC'}
@@ -219,6 +211,7 @@ export function HoloCards() {
       )}
       {!running && voiceState === 'thinking' && (
         <HoloCard
+          key="left-think"
           side="left"
           icon={Cpu}
           title={ar ? 'معالجة' : 'PROCESSING'}
@@ -226,24 +219,19 @@ export function HoloCards() {
           tone="accent"
         />
       )}
-
-      {/* RIGHT: what the server just heard (proves the mic works) —
-          glows for ~9s so Youssef can read exactly what was captured */}
       {heardFresh && (
         <HoloCard
-          key={heardText}
+          key="right-heard"
           side="right"
           icon={Radio}
           title="HEARD · SIR ✦"
           body={heardText.slice(0, 64)}
           tone="ok"
-          autoHideMs={9000}
         />
       )}
-
-      {/* RIGHT (when no heard card): the active hologram */}
       {!heardFresh && overlay && (
         <HoloCard
+          key="right-holo"
           side="right"
           icon={Shield}
           title={ar ? 'هولوغرام' : 'HOLOGRAM'}
@@ -251,10 +239,9 @@ export function HoloCards() {
           tone="accent"
         />
       )}
-
-      {/* LEFT (idle fallback): memory pulse so the sides are never empty */}
       {!running && voiceState !== 'thinking' && !heardFresh && (
         <HoloCard
+          key="left-mem"
           side="left"
           icon={MemoryStick}
           title={ar ? 'ذاكرة' : 'MEMORY'}
@@ -262,7 +249,7 @@ export function HoloCards() {
           tone="accent"
         />
       )}
-    </>
+    </AnimatePresence>
   );
 }
 
@@ -279,7 +266,7 @@ export function SpatialHud({ size, children }) {
       <AudioSpectrumRing />
       <TelemetryArcs />
       <div className="relative" style={{ width: '68%', height: '68%' }}>{children}</div>
-      <HoloCards />
+      <ErrorBoundary fallback={null}><HoloCards /></ErrorBoundary>
     </div>
   );
 }

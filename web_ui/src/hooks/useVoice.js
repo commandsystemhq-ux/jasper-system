@@ -135,7 +135,40 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', _keepAudioAwake, { passive: true });
 }
 
-async function playMp3ArrayBufferWebAudio(arrayBuf) {
+const instantAudioCache = new Map();
+let instantPrewarmStarted = false;
+const INSTANT_PHRASES = [
+  'Yes, Sir, I am listening.',
+  'Online and ready, Sir.',
+  'At your service, Sir.',
+  'Dismissed, Sir.',
+  'Standing down, Sir. Say wake up whenever you need me.',
+  'The live build stream is open, Sir.',
+];
+
+async function prewarmInstantPhrases() {
+  if (instantPrewarmStarted) return;
+  const { apiUrl, apiKey } = useJasperStore.getState();
+  if (!apiUrl) return;
+  instantPrewarmStarted = true;
+  for (const phrase of INSTANT_PHRASES) {
+    const key = phrase.trim().toLowerCase();
+    if (instantAudioCache.has(key)) continue;
+    try {
+      const r = await fetch(`${apiUrl}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ text: phrase, lang: 'en' }),
+      });
+      if (r.ok) {
+        const ab = await r.arrayBuffer();
+        if (ab.byteLength > 1000) instantAudioCache.set(key, ab);
+      }
+    } catch {}
+  }
+}
+
+async function playMp3ArrayBufferWebAudio(arrayBuf, onStart = null) {
   const ctx = ensureRunningAudioCtx();
   if (!ctx) return false;
   if (ctx.state === 'suspended') {
@@ -180,6 +213,7 @@ async function playMp3ArrayBufferWebAudio(arrayBuf) {
     src.onended = () => finish(true);
     try {
       src.start(0);
+      if (onStart) onStart();
     } catch (e) {
       console.warn('[JARVIS Audio] src.start failed:', e);
       finish(false);
@@ -286,10 +320,10 @@ function b64ToBlob(b64, type = 'audio/mpeg') {
  *  Audio graph — if the context is suspended the element goes SILENT. So we
  *  only route when the context is running; otherwise the element plays
  *  directly to the default output. */
-async function playMp3Blob(blob) {
+async function playMp3Blob(blob, onStart = null) {
   try {
     const ab = await blob.arrayBuffer();
-    const ok = await playMp3ArrayBufferWebAudio(ab);
+    const ok = await playMp3ArrayBufferWebAudio(ab, onStart);
     if (ok) return true;
   } catch (e) {
     console.warn('[JARVIS Audio] WebAudio stream chunk fallback:', e);
@@ -300,14 +334,19 @@ async function playMp3Blob(blob) {
     audio.playbackRate = 0.96;
     currentAudio = audio;
     let settled = false;
+    let started = false;
     const finish = (ok) => {
       if (settled) return;
       settled = true;
+      audio.onplaying = null;
       audio.onended = null;
       audio.onerror = null;
       URL.revokeObjectURL(url);
       if (currentAudio === audio) currentAudio = null;
       resolve(ok);
+    };
+    audio.onplaying = () => {
+      if (!started) { started = true; if (onStart) onStart(); }
     };
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
@@ -362,15 +401,14 @@ async function speakTextStreamed(text, lang) {
         let obj;
         try { obj = JSON.parse(line); } catch { continue; }
         if (obj.ok && obj.chunk) {
-          const blob = b64ToBlob(obj.chunk, 'audio/mpeg');
-          if (!playedAny) {
-            // ── Voice is LIVE: gold state + typewriter line ONLY when audio is real ──
+          const blob = b64ToBlob(obj.chunk, obj.mime || 'audio/wav');
+          const fireLive = !playedAny ? () => {
             useJasperStore.getState().setVoiceState('speaking');
             useJasperStore.getState().setLiveLine(text);
             inhalePulse();
             voiceLiveOn();
-          }
-          const ok = await playMp3Blob(blob);
+          } : null;
+          const ok = await playMp3Blob(blob, fireLive);
           if (!ok) {
             // Playback failed (autoplay policy / dead context) → abort the
             // stream; speakText() will fall back to browser speechSynthesis.
@@ -404,14 +442,15 @@ async function speakTextStreamed(text, lang) {
 
 /** Play one FULL MP3 blob (non-stream path). Resolves true ONLY if audio
  *  actually started; false → speakText() falls back to speechSynthesis. */
-async function playTtsBlob(blob, text) {
-  useJasperStore.getState().setVoiceState('speaking');
-  useJasperStore.getState().setLiveLine(text);
-  inhalePulse();
-  voiceLiveOn();
+async function playTtsArrayBuffer(ab, text, fallbackBlob = null) {
+  const onStart = () => {
+    useJasperStore.getState().setVoiceState('speaking');
+    useJasperStore.getState().setLiveLine(text);
+    inhalePulse();
+    voiceLiveOn();
+  };
   try {
-    const ab = await blob.arrayBuffer();
-    const ok = await playMp3ArrayBufferWebAudio(ab);
+    const ok = await playMp3ArrayBufferWebAudio(ab, onStart);
     if (ok) {
       voiceLiveOff();
       echoGateUntil = Date.now() + 450;
@@ -420,16 +459,19 @@ async function playTtsBlob(blob, text) {
   } catch (e) {
     console.warn('[JARVIS Audio] WebAudio TTS fallback:', e);
   }
+  const blob = fallbackBlob || new Blob([ab], { type: 'audio/wav' });
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     audio.playbackRate = 0.96;
     currentAudio = audio;
     let settled = false;
+    let started = false;
     const cleanup = () => { try { audio.pause(); } catch {} finish(false); };
     const finish = (ok) => {
       if (settled) return;
       settled = true;
+      audio.onplaying = null;
       audio.onended = null;
       audio.onerror = null;
       URL.revokeObjectURL(url);
@@ -441,6 +483,7 @@ async function playTtsBlob(blob, text) {
       resolve(ok);
     };
     currentCleanup = cleanup;
+    audio.onplaying = () => { if (!started) { started = true; onStart(); } };
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
     audio.play().catch(() => finish(false));
@@ -490,10 +533,16 @@ export async function speakText(text, lang = 'en') {
     try { window.speechSynthesis.cancel(); } catch {}
   }
   const { apiUrl, apiKey } = useJasperStore.getState();
-  // NOTE: voiceState stays 'idle' until REAL audio arrives (no fake gold state).
+  // ── ZERO-LATENCY BROWSER RAM CACHE (<15ms for greetings & confirmations) ──
+  const cacheKey = clean.trim().toLowerCase();
+  const cachedAb = instantAudioCache.get(cacheKey);
+  if (cachedAb) {
+    const played = await playTtsArrayBuffer(cachedAb, clean);
+    if (played) return;
+  }
   // ── FAST PATH: stream sentence-by-sentence (first audio in ~350ms) ──
   streamAbort = false;
-  if (apiUrl && clean.length > 35) {
+  if (apiUrl && clean.length > 55) {
     try {
       const ok = await speakTextStreamed(clean, lang);
       if (ok) return;
@@ -501,7 +550,6 @@ export async function speakText(text, lang = 'en') {
   }
   if (apiUrl) {
     try {
-      // ── Strict 10s AbortController timeout: /api/tts can NEVER hang ──
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
       let res;
@@ -516,11 +564,14 @@ export async function speakText(text, lang = 'en') {
         clearTimeout(timer);
       }
       if (res.ok) {
-        const blob = await res.blob();
-        if (blob.size > 1000) {
-          const played = await playTtsBlob(blob, clean);
+        const ab = await res.arrayBuffer();
+        if (ab.byteLength > 1000) {
+          if (cacheKey.length <= 160 && instantAudioCache.size < 40) {
+            instantAudioCache.set(cacheKey, ab);
+          }
+          const ctype = res.headers.get('content-type') || 'audio/wav';
+          const played = await playTtsArrayBuffer(ab, clean, new Blob([ab], { type: ctype }));
           if (played) return;
-          // else: fall through to browser speechSynthesis below.
         }
       }
     } catch {}
@@ -740,7 +791,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     const blob = grabAudioSince(startTs - 250);
     // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
     if (!blob || blob.size < 9000) { return; }
-    useJasperStore.getState().setVoiceState('thinking');
+    if (!instantPrewarmStarted) prewarmInstantPhrases();
     // ── Strict 12s AbortController timeout: /api/stt can NEVER hang THINKING ──
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
@@ -873,26 +924,6 @@ async function dispatchVoiceCommand(txt) {
     return; // Stay sleeping silently
   }
   // Gaze gate removed: JARVIS always listens when Youssef speaks.
-  useJasperStore.getState().setVoiceState('thinking');
-
-  if (!st.isAwake) {
-    if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') {
-      // Mid-wake animation: do NOT drop his command or greeting!
-    } else {
-      // Deep sleep: only the wake triggers break the silence.
-      if (isWake) {
-        st.triggerWake('voice');
-        if (!pureWakeOnly && remainder.length >= 2) {
-          // If he said "Jarvis, how are you" from sleep, answer after waking!
-        } else {
-          return;
-        }
-      } else if (facing) { st.triggerWake('gaze'); return; }
-      else if (clapArmed) { st.triggerWake('clap'); return; }
-      else { return; }
-    }
-  }
-  if (!canRespond) return; // not facing + no wake word + no clap → ignored
 
   // 1.5 Real-time live clock (<50ms instant response)
   if (/\b(what time|what is the time|what's the time|current time|tell me the time|الساعة كام|الوقت كام)\b/.test(l)) {
@@ -995,6 +1026,7 @@ async function dispatchVoiceCommand(txt) {
   // Direct voice speech: casual queries NEVER open the terminal drawer and
   // NEVER become a background job — the server's fast path (fast: true)
   // answers in <0.5s and the reply goes straight to /api/tts (Ryan).
+  useJasperStore.getState().setVoiceState('thinking');
   const rep = await sendChat(txt, false, true);
   speakText(speechSummary(rep), lang);
 }

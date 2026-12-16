@@ -56,7 +56,7 @@ import { useRef, useEffect, useState } from 'react';
 import { Terminal, X, Send, Fingerprint, Image as ImageIcon } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';
 import { SpatialHud } from '../components/SpatialHud.jsx';
-import { DeepSleepScene, WakeBloom, TypewriterLine } from '../components/CinematicOverlays.jsx';
+import { DeepSleepScene, WakeBloom, TypewriterLine, ErrorBoundary } from '../components/CinematicOverlays.jsx';
 import { useJasperStore } from '../stores/useJasperStore.js';
 import { speakText, speechSummary } from '../hooks/useVoice.js';
 
@@ -262,7 +262,7 @@ export default function CommandCenter() {
         <SpatialHud size={hudSize}>
           <ArcReactor
             size="100%"
-            talking={voiceState === 'speaking' || activeJobs.length > 0}
+            talking={voiceState === 'speaking'}
             inhale={inhale}
             voiceState={voiceState}
           />
@@ -279,7 +279,7 @@ export default function CommandCenter() {
         </span>
       </div>
 
-      <TypewriterLine text={liveLine} active={voiceLive} />
+      <ErrorBoundary fallback={null}><TypewriterLine text={liveLine} active={voiceLive} /></ErrorBoundary>
 
       {/* ── Holographic Glass Terminal — emanates from the core (voice: "Show terminal") ── */}
       {terminalVisible && (

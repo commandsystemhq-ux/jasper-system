@@ -84,6 +84,7 @@ const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('j
 const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
 applyTheme(initLang, initMood);
 let wsRef = null;
+let heardClearTimer = null;
 
 /**
  * settleJobNotFound — the server lost the job (restart / reload / prune).
@@ -138,7 +139,15 @@ export const useJasperStore = create((set, get) => ({
   // ── Live Heard Transcript: what the SERVER just heard (proves the mic works) ──
   heardText: '',
   heardAt: 0,
-  setHeardText: (heardText) => set({ heardText, heardAt: heardText ? Date.now() : 0 }),
+  setHeardText: (heardText) => {
+    if (heardClearTimer) { clearTimeout(heardClearTimer); heardClearTimer = null; }
+    set({ heardText, heardAt: heardText ? Date.now() : 0 });
+    if (heardText) {
+      heardClearTimer = setTimeout(() => {
+        set((s) => (s.heardText === heardText ? { heardText: '', heardAt: 0 } : {}));
+      }, 9000);
+    }
+  },
   routineModal: null, moment: null, toasts: [], feed: [], chatLoading: false,
   // ── True multi-tasking: live background jobs (chat + mic stay UNLOCKED while they run) ──
   activeJobs: [],

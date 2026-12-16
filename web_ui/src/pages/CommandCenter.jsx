@@ -1,3 +1,57 @@
+
+function BiometricsCapsule() {
+  const { isAwake, lang, addToast, apiUrl, apiKey } = useJasperStore();
+  const [recording, setRecording] = useState(false);
+
+  const enrollVoice = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      setRecording(true);
+      addToast('info', 'Speak naturally for 4 seconds to register your voice...');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks = [];
+      rec.ondataavailable = (e) => chunks.push(e.data);
+      rec.start();
+      setTimeout(() => rec.stop(), 4000);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: 'audio/wav' });
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          const b64 = String(reader.result).split(',')[1];
+          const res = await fetch(`${apiUrl}/api/voice/enroll`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+            body: JSON.stringify({ audio_b64: b64, note: 'Youssef enrollment' }),
+          });
+          const d = await res.json();
+          setRecording(false);
+          if (d.enrolled) addToast('success', 'Voiceprint updated! JARVIS now learns your voice continuously.');
+          else addToast('warning', 'Voice sample too quiet, please retry.');
+        };
+        reader.readAsDataURL(blob);
+      };
+    } catch {
+      setRecording(false);
+      addToast('error', 'Microphone access denied.');
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-center gap-3 mt-3">
+      <button
+        onClick={enrollVoice}
+        disabled={recording}
+        className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-cyan-500/40 bg-cyan-950/30 text-cyan-300 text-xs font-mono hover:bg-cyan-500/20 transition-all shadow-[0_0_15px_rgba(0,217,255,0.2)]"
+      >
+        <Fingerprint className="w-3.5 h-3.5 text-cyan-400" />
+        <span>{recording ? 'Listening (4s)...' : 'Update Voiceprint ✦'}</span>
+      </button>
+    </div>
+  );
+}
+
 import { useRef, useEffect, useState } from 'react';
 import { Terminal, X, Send, Fingerprint, Image as ImageIcon } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';

@@ -837,7 +837,7 @@ function stopVadLoop() {
 }
 
 // ─── Voice command dispatch (same rules as before, now async) ───────────────
-const WAKE_WORDS = ['جارفيس', 'يا جارفيس', 'jarvis', 'hey jarvis', 'جاسبر', 'jasper', 'hey jasper', 'wake up', 'يلا نبدأ', 'يلا نبدا', 'نبدأ'];
+const WAKE_WORDS = ['جارفيس', 'يا جارفيس', 'jarvis', 'hey jarvis', 'hi jarvis', 'hello jarvis', 'wake up', 'wake', 'اصحى', 'قوم', 'يلا نبدأ'];
 
 async function dispatchVoiceCommand(txt) {
   const st = useJasperStore.getState();
@@ -860,10 +860,24 @@ async function dispatchVoiceCommand(txt) {
   }
   remainder = remainder.replace(/[؟?!.,،\s]+/g, ' ').trim();
   const pureWakeOnly = isWake && remainder.length < 2;
-  const faceRequired = false; // permanently cancelled — no camera gate on voice
-  const facing = !faceRequired || (st.gazeFacing && st.ownerFaceVerified);
-  const clapArmed = Date.now() - st.clapArmedAt < 4000;
-  const canRespond = true; // voice is ALWAYS live for Youssef
+  // GAZE & WAKE RULE: If Youssef is talking in the room, only respond if he said his name (isWake) OR is looking at the screen (st.gazeFacing)!
+  const isFacingScreen = !!st.gazeFacing;
+  const addressedToJarvis = isWake || isFacingScreen;
+  if (!st.isAwake) {
+    if (isWake || /\b(wake up|wake|اصحى)\b/.test(l)) {
+      st.triggerWake('voice');
+      try { playHudTone('wake'); } catch {}
+      await speakReact('wake_ping', 'Online and ready, Sir.', 'en');
+      return;
+    }
+    return; // Stay sleeping silently
+  }
+  // If awake, but neither addressed by name nor looking at screen → IGNORE (talking to someone else in the room!)
+  if (!addressedToJarvis) {
+    console.log('[JARVIS Gate] Ignored room chatter (not looking and name not called).');
+    useJasperStore.getState().setVoiceState('listening');
+    return;
+  }
 
   if (!st.isAwake) {
     if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') {
@@ -888,6 +902,14 @@ async function dispatchVoiceCommand(txt) {
   if (/\b(what time|what is the time|what's the time|current time|tell me the time|الساعة كام|الوقت كام)\b/.test(l)) {
     const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     await speakReact('time_check', `It is ${timeStr}, Sir.`, 'en');
+    return;
+  }
+
+  // 0. Sleep / Shutdown command ("Shutdown", "Go to sleep", "Sleep", "اقفل", "نام")
+  if (/\b(shutdown|shut down|go to sleep|sleep mode|power down|stand down|sleep|اقفل|نام|انزل)\b/.test(l)) {
+    try { playHudTone('ping'); } catch {}
+    await speakReact('sleep', 'Standing down, Sir. Say wake up whenever you need me.', 'en');
+    st.triggerSleep();
     return;
   }
 

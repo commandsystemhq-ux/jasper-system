@@ -15,8 +15,7 @@
  *   • JASPER speaking + NOT enrolled → safe HALF-DUPLEX (mic ignored).
  *
  * ── TTS (JASPER) ──────────────────────────────────────────────────────────
- * Server TTS — PRIMARY voice: en-GB-RyanNeural (British Oxford, no pitch
- * shift, 100% studio purity) → <audio> with live level → Arc Reactor.
+ * Local CUDA TTS — Kokoro-82M British JARVIS Blend (50% Fable + 50% George) → Web Audio → Arc Reactor.
  * stopSpeaking() = instant Barge-In kill switch.
  */
 import { useEffect } from 'react';
@@ -29,7 +28,7 @@ export { playHudTone }; // re-export: existing importers keep working
 
 export const audioBus = { level: 0 };
 // PRIMARY voice for BOTH languages: Ryan (British Oxford) — no pitch shift.
-const TTS_VOICES = { ar: 'en-GB-RyanNeural', en: 'en-GB-RyanNeural' };
+const TTS_VOICES = { ar: 'kokoro-jarvis', en: 'kokoro-jarvis' };
 
 /**
  * getAudioSpectrum — `bins` values (0..1) from the live Web Audio analyser.
@@ -284,7 +283,7 @@ function stopLevelLoop() {
 
 // ─── HUD tones (Web Audio) — implementation lives in lib/hudTone.js ────────
 
-// ─── TTS: server Chatterbox (Mohammed) → <audio> ────────────────────────────
+// ─── TTS: local Kokoro-82M (50/50 JARVIS Blend) → Web Audio ────────────────
 /**
  * Inhale Pulse — 150ms BEFORE the voice comes out the reactor contracts to
  * scale 0.92, then springs back with a glow as the audio starts. The typewriter
@@ -1025,7 +1024,7 @@ async function dispatchVoiceCommand(txt) {
   //    the voice gets ONLY a clean 1–2 sentence summary)
   // Direct voice speech: casual queries NEVER open the terminal drawer and
   // NEVER become a background job — the server's fast path (fast: true)
-  // answers in <0.5s and the reply goes straight to /api/tts (Ryan).
+  // answers in <0.5s and the reply goes straight to /api/tts (Kokoro-82M JARVIS Blend).
   useJasperStore.getState().setVoiceState('thinking');
   const rep = await sendChat(txt, false, true);
   speakText(speechSummary(rep), lang);

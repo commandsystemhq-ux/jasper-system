@@ -78,7 +78,7 @@ function applyTheme(lang, mood) {
   document.documentElement.style.setProperty('--jasper-glow', t.glow);
 }
 
-// Default system language: ENGLISH (en-US / en-GB) — voice chat speaks Ryan British.
+// Default system language: ENGLISH (en-US / en-GB) — voice chat speaks Kokoro-82M British JARVIS Blend.
 if (typeof localStorage !== 'undefined' && !localStorage.getItem('jasper_en_v2')) { localStorage.setItem('jasper_lang', 'en'); localStorage.setItem('jasper_en_v2', '1'); }
 const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'en';
 const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
@@ -343,7 +343,7 @@ export const useJasperStore = create((set, get) => ({
     setTimeout(() => get().setCinemaPhase('bloom'), 500);
     setTimeout(async () => {
       // Wait for the server's improvised greeting (up to 8s) BEFORE speaking,
-      // so the screen and Ryan's voice ALWAYS say the exact same line.
+      // so the screen and JARVIS's voice ALWAYS say the exact same line.
       await Promise.race([reactReq, new Promise((r) => setTimeout(r, 8000))]);
       const s = get();
       if (s.cinemaPhase === 'sleep') return; // deep sleep was triggered while we waited

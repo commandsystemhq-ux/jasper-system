@@ -1,12 +1,11 @@
 import re
 """
-JASPER Voice Pipeline
+JASPER Voice Pipeline (100% Local CUDA)
 Wake Word → VAD → STT → LLM → TTS
 
-- TTS  : en-GB-RyanNeural (British Oxford) — PRIMARY voice, no pitch shift
-          (100% studio purity). VoiceTut-TTS (Mohammed) = offline fallback.
-- STT  : faster-whisper large-v3-turbo Super-Ear — language="en", beam_size=1,
-         compute_type="float16" (sub-150ms response on the L40S).
+- TTS  : Kokoro-82M British JARVIS Blend (50% bm_fable + 50% bm_george, CUDA)
+- STT  : Systran/faster-distil-whisper-large-v3 — language="en", beam_size=1,
+         compute_type="float16" (~54ms response on the L40S).
 - Gate : HalfDuplexEchoGate — mic input is REJECTED while JASPER speaks and for
          450ms after the audio ends (JASPER can never hear itself).
 - Auth : VoiceBiometrics (resemblyzer GE2E) — strangers are rejected once
@@ -324,7 +323,7 @@ class VoiceBiometrics:
     """
     REF_PATH = VOICE_DIR / "youssef_voiceprint.npy"
     META_PATH = VOICE_DIR / "youssef_voiceprint.json"
-    # Negative reference: JASPER's OWN voice (Chatterbox) — so an echo of his
+    # Negative reference: JASPER's OWN voice (Kokoro-82M JARVIS Blend) — so an echo of his
     # speech can NEVER pass, even if it happens to resemble the owner.
     SELF_PATH = VOICE_DIR / "jasper_self_voiceprint.npy"
     SELF_META_PATH = VOICE_DIR / "jasper_self_voiceprint.json"
@@ -382,7 +381,7 @@ class VoiceBiometrics:
             audio = _decode_audio_16k(ref.read_bytes())
             if len(audio) < int(16000 * 1.0):
                 return False
-            self.enroll_self(audio, 16000, note="JASPER self-voice (Chatterbox) — negative reference")
+            self.enroll_self(audio, 16000, note="JASPER self-voice (Kokoro-82M JARVIS Blend) — negative reference")
             print("[Biometrics] Self voiceprint computed from reference_audio.wav")
             return True
         except Exception as e:
@@ -557,73 +556,7 @@ def _wav_to_mp3(wav_bytes: bytes) -> Optional[bytes]:
 
 
 
-# ─── QwenCleo-ASR STT (.venv_asr hot worker) ─────────────────────────────────
-class QwenCleoSTT:
-    """Speech-to-Text using mohammedaly22/QwenCleo-ASR via isolated .venv_asr."""
-    ASR_PY = ROOT / ".venv_asr" / "bin" / "python"
-    ASR_SCRIPT = ROOT / "jasper_core" / "stt_qwencleo.py"
-
-    def __init__(self):
-        self._proc = None
-        self._lock = threading.Lock()
-        self._req_id = 0
-
-    def _ensure_proc(self):
-        if self._proc is not None and self._proc.poll() is None:
-            return self._proc
-        import subprocess
-        print("[STT] Starting QwenCleo-ASR server (.venv_asr)...")
-        self._proc = subprocess.Popen(
-            [str(self.ASR_PY), "-u", str(self.ASR_SCRIPT)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, bufsize=1, cwd=str(ROOT),
-        )
-        return self._proc
-
-    def transcribe(self, audio: np.ndarray, sr: int = 16000, language: Optional[str] = None) -> dict:
-        import wave
-        arr = np.asarray(audio, dtype=np.float32).ravel()
-        dur = round(float(len(arr)) / float(sr), 2)
-        pcm16 = (np.clip(arr, -1.0, 1.0) * 32767.0).astype(np.int16)
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(sr)
-            wf.writeframes(pcm16.tobytes())
-        b64 = base64.b64encode(buf.getvalue()).decode()
-
-        with self._lock:
-            for attempt in range(2):
-                proc = self._ensure_proc()
-                self._req_id += 1
-                rid = self._req_id
-                try:
-                    proc.stdin.write(json.dumps({"id": rid, "wav_b64": b64}) + "\n")
-                    proc.stdin.flush()
-                    line = proc.stdout.readline()
-                    if not line:
-                        raise BrokenPipeError("worker closed")
-                    resp = json.loads(line)
-                    if not resp.get("ok"):
-                        raise RuntimeError(resp.get("error", "unknown error"))
-                    return {
-                        "text": resp.get("text", ""),
-                        "language": resp.get("language", "ar"),
-                        "language_probability": 1.0,
-                        "duration": dur,
-                    }
-                except (BrokenPipeError, OSError) as e:
-                    self._proc = None
-                    if attempt == 1:
-                        raise RuntimeError(f"QwenCleo-ASR process error: {e}")
-
-    def transcribe_file(self, filepath: str, language: Optional[str] = None) -> dict:
-        audio = _decode_audio_16k(Path(filepath).read_bytes())
-        return self.transcribe(audio, 16000, language)
-
-
-# ─── Edge TTS — en-GB-RyanNeural (PRIMARY voice) ─────────────────────────────
+# ─── Kokoro-82M Local CUDA TTS — en-GB-RyanNeural (PRIMARY voice) ─────────────────────────────
 
 # ─── Kokoro-82M SOTA British Engine (The 50/50 JARVIS Blend) ────────────────
 class KokoroJarvisTTS:
@@ -700,7 +633,7 @@ class KokoroJarvisTTS:
         return buf.getvalue()
 
 
-# ─── TTS Engine (Ryan British PRIMARY + VoiceTut fallback) ───────────────────
+# ─── Unified TTS Engine (Kokoro-82M JARVIS Blend, 100% Local CUDA) ─────────
 class TTS:
     """
     Text-to-Speech — 100% LOCAL on NVIDIA L40S CUDA (<50ms).
@@ -823,7 +756,7 @@ class VoicePipeline:
     """
     def __init__(self):
         self.vad = SileroVAD()
-        # Super-Ear: faster-whisper large-v3-turbo — language="en", beam_size=1,
+        # Super-Ear: Systran/faster-distil-whisper-large-v3 — language="en", beam_size=1,
         # compute_type="float16" → sub-150ms English response on the L40S.
         self.stt = WhisperSTT(model_size="Systran/faster-distil-whisper-large-v3", compute_type="float16")
         self.biometrics = VoiceBiometrics()
@@ -873,7 +806,7 @@ class VoicePipeline:
         try:
             t1 = time.perf_counter()
             self.stt.transcribe(_warm, 16000)
-            print(f"[Prewarm] WhisperSTT large-v3-turbo warmed ({time.perf_counter()-t1:.1f}s)", flush=True)
+            print(f"[Prewarm] Distil-Whisper large-v3 warmed ({time.perf_counter()-t1:.1f}s)", flush=True)
         except Exception as e:
             print(f"[Prewarm] STT skipped: {e}", flush=True)
 
@@ -992,7 +925,7 @@ class VoicePipeline:
 
     # ── TTS side ────────────────────────────────────────────────────────────
     async def text_to_speech(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
-        """Convert text → MP3 bytes (Chatterbox Egyptian — sole engine), echo gate around it."""
+        """Convert text → WAV audio bytes (Kokoro-82M JARVIS Blend, local CUDA), echo gate around it."""
         self.echo_gate.begin_speech()
         try:
             return await self.tts.synthesize(text, lang, voice)
@@ -1000,7 +933,7 @@ class VoicePipeline:
             self.echo_gate.end_speech()
 
     def stream_text_to_speech(self, text: str, lang: str = "ar", voice: Optional[str] = None):
-        """Streaming TTS (الصوت يسبق الضوء): yields MP3 chunks as each sentence
+        """Streaming TTS (الصوت يسبق الضوء): yields WAV chunks as each sentence
         is synthesized. The echo gate is held for the WHOLE stream so JASPER
         can never hear his own tail."""
         self.echo_gate.begin_speech()

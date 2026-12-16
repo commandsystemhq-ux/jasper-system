@@ -51,7 +51,7 @@ function sectorPath(rIn, rOut, startDeg, endDeg) {
 const PARTICLES = 6;
 
 // State ring colours (the precise visual pulse on the reactor ring):
-//   Cyan = listening · Violet = thinking · Gold = Ryan speaking
+//   Cyan = listening · Violet = thinking · Gold = JARVIS speaking
 const STATE_COLORS = { listening: '#00d9ff', thinking: '#aa00ff', speaking: '#ffaa00', idle: '#00d9ff' };
 
 export default function ArcReactor({ size = 260, animated = true, talking = false, inhale = false, voiceState = 'idle' }) {

@@ -225,9 +225,8 @@ DEFAULT_VOICES = {
 }
 @app.post("/api/tts")
 async def tts_synthesize(body: TTSReq, req: Request):
-    """Generate speech in the PRIMARY voice en-GB-RyanNeural (British Oxford,
-    no pitch shift) as an MP3 stream. Falls back to VoiceTut-TTS (Mohammed)
-    only if the primary engine fails. The Half-Duplex Echo Gate is closed for
+    """Generate speech using Kokoro-82M 50/50 JARVIS Blend (bm_fable + bm_george)
+    100% locally on NVIDIA L40S CUDA. The Half-Duplex Echo Gate is closed for
     the whole synthesis (+450ms) so JASPER can't hear itself."""
     check_auth(req)
     text = body.text[:2000]  # safety cap
@@ -251,7 +250,7 @@ async def tts_synthesize(body: TTSReq, req: Request):
 
 @app.post("/api/tts/stream")
 async def tts_stream(body: TTSReq, req: Request):
-    """Streaming TTS — voice outruns light: JSON-lines of MP3 chunks, one per
+    """Streaming TTS — voice outruns light: JSON-lines of WAV chunks, one per
     sentence. The client starts speaking the FIRST sentence while the GPU is
     still synthesizing the rest (no waiting for the full text)."""
     check_auth(req)
@@ -289,7 +288,7 @@ async def tts_stream(body: TTSReq, req: Request):
     return StreamingResponse(gen(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-TTS-Engine": "kokoro/jarvis_blend/stream"})
 
-# ─── STT: faster-whisper large-v3-turbo (local, GPU) ──────────────────────────
+# ─── STT: Systran/faster-distil-whisper-large-v3 (local CUDA) ────────────────
 class STTReq(BaseModel):
     audio_b64: Optional[str] = None
     lang: Optional[str] = None
@@ -297,7 +296,7 @@ class STTReq(BaseModel):
 
 @app.post("/api/stt")
 async def stt_transcribe(req: Request):
-    """Transcribe uploaded audio (16k mono) with faster-whisper large-v3-turbo.
+    """Transcribe uploaded audio (16k mono) with faster-distil-whisper-large-v3.
     Accepts multipart/form-data (field 'file') OR JSON {audio_b64, lang}.
     Voiceprint-gated: strangers are rejected once Youssef is enrolled."""
     check_auth(req)
@@ -611,7 +610,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         "You are J.A.R.V.I.S., Youssef Nagy's personal AI on an NVIDIA L40S server. "
         f"Style: {mood_desc}. "
         "Reply in clear, natural British English with pristine Oxford diction — one or two short sentences, perfect for learning English listening, "
-        "ready for instant TTS (en-GB-RyanNeural). "
+        "ready for instant local Kokoro British TTS. "
         "ALWAYS address Youssef with the elegant British title 'Sir' (e.g. 'At your service, Sir.', 'Right away, Sir.'). "
         "Never say 'I am a program', 'no feelings', or 'focus on work' — be warm, witty, loyal, and naturally conversational. No emojis, no long lists, no stage directions between asterisks."
     )
@@ -650,7 +649,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
 
 @app.on_event("startup")
 async def _startup_prewarm():
-    """Boot order is CRITICAL: WhisperSTT + VoiceBiometrics + EdgeTTS must be
+    """Boot order is CRITICAL: Distil-Whisper + VoiceBiometrics + Kokoro-82M must be
     warm FIRST — the voice path can NEVER wait behind the Ollama pin (which can
     stall up to its timeout). Ollama now pins in a PARALLEL thread."""
     def _ollama_pin():

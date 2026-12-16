@@ -7,7 +7,7 @@ import { useJasperStore, HOLOGRAMS } from '../stores/useJasperStore.js';
 /**
  * AudioSpectrumRing — the 360° living spectrum that wraps the Arc Reactor.
  * Canvas @ 60fps: 96 radial bars whose length is driven by the REAL Web Audio
- * frequency data (Ryan's voice + Youssef's mic) with a gentle idle breathing
+ * frequency data (JARVIS's voice + Youssef's mic) with a gentle idle breathing
  * wave underneath, so the ring is ALWAYS alive and swells with the audio.
  */
 export function AudioSpectrumRing() {

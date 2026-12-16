@@ -54,7 +54,7 @@ function AppShell() {
       if (ctrlShiftJ(e)) {
         e.preventDefault();
         useJasperStore.getState().triggerWake('manual');
-        addToast('success', lang === 'ar' ? 'JARVIS مفعّل — في الخدمة يا سيدي' : 'JARVIS activated — At your service, Sir');
+        addToast('success', lang === 'ar' ? 'J.A.S.P.E.R. مفعّل — في الخدمة يا سيدي' : 'J.A.S.P.E.R. activated — At your service, Sir');
       }
       // Esc closes the hologram window
       if (e.key === 'Escape' && activeOverlay) closeHologram();

@@ -352,7 +352,7 @@ export default function CommandCenter() {
       <div className="mt-3 flex items-center gap-2 opacity-70">
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" />
         <span className="text-[10px] uppercase tracking-[0.35em] text-zinc-500 font-mono">
-          {voiceState === 'speaking' ? (lang === 'ar' ? 'جارفيس يتحدث' : 'SPEAKING')
+          {voiceState === 'speaking' ? (lang === 'ar' ? 'جاسبر يتحدث' : 'SPEAKING')
             : voiceState === 'thinking' ? (lang === 'ar' ? 'يفكّر' : 'THINKING')
             : (lang === 'ar' ? 'يستمع' : 'LISTENING')}
         </span>

@@ -33,7 +33,7 @@ export default function Layout() {
           {/* Brand */}
           <span className="flex items-center gap-2 font-bold tracking-[0.2em] accent-text" style={{ fontFamily: 'Orbitron, sans-serif' }}>
             <Cpu className="w-3.5 h-3.5" />
-            <span dir="ltr" className="text-xs">J.A.R.V.I.S.</span>
+            <span dir="ltr" className="text-xs">J.A.S.P.E.R.</span>
           </span>
 
           {/* Connection (tiny, calm) */}
@@ -71,7 +71,7 @@ export default function Layout() {
 
       {/* ── Ultra-thin footer ── */}
       <footer className="border-t border-white/5 py-1 px-4 text-[9px] text-zinc-600 flex justify-between items-center opacity-60">
-        <span>J.A.R.V.I.S. · {tr(lang, 'subtitle')}</span>
+        <span>J.A.S.P.E.R. · {tr(lang, 'subtitle')}</span>
         <span className="font-mono tabular-nums">{now.toLocaleTimeString()}</span>
       </footer>
     </div>

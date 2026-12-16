@@ -95,7 +95,7 @@ export function NightShift() {
 
 export function VoiceEngine() {
   const { lang, voiceEnabled, setVoiceEnabled } = useJasperStore();
-  const [sample, setSample] = useState(lang === 'ar' ? 'أهلاً يا يوسف، كل أنظمة جارفيس شغالة بكامل قوتها.' : 'Good morning sir, all systems operational.');
+  const [sample, setSample] = useState(lang === 'ar' ? 'أهلاً يا يوسف، كل أنظمة جاسبر شغالة بكامل قوتها.' : 'Good morning sir, all systems operational.');
   return (<PageShell title={tr(lang, 'voice')} icon={Mic}><div className="p-5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-4"><div className="flex gap-3"><button onClick={() => setVoiceEnabled(!voiceEnabled)} className="px-4 py-2 rounded border border-[var(--jasper-accent)] accent-text text-sm">{voiceEnabled ? 'Stop Mic' : 'Start Continuous Mic'}</button><button onClick={() => speakText(sample, lang)} className="px-4 py-2 rounded border border-zinc-700 text-sm">Test Speech Output</button></div><input value={sample} onChange={(e) => setSample(e.target.value)} className="w-full bg-black border border-zinc-700 rounded px-3 py-2 text-sm" /><div className="text-xs text-zinc-400">Wake Commands: "صباح الخير" / "نام" / "افتح الورشة" / "التدريب" / "ارجع"</div></div></PageShell>);
 }
 
@@ -155,5 +155,5 @@ export function SettingsConfig() {
 
 export function AboutPage() {
   const { lang } = useJasperStore();
-  return (<PageShell title={tr(lang, 'about')} icon={Info}><div className="p-5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2 text-sm text-zinc-300"><p className="accent-text font-bold">J.A.R.V.I.S. — Just A Rather Very Intelligent System</p><p>Built for Youssef Nagy · 100% Independent Local AI (Qwen3.8-27B on NVIDIA L40S 48GB) + React + Three.js + MediaPipe + FastAPI + QLoRA Self-Training.</p></div></PageShell>);
+  return (<PageShell title={tr(lang, 'about')} icon={Info}><div className="p-5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2 text-sm text-zinc-300"><p className="accent-text font-bold">J.A.S.P.E.R. — Just A Slightly Perfect Electronic Robot</p><p>Built for Youssef Nagy · 100% Independent Local AI (Qwen3.8-27B on NVIDIA L40S 48GB) + React + Three.js + MediaPipe + FastAPI + QLoRA Self-Training.</p></div></PageShell>);
 }

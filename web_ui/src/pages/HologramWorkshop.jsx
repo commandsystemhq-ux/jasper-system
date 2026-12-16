@@ -75,7 +75,7 @@ export default function HologramWorkshop() {
         addToast('success', arNow ? `مجسم حقيقي: ${stl.name}` : `Real CAD model: ${stl.name}`);
       } catch {
         if (cancelled) return;
-        setModelSrc({ name: arNow ? 'HOLO·SUIT (افتراضي)' : 'HOLO·SUIT (fallback)', live: false });
+        setModelSrc({ name: arNow ? 'MARK · HOLO-FRAME' : 'MARK · HOLO-FRAME', live: false });
         addToast('info', arNow ? 'السيرفر مش متاح — مجسم افتراضي' : 'Server unavailable — fallback hologram');
       } finally {
         if (!cancelled) setLoading(false);
@@ -110,7 +110,7 @@ export default function HologramWorkshop() {
   useEffect(() => engineRef.current?.setSelected(selected), [selected]);
 
   return (
-    <div className="w-screen h-screen relative overflow-hidden bg-transparent select-none">
+    <div className="w-screen h-screen relative overflow-hidden bg-[#020509] select-none">
       {/* ───────── 3D viewport — the ENTIRE spatial dimension ───────── */}
       <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
 
@@ -140,7 +140,7 @@ export default function HologramWorkshop() {
             style={{ boxShadow: '0 0 10px var(--jasper-glow), 0 0 20px var(--jasper-glow)' }}
           />
           <span className="font-hud text-[10px] tracking-[0.3em] text-arc/90 whitespace-nowrap">
-            SPATIAL HOLOGRAPHIC WORKSHOP · 3D REAL-TIME
+            SPATIAL HOLOGRAPHIC WORKSPACE · 3D REAL-TIME
           </span>
         </div>
         <div className="flex items-center gap-2 pl-1">
@@ -151,7 +151,7 @@ export default function HologramWorkshop() {
             </span>
           )}
           <span dir="ltr" className="font-hud text-[10px] tracking-[0.2em] text-zinc-400">
-            {modelSrc?.name || 'HOLO·SUIT'}
+            {modelSrc?.name || 'MARK · HOLO-FRAME'}
           </span>
         </div>
       </div>
@@ -160,20 +160,18 @@ export default function HologramWorkshop() {
       <button
         type="button"
         onClick={() => useJasperStore.getState().closeHologram()}
-        title={ar ? 'إغلاق الورشة (أو قل "خلاص كلوز")' : 'Dismiss (or say "خلاص كلوز")'}
+        title='Close Workspace (or say "Close")'
         className="absolute top-4 right-4 flex items-center gap-2 px-4 py-2 rounded-full border border-white/15 bg-white/5 backdrop-blur-xl text-[11px] tracking-[0.15em] text-zinc-200 hover:bg-white/10 hover:border-[var(--jasper-accent)]/60 hover:text-white transition-all duration-300"
         style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08)' }}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" style={{ boxShadow: '0 0 8px var(--jasper-glow)' }} />
-        <span dir="rtl" className="font-semibold">خلاص كلوز</span>
-        <span className="text-zinc-500">·</span>
-        <span className="font-hud">DISMISS</span>
+        <span className="font-hud">CLOSE</span>
       </button>
 
       {/* ───────── BOTTOM-LEFT · minimal gesture guide ───────── */}
       <div className="pointer-events-none absolute bottom-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/10 bg-black/40 backdrop-blur-md">
         <span className="font-hud text-[9px] tracking-[0.25em] text-zinc-400 whitespace-nowrap">
-          Drag: rotate · Scroll: zoom · Palm: disassemble
+          Pinch / Drag: rotate · 2-Hand Spread / Scroll: zoom · Palm: disassemble
         </span>
       </div>
 
@@ -185,7 +183,7 @@ export default function HologramWorkshop() {
         >
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--jasper-accent)] animate-pulse" style={{ boxShadow: '0 0 8px var(--jasper-glow)' }} />
           <span className="text-[10px] tracking-[0.12em] text-zinc-300 whitespace-nowrap">
-            Say <span dir="rtl" className="font-semibold text-arc">"خلاص كلوز"</span> to collapse into reactor core
+            Say <span className="font-semibold text-arc">"Close"</span> or double-click reactor to collapse into core
           </span>
         </div>
       </div>

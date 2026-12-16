@@ -143,6 +143,14 @@ const INSTANT_PHRASES = [
   'Dismissed, Sir.',
   'Standing down, Sir. Say wake up whenever you need me.',
   'The live build stream is open, Sir.',
+  // ── Workspace open/close confirmations (prewarmed for <50ms playback) ──
+  'Workshop online, Sir. What are we building today, and what shall we name this project?',
+  'Opened Memory Vault',
+  'Opened Security Matrix',
+  'Opened Swarm Control',
+  'Opened Engineering Lab',
+  'Opened Skill Forge',
+  'Opened Self-Training',
 ];
 
 async function prewarmInstantPhrases() {
@@ -230,6 +238,7 @@ let streamAbort = false;     // Barge-In kill switch for the streaming TTS loop
 
 // ── Full-duplex mic engine state ────────────────────────────────────────────
 let micStream = null;
+let micSource = null;      // ONE shared MediaStreamAudioSourceNode for the mic
 let micAnalyser = null;
 let micTimeBuf = null;
 let speechStartTs = 0;       // when the current utterance started (0 = none)
@@ -240,7 +249,7 @@ let utteranceBusy = false;
 let noiseFloor = 0.004;
 
 const SPEECH_THRESHOLD_MIN = 0.003;  // works smoothly for both distant laptop mics and close phone mics
-const END_OF_UTTERANCE_MS = 380;   // VAD silence that ends a sentence (fast: 380ms)
+const END_OF_UTTERANCE_MS = 580;   // VAD silence that ends a sentence (natural pauses don't cut words in half)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
 const MAX_UTTERANCE_MS = 6000;     // hard cap: an utterance can never "stall" past 6s
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
@@ -710,7 +719,7 @@ function float32ToWavBlob(samples, sampleRate = TARGET_SR) {
 function startMicCapture() {
   if (pcmActive || !micStream || !audioCtx) return;
   try {
-    const src = audioCtx.createMediaStreamSource(micStream);
+    const src = micSource || audioCtx.createMediaStreamSource(micStream);
     pcmProcessor = audioCtx.createScriptProcessor(1024, 1, 1);
     pcmGain = audioCtx.createGain();
     pcmGain.gain.value = 0; // muted — we only READ the samples, never hear them
@@ -844,8 +853,8 @@ async function handleBargeInCheck() {
 // ─── End of utterance → /api/stt → command dispatch ─────────────────────────
 async function handleUtteranceEnd(startTs, speechDuration = 0) {
   if (utteranceBusy) return;
-  // IGNORE transient noise (clicks, fan blips, breaths < 350ms of sustained speech)
-  if (speechDuration < 200) {
+  // IGNORE transient noise (clicks, fan blips, breaths < 100ms of sustained speech)
+  if (speechDuration < 100) {
     return;
   }
   utteranceBusy = true;
@@ -853,7 +862,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     const st = useJasperStore.getState();
     const { apiUrl, apiKey } = st;
     if (!apiUrl) { st.setVoiceState('listening'); return; }
-    const blob = grabAudioSince(startTs - 250);
+    const blob = grabAudioSince(startTs - 350);
     // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
     if (!blob || blob.size < 4000) { return; }
     if (!instantPrewarmStarted) prewarmInstantPhrases();
@@ -1033,9 +1042,11 @@ async function dispatchVoiceCommand(txt) {
   }
 
   // 0. Sleep / Shutdown command ("Shutdown", "Shut down", "Shot down", "Should down", "Go to sleep", "Sleep", "اقفل", "نام")
-  //    EXCEPTION: a hologram is open and this is a close command → let it fall
-  //    through to the close handler ("اقفل الورشة" / "خلاص كلوز" must CLOSE, not sleep).
-  const closeWins = Boolean(st.activeOverlay) && (detectHologramClose(txt) || l.includes('dismiss'));
+  //    EXCEPTION: a panel (hologram / terminal / diagram) is open and this is a
+  //    close command → let it fall through to the close handler ("اقفل الورشة" /
+  //    "خلاص كلوز" / "close" must CLOSE, not sleep).
+  const anyPanelOpen = Boolean(st.activeOverlay || st.terminalVisible || st.diagramSubject);
+  const closeWins = anyPanelOpen && (detectHologramClose(txt) || l.includes('dismiss'));
   if (!closeWins && /\b(shutdown|shut\s*down|shot\s*down|should\s*down|go to sleep|sleep mode|power down|stand down|sleep|اقفل|نام|انزل)\b/.test(l)) {
     try { playHudTone('ping'); } catch {}
     await speakReact('sleep', 'Standing down, Sir. Say wake up whenever you need me.', 'en');
@@ -1062,9 +1073,12 @@ async function dispatchVoiceCommand(txt) {
     await speakReact('vision_off', '', lang === 'ar' ? 'الرؤية متوقفة' : 'Vision stopped');
     return;
   }
-  // 2.5 Show terminal / live build (voice: "Show terminal" / "Where is the build")
-  if (l.includes('show terminal') || l.includes('where is the build') || l.includes('show the build') ||
-      l.includes('افتح التيرمينال') || l.includes('وين البيلد') || l.includes('وين التنفيذ')) {
+  // 2.5 Show terminal / live build (voice: "Show terminal" / "open terminal" / "terminal")
+  //     Guard: a CLOSE command must never be swallowed by the open handler.
+  const isCloseCmd = detectHologramClose(txt);
+  if (!isCloseCmd && (/\b(show terminal|open terminal|terminal)\b/.test(l) ||
+      l.includes('where is the build') || l.includes('show the build') ||
+      l.includes('افتح التيرمينال') || l.includes('وين البيلد') || l.includes('وين التنفيذ'))) {
     st.openTerminal();
     try { playHudTone('ping'); } catch {}
     await speakReact('terminal_open', 'The live build stream is open, Sir.', 'en');
@@ -1080,7 +1094,9 @@ async function dispatchVoiceCommand(txt) {
     return;
   }
   // 3. Close anything (hologram / terminal / schematic) → return to the pure reactor
-  if (detectHologramClose(txt) || l.includes('dismiss') || l.includes('close terminal') || l.includes('اقفل التيرمينال')) {
+  //    Only fires when a panel is actually open (a casual "go back" in normal
+  //    chat must NOT be swallowed as a dismissal).
+  if (anyPanelOpen && (detectHologramClose(txt) || l.includes('dismiss') || l.includes('close terminal') || l.includes('اقفل التيرمينال'))) {
     st.closeHologram();
     st.closeTerminal();
     st.hideDiagram();
@@ -1137,43 +1153,32 @@ async function dispatchVoiceCommand(txt) {
 function detectHologramOpen(txt) {
   const l = txt.toLowerCase();
   for (const [id, meta] of Object.entries(HOLOGRAMS)) {
-    const ar = meta.label.ar.toLowerCase();
     const en = meta.label.en.toLowerCase();
-    const shortAr = ar.replace('ورشة ', '').replace('هولوغرام ', '').replace('مصفوفة ', '').replace('خزنة ', '');
-    if (l.includes(ar) || l.includes(en) || (shortAr.length > 3 && l.includes(shortAr))) return id;
+    const shortEn = en.replace(' vault', '').replace(' matrix', '').replace(' control', '').replace(' lab', '').replace(' forge', '');
+    if (l.includes(en) || new RegExp(`\b${id}\b`).test(l) || (shortEn.length > 3 && new RegExp(`\b${shortEn}\b`).test(l))) {
+      return id;
+    }
   }
   return null;
 }
 function detectDesign3D(txt) {
   const l = txt.toLowerCase();
-  // Strong phrases (always trigger)
   const strong = [
+    'workspace', 'open workspace', 'work space', 'open work space', '3d workspace',
+    'workshop', 'open workshop', '3d workshop', 'hologram workshop', 'hologram workspace',
     'bring up the bracket', 'bring up the model', 'bring up the 3d',
-    'design a drone', 'drone arm', 'ورشة التصميم', 'ورشة الهولوغرام',
-    'open the workshop', 'open 3d workshop', 'open workshop', '3d workshop',
-    'افتح الورشة', 'افتح ورشة',
-    // ── Spatial workshop triggers (burst from the Arc Reactor core) ──
-    'افتح الوركسبيس', 'افتح الورك سبيس', 'الوركسبيس', 'الورك سبيس',
-    'open workspace', '3d workspace', 'open 3d workspace',
-    'الارك', 'المفاعل', 'تصميم الارك', 'تصميم المفاعل',
-    'بدله ايرون مان', 'بدلة ايرون مان', 'arc reactor',
+    'design a drone', 'drone arm', 'arc reactor',
   ];
   if (strong.some((k) => l.includes(k))) return true;
-  // Otherwise require a design VERB + a 3D NOUN (avoids "3 days off", "I'm a cad")
-  const verbs = ['design', 'model', 'simulate', 'simulation', 'bring up', 'build', 'render', 'تصميم', 'محاكاة', 'مجسم', 'اعمل'];
-  const nouns = ['3d', 'threed', 'cad', 'drone', 'bracket', 'arm', 'model', 'drone arm'];
-  const hasVerb = verbs.some((v) => l.includes(v));
-  const hasNoun = nouns.some((n) => new RegExp(`\\b${n}\\b`).test(l));
-  return hasVerb && hasNoun;
+  const verbs = ['design', 'model', 'simulate', 'simulation', 'bring up', 'build', 'render'];
+  const nouns = ['3d', 'threed', 'cad', 'drone', 'bracket', 'arm', 'model'];
+  return verbs.some((v) => l.includes(v)) && nouns.some((n) => new RegExp(`\b${n}\b`).test(l));
 }
 function detectHologramClose(txt) {
   const l = txt.toLowerCase();
-  return l.includes('اقفل') || l.includes('أغلق') || l.includes('اقفل الهولوغرام') ||
-         l.includes('close') || l.includes('close the hologram') || l.includes('اخرج') ||
-         // ── Spatial workshop dismissal (Singularity Inhale into the core) ──
-         l.includes('خلاص كلوز') || l.includes('كلوز') ||
-         l.includes('اقفل الورشة') || l.includes('اركن الورشة') || l.includes('اركن') ||
-         l.includes('close workspace') || l.includes('dismiss');
+  return /(close|dismiss|exit|go back|collapse)/.test(l) ||
+         l.includes('close workspace') || l.includes('close workshop') ||
+         l.includes('close page') || l.includes('close the hologram');
 }
 
 // ─── React lines (short spoken confirmations) ───────────────────────────────
@@ -1412,7 +1417,8 @@ export function useVoiceLoop() {
         const man = getMicAnalyser();
         if (audioCtx) {
           if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-          const src = audioCtx.createMediaStreamSource(stream);
+          micSource = audioCtx.createMediaStreamSource(stream);
+          const src = micSource;
           if (an) src.connect(an);
           if (man) src.connect(man);
           startLevelLoop();
@@ -1432,6 +1438,7 @@ export function useVoiceLoop() {
       window.removeEventListener('keydown', resumeAudio, true);
       stopMicCapture();
       stopVadLoop();
+      if (micSource) { try { micSource.disconnect(); } catch {} micSource = null; }
       if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
       speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
       useJasperStore.getState().setVoiceState('idle');

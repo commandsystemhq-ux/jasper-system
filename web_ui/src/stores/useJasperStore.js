@@ -133,7 +133,9 @@ export const useJasperStore = create((set, get) => ({
   liveLine: '',          // the sentence currently being spoken (typewriter text)
   voiceLive: false,      // true while TTS audio is actually playing (typewriter sync)
   // ── Hidden-camera vision: true = camera running + gestures live, false = camera locked ──
-  visionActive: true,
+  // DEFAULT OFF: hidden-camera gaze-filtering must never drop speech unless Sir
+  // explicitly turns vision on ("vision on").
+  visionActive: false,
   // ── Live audio level (0..1) from the Web Audio AnalyserNode — drives the Arc Reactor ──
   audioLevel: 0,
   // ── Live Heard Transcript: what the SERVER just heard (proves the mic works) ──

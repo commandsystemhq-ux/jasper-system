@@ -601,7 +601,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     try:
         conv_p = MEM_DIR / "conversations.jsonl"
         if conv_p.exists():
-            lines = [l for l in conv_p.read_text(encoding="utf-8", errors="ignore").splitlines()[-4:] if l.strip()]
+            lines = [l for l in conv_p.read_text(encoding="utf-8", errors="ignore").splitlines()[-8:] if l.strip()]
             for l in lines:
                 row = json.loads(l)
                 if row.get("user"):
@@ -621,7 +621,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     )
     # ── Deep memory: recall Youssef's preferences & context for the fast voice path ──
     # Greetings / short commands (<=3 words) SKIP the RAG round-trip → max speed.
-    if not mem_ctx and len((message or "").split()) > 3:
+    if not mem_ctx and len((message or "").split()) > 2:
         try:
             from jasper_core.deep_memory import rag_search_memory
             rag = rag_search_memory(message[:200], n_results=3)
@@ -800,7 +800,15 @@ async def chat(body: ChatReq, req: Request):
     return {"ok": True, "job_id": jid}
 
 @app.get("/api/memory")
-def get_memory(): return {"facts": read_json(MEM_DIR / "facts.json", {}), "lessons": read_json(MEM_DIR / "lessons.json", [])[-30:], "recent_conversations": []}
+def get_memory():
+    convs = []
+    cp = MEM_DIR / "conversations.jsonl"
+    if cp.exists():
+        for ln in cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-20:]:
+            if ln.strip():
+                try: convs.append(json.loads(ln))
+                except Exception: pass
+    return {"facts": read_json(MEM_DIR / "facts.json", {}), "lessons": read_json(MEM_DIR / "lessons.json", [])[-30:], "recent_conversations": convs}
 
 @app.post("/api/memory")
 def add_memory(body: MemoryReq, req: Request):

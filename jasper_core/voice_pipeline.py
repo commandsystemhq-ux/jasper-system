@@ -4,8 +4,8 @@ JASPER Voice Pipeline (100% Local CUDA)
 Wake Word → VAD → STT → LLM → TTS
 
 - TTS  : Kokoro-82M British JARVIS Blend (50% bm_fable + 50% bm_george, CUDA)
-- STT  : Systran/faster-distil-whisper-large-v3 — language="en", beam_size=1,
-         compute_type="float16" (~54ms response on the L40S).
+- STT  : Systran/faster-distil-whisper-large-v3 — language="en", beam_size=5,
+         compute_type="float16" (studio-grade on the L40S, pre-conditioned audio).
 - Gate : HalfDuplexEchoGate — mic input is REJECTED while JASPER speaks and for
          450ms after the audio ends (JASPER can never hear itself).
 - Auth : VoiceBiometrics (resemblyzer GE2E) — strangers are rejected once
@@ -56,10 +56,59 @@ def _ensure_cublas() -> None:
 
 _ensure_cublas()
 
-# Super-Ear English prompt — steers Whisper toward fast, clean English commands.
+# Super-Ear English prompt — steers Whisper toward the JASPER command vocabulary.
 ENGLISH_INITIAL_PROMPT = (
-    "Hey Jarvis, Youssef speaking. All systems operational. Fast voice commands."
+    "J.A.R.V.I.S., Jarvis, Sir, Open Workspace, Close Workspace, Workshop, "
+    "Memory Vault, Security Matrix, Swarm Control, Engineering Lab, Skill Forge, "
+    "Training Lab, Show Terminal, Dismiss, Arc Reactor."
 )
+# Hotword bias — pulls the decoder toward the exact command words so final
+# consonants (-ce / -s in "workspace" / "close") are never mis-decoded.
+ENGLISH_HOTWORDS = (
+    "Workspace Workshop Jarvis Close Dismiss Memory Security Swarm Engineering "
+    "Skills Training Terminal"
+)
+
+
+def _highpass_80hz(a: np.ndarray, sr: int = 16000) -> np.ndarray:
+    """First-order 80Hz high-pass (strips laptop/room rumble + DC drift)."""
+    rc = 1.0 / (2.0 * np.pi * 80.0)
+    dt = 1.0 / float(sr)
+    alpha = rc / (rc + dt)
+    try:
+        import scipy.signal as _sp
+        b = np.array([alpha, -alpha], dtype=np.float32)
+        aa = np.array([1.0, -alpha], dtype=np.float32)
+        return _sp.lfilter(b, aa, a).astype(np.float32)
+    except Exception:
+        out = np.empty_like(a)
+        y_prev = 0.0
+        x_prev = 0.0
+        for i in range(a.size):
+            x = a[i]
+            y = alpha * (y_prev + x - x_prev)
+            out[i] = y
+            y_prev = y
+            x_prev = x
+        return out
+
+
+def _precondition_audio(audio: np.ndarray, sr: int = 16000) -> np.ndarray:
+    """Studio-grade pre-conditioning BEFORE model.transcribe:
+      1) DC-offset removal, 2) 80Hz high-pass (room/laptop rumble),
+      3) peak/RMS normalization → peak ~0.85 (quiet speech lifted smoothly,
+         no clipping, gentle +26dB gain cap so noise is never over-amplified).
+    """
+    a = np.asarray(audio, dtype=np.float32).ravel()
+    if a.size == 0:
+        return a
+    a = a - float(np.mean(a))                 # 1) DC offset removal
+    a = _highpass_80hz(a, sr)                 # 2) 80Hz high-pass
+    peak = float(np.abs(a).max())             # 3) peak normalization → 0.85
+    if peak > 1e-9:
+        gain = min(0.85 / peak, 20.0)
+        a = np.clip(a * gain, -0.98, 0.98)
+    return a.astype(np.float32)
 
 
 # ─── Half-Duplex Echo Gate ────────────────────────────────────────────────────
@@ -276,15 +325,25 @@ class WhisperSTT:
             rms = float(np.sqrt(np.mean(np.square(audio.astype(np.float32)))))
             if rms < 0.0018:
                 return {"text": "", "language": "en", "language_probability": 1.0, "duration": 0.0}
+            # ── Studio-grade pre-conditioning (DC removal + 80Hz HP + peak norm) ──
+            try:
+                audio = _precondition_audio(audio, 16000)
+            except Exception:
+                pass
+        # ── L40S studio-grade decoding: beam_size=5 (was 1), greedy temp=0.0,
+        #    NO internal VAD (browser VAD + RMS gate already frame the utterance,
+        #    so the final consonants of "workspace"/"close" are never sliced off),
+        #    + initial_prompt + hotwords bias toward the JASPER command set. ──
         segments, info = model.transcribe(
             audio,
             language="en",
-            beam_size=1,
+            beam_size=5,
             temperature=0.0,
             condition_on_previous_text=False,
             without_timestamps=True,
-            vad_filter=True,
-            vad_parameters={"threshold": 0.35, "min_speech_duration_ms": 120, "min_silence_duration_ms": 300, "speech_pad_ms": 250},
+            vad_filter=False,
+            initial_prompt=ENGLISH_INITIAL_PROMPT,
+            hotwords=ENGLISH_HOTWORDS,
             no_speech_threshold=0.75,
         )
         kept = [seg.text for seg in segments if getattr(seg, "no_speech_prob", 0.0) < 0.85]
@@ -873,8 +932,8 @@ class VoicePipeline:
     """
     def __init__(self):
         self.vad = SileroVAD()
-        # Super-Ear: Systran/faster-distil-whisper-large-v3 — language="en", beam_size=1,
-        # compute_type="float16" → sub-150ms English response on the L40S.
+        # Super-Ear: Systran/faster-distil-whisper-large-v3 — language="en", beam_size=5,
+        # compute_type="float16" → studio-grade English on the L40S.
         self.stt = WhisperSTT(model_size="Systran/faster-distil-whisper-large-v3", compute_type="float16")
         self.biometrics = VoiceBiometrics()
         self.tts = TTS()

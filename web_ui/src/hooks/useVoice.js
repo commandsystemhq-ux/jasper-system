@@ -739,7 +739,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     if (!apiUrl) { st.setVoiceState('listening'); return; }
     const blob = grabAudioSince(startTs - 250);
     // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
-    if (!blob || blob.size < 22000) { return; }
+    if (!blob || blob.size < 9000) { return; }
     useJasperStore.getState().setVoiceState('thinking');
     // ── Strict 12s AbortController timeout: /api/stt can NEVER hang THINKING ──
     const controller = new AbortController();
@@ -883,6 +883,13 @@ async function dispatchVoiceCommand(txt) {
     }
   }
   if (!canRespond) return; // not facing + no wake word + no clap → ignored
+
+  // 1.5 Real-time live clock (<50ms instant response)
+  if (/\b(what time|what is the time|what's the time|current time|tell me the time|الساعة كام|الوقت كام)\b/.test(l)) {
+    const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    await speakReact('time_check', `It is ${timeStr}, Sir.`, 'en');
+    return;
+  }
 
   // 1. Wake word (already awake → just a ping)
   if (pureWakeOnly) {

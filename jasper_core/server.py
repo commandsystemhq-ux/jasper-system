@@ -626,6 +626,9 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     if mem_ctx:
         sys_prompt += "\n" + mem_ctx[:400]
 
+    import datetime as _dt
+    now_live = _dt.datetime.now().strftime("%I:%M %p on %A, %B %d, %Y")
+    sys_prompt += f"\nThe current real local time is {now_live}. If Youssef asks for the time, date, or day, answer with this exact time naturally."
     msgs = [{"role": "system", "content": sys_prompt}] + history + [{"role": "user", "content": message}]
     r = requests.post(
         OLLAMA_URL,

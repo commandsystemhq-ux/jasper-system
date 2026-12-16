@@ -106,7 +106,7 @@ class HalfDuplexEchoGate:
 # ─── Silero VAD ───────────────────────────────────────────────────────────────
 class SileroVAD:
     """Voice Activity Detection using Silero VAD (CPU-only, lightweight)"""
-    def __init__(self, threshold: float = 0.5, min_speech_ms: int = 250, min_silence_ms: int = 500):
+    def __init__(self, threshold: float = 0.28, min_speech_ms: int = 250, min_silence_ms: int = 500):
         self.threshold = threshold
         self.min_speech_ms = min_speech_ms
         self.min_silence_ms = min_silence_ms
@@ -330,7 +330,7 @@ class VoiceBiometrics:
     SELF_META_PATH = VOICE_DIR / "jasper_self_voiceprint.json"
     SELF_MARGIN = 0.05  # owner must beat JASPER's own voice by at least this much
 
-    def __init__(self, threshold: float = 0.40, min_enroll_sec: float = 1.2):
+    def __init__(self, threshold: float = 0.28, min_enroll_sec: float = 1.2):
         self.threshold = threshold
         self.min_enroll_sec = min_enroll_sec
         self._model = None
@@ -924,8 +924,8 @@ class VoicePipeline:
         # ── VAD STABILITY: reject breaths / noise blips shorter than 350ms ──
         # (prevents fake "thinking" loops during silence)
         arr = np.asarray(audio).ravel() if audio is not None else np.zeros(0)
-        if arr.size < int(16000 * 0.35):
-            return {"ok": False, "stage": "too_short", "reason": "clip under 350ms"}
+        if arr.size < int(16000 * 0.20):
+            return {"ok": False, "stage": "too_short", "reason": "clip under 200ms"}
         gate = self.echo_gate.check()
         bio = None
         barge_in = False

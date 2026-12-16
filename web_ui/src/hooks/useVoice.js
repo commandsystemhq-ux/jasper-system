@@ -915,7 +915,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     // 1. Sir explicitly turned Gaze Cam ON (visionActive === true)
     // 2. Camera is actively tracking a face (faceDetected === true)
     // If Gaze Cam is OFF, or camera denied/unsupported, or during active dialogue, Sir is ALWAYS addressed!
-    const gazeFilterActive = Boolean(stGate.visionActive && stGate.faceDetected);
+    const gazeFilterActive = false; // Hand/Vision cam never blocks Sir's voice
     let addressed = true;
     if (gazeFilterActive) {
       addressed = isWakeGate || (stGate.gazeFacing === true);

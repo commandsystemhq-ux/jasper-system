@@ -688,28 +688,48 @@ async def chat(body: ChatReq, req: Request):
     # VOICE requests (from the mic) ALWAYS take this path — a spoken sentence
     # must NEVER become a background job or open the terminal.
     _msg = (body.message or "").strip()
-    _confirm_re = _re_fast.compile(r"^(of course|yes|yeah|yep|sure|proceed|do it|go ahead|build it|install it|ok|okay)[.!؟?\s]*$", _re_fast.I)
-    _confirm_forge = False
+    _confirm_re = _re_fast.compile(r"^(of course|yes|yeah|yep|sure|proceed|do it|go ahead|build it|install it|ok|okay|confirm|approved)(\s+(sir|jarvis|please))?[.!؟?\s]*$", _re_fast.I)
+    _bypass_ask_re = _re_fast.compile(r"\b(right now|immediately|without asking|no confirmation|skip ask|force run)\b", _re_fast.I)
+    _confirm_exec = False
     if _confirm_re.match(_msg):
         try:
             _cp = MEM_DIR / "conversations.jsonl"
             if _cp.exists():
-                _rows = [json.loads(l) for l in _cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-2:] if l.strip()]
-                if _rows and any(k in (_rows[-1].get("assistant") or "").lower() for k in ("shall i proceed", "forge", "integrated instrument", "install", "python tool")):
-                    _confirm_forge = True
-                    _prev_u = _rows[-1].get("user", "")
-                    _prev_a = _rows[-1].get("assistant", "")
-                    body.message = (
-                        f"Sir confirmed ('{_msg}') to your proposal!\n"
-                        f"Original request: {_prev_u}\n"
-                        f"Your proposal: {_prev_a}\n"
-                        f"NOW execute at xhigh: 1) Search & compare the strongest 100% FREE open-source Python/Linux tool for this (no paid APIs, no HF_TOKEN), "
-                        f"2) Install it via run_shell if needed, 3) Forge & test a permanent custom tool via skill_and_tool_forge(action='create_custom_tool'), "
-                        f"4) Run the new tool on Sir's original request and return the real verified answer."
-                    )
+                _rows = [json.loads(l) for l in _cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-3:] if l.strip()]
+                for _row in reversed(_rows):
+                    _pa = (_row.get("assistant") or "").lower()
+                    if any(k in _pa for k in ("shall i proceed", "would you like me to", "confirm", "forge", "build", "install", "execute")):
+                        _confirm_exec = True
+                        _prev_u = _row.get("user", "")
+                        _prev_a = _row.get("assistant", "")
+                        body.message = (
+                            f"Sir CONFIRMED ('{_msg}')! Execute this task completely now at xhigh:\n"
+                            f"Original request: {_prev_u}\n"
+                            f"Proposed plan: {_prev_a}\n"
+                            f"Rules: 1) If building a 3D CAD/mesh object, use CadQuery / Blender headless / Trimesh to build a high-detail multi-part .stl and SAVE it directly inside /home/ubuntu/jasper/workspace/ so the 3D Workspace loads it automatically. "
+                            f"2) If a required capability/tool is missing, search & compare the strongest 100% FREE local open-source Python/Linux option, install if needed, forge & test it via skill_and_tool_forge(action='create_custom_tool'), and run it. "
+                            f"3) Report ONLY verified real results and file paths."
+                        )
+                        break
         except Exception:
             pass
-    if (not _confirm_forge) and _is_casual_chat(_msg, body.web_search):
+
+    if (not _confirm_exec) and (not _is_casual_chat(_msg, body.web_search)) and (not _bypass_ask_re.search(_msg)):
+        try:
+            _plan_prompt = (
+                f"Sir asked: '{_msg}'. You have CadQuery, Blender, Trimesh, MuJoCo, PyBaMM, PySpice, NVIDIA Warp, Taichi, and local Python tools. "
+                f"Do NOT run tools yet. In 1-2 short, natural British English sentences, state specifically what you will build/run/check for him (mentioning the exact engine or output, e.g. a CadQuery STL saved to workspace/) and end by asking: 'Shall I proceed, Sir?'"
+            )
+            _prop = await asyncio.to_thread(_fast_voice_chat, _plan_prompt, body.mood or STATE.get("mood", "friend"), "")
+            if _prop:
+                with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"ts": datetime.now().isoformat(), "user": _msg, "assistant": _prop, "steps": 0, "proposal": True}, ensure_ascii=False) + "\n")
+                push_feed("plan", _msg[:45])
+                return {"ok": True, "reply": _prop, "steps": [], "fast": True}
+        except Exception:
+            pass
+
+    if (not _confirm_exec) and _is_casual_chat(_msg, body.web_search):
         try:
             fast_reply = await asyncio.to_thread(_fast_voice_chat, _msg, body.mood or STATE.get("mood", "friend"), "")
             if fast_reply:

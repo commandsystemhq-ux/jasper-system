@@ -204,14 +204,49 @@ export function HoloCards() {
   return (
     <AnimatePresence>
       {running && (
-        <HoloCard
+        <motion.div
           key="left-exec"
-          side="left"
-          icon={Terminal}
-          title={ar ? 'تنفيذ حي' : 'LIVE EXEC'}
-          body={`${running.last_tool || 'agent'} · ${running.step_count || 0} steps`}
-          tone="accent"
-        />
+          initial={{ opacity: 0, x: -24, scale: 0.96 }}
+          animate={{ opacity: 1, x: 0, scale: 1 }}
+          exit={{ opacity: 0, x: -24, scale: 0.96 }}
+          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+          className="absolute top-1/2 -translate-y-1/2 w-44 pointer-events-auto"
+          style={{ left: '6%' }}
+        >
+          <div
+            className="rounded-xl border bg-black/75 backdrop-blur-md p-3"
+            style={{ borderColor: 'rgba(0,217,255,0.45)', boxShadow: '0 0 22px rgba(0,217,255,0.22)' }}
+          >
+            <div className="flex items-center justify-between gap-1.5 mb-1.5 text-[var(--jasper-accent)]">
+              <div className="flex items-center gap-1.5">
+                <Terminal className="w-3.5 h-3.5" />
+                <span className="text-[9px] uppercase tracking-[0.22em]" style={{ fontFamily: 'Orbitron, sans-serif' }}>
+                  LIVE EXEC
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { apiUrl, apiKey } = useJasperStore.getState();
+                  if (!apiUrl || !running?.id) return;
+                  try {
+                    await fetch(`${apiUrl}/api/jobs/${running.id}/cancel`, {
+                      method: 'POST',
+                      headers: { 'x-jasper-key': apiKey },
+                    });
+                  } catch {}
+                }}
+                className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/60 text-rose-300 text-[9px] font-bold hover:bg-rose-500/40 transition"
+                title="Stop running job immediately"
+              >
+                STOP
+              </button>
+            </div>
+            <div className="text-[11px] text-zinc-200 leading-relaxed font-mono" dir="ltr">
+              {`${running.last_tool || 'agent'} · ${running.step_count || 0} steps`}
+            </div>
+          </div>
+        </motion.div>
       )}
       {!running && voiceState === 'thinking' && (
         <HoloCard

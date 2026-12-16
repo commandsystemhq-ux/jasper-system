@@ -57,8 +57,8 @@ export function getAudioSpectrum(bins = 96) {
 const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{2049}\u{20E3}]/gu;
 
 /**
- * cleanForSpeech — ينزع كل رموز Markdown والجداول والروابط والإيموجي
- * عشان الـ TTS ما تنطقش "هاشتاج" / "شرطة" / أسماء رموز.
+ * cleanForSpeech — strips every Markdown symbol, table, link and emoji
+ * so the TTS never pronounces "hash" / "dash" / symbol names.
  */
 export function cleanForSpeech(text) {
   if (!text) return '';
@@ -81,9 +81,9 @@ export function cleanForSpeech(text) {
 }
 
 /**
- * speechSummary — ملخص بشري نظيف (جملة أو جملتين، <= 140 حرف) للـ
- * TypewriterLine والـ TTS. التقارير الطويلة والجداول مش بتروح للصوت أبدًا —
- * بتفضل في درج التيرمينال.
+ * speechSummary — a clean human summary (one or two sentences, <= 140 chars)
+ * for the TypewriterLine and the TTS. Long reports and tables NEVER go to
+ * the voice — they stay in the terminal drawer.
  */
 export function speechSummary(text, maxLen = 140) {
   const clean = cleanForSpeech(text);
@@ -121,9 +121,10 @@ let vadTimer = null;
 let utteranceBusy = false;
 let noiseFloor = 0.004;
 
-const SPEECH_THRESHOLD_MIN = 0.014;
-const END_OF_UTTERANCE_MS = 650;   // VAD silence that ends a sentence (spec: 650ms)
+const SPEECH_THRESHOLD_MIN = 0.020;  // raised from 0.014: room/fan noise must NOT read as speech
+const END_OF_UTTERANCE_MS = 380;   // VAD silence that ends a sentence (fast: 380ms)
 const BARGE_IN_SPEECH_MS = 700;    // speech duration that triggers a barge-in check
+const MAX_UTTERANCE_MS = 6000;     // hard cap: an utterance can never "stall" past 6s
 const RING_MAX_MS = 8000;          // keep the last 8s of mic audio
 
 // ─── Web Audio (TTS level → Arc Reactor) ────────────────────────────────────
@@ -187,7 +188,7 @@ function voiceLiveOff() {
   s.setLiveLine('');
 }
 
-// ─── Fast streaming TTS (الصوت يسبق الضوء) ────────────────────────────────────
+// ─── Fast streaming TTS (voice outruns light) ────────────────────────────────
 // /api/tts/stream yields NDJSON lines, one base64 MP3 chunk per sentence.
 // We play each chunk the instant it arrives → first audio in ~350ms, and the
 // rest keeps flowing while the GPU synthesizes it (no full-text wait).
@@ -198,40 +199,56 @@ function b64ToBlob(b64, type = 'audio/mpeg') {
   return new Blob([bytes], { type });
 }
 
-/** Play one MP3 blob through the shared analyser; resolves when it ends. */
+/** Play one MP3 blob through the shared analyser; resolves true ONLY if audio
+ *  actually started playing (false → caller must fall back to speechSynthesis).
+ *  CRITICAL: a MediaElementSource routes the element's output THROUGH the Web
+ *  Audio graph — if the context is suspended the element goes SILENT. So we
+ *  only route when the context is running; otherwise the element plays
+ *  directly to the default output. */
 function playMp3Blob(blob) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     audio.playbackRate = 0.96;
     currentAudio = audio;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
       URL.revokeObjectURL(url);
       if (currentAudio === audio) currentAudio = null;
-      resolve();
+      resolve(ok);
     };
-    audio.onended = finish;
-    audio.onerror = finish;
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
     if (audioCtx) {
       try {
-        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-        const src = audioCtx.createMediaElementSource(audio);
-        const an = getAnalyser();
-        if (an) src.connect(an);
-        src.connect(audioCtx.destination);
-        startLevelLoop();
+        if (audioCtx.state === 'running') {
+          const src = audioCtx.createMediaElementSource(audio);
+          const an = getAnalyser();
+          if (an) src.connect(an);
+          src.connect(audioCtx.destination);
+          startLevelLoop();
+        }
+        // suspended → deliberately NOT routed (would be silent); direct output.
       } catch {}
     }
     (async () => {
-      try { await audio.play(); }
-      catch {
-        if (audioCtx && audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch {} }
+      try {
         await audio.play();
+        if (audio.paused) { finish(false); return; }
+      } catch {
+        // Autoplay policy: resume the context (if any) and retry ONCE.
+        if (audioCtx && audioCtx.state === 'suspended') {
+          try { await audioCtx.resume(); } catch {}
+        }
+        try {
+          await audio.play();
+          if (!audio.paused) return;
+        } catch {}
+        finish(false);
       }
-    })().catch(finish);
+    })();
   });
 }
 
@@ -242,12 +259,22 @@ function playMp3Blob(blob) {
 async function speakTextStreamed(text, lang) {
   const { apiUrl, apiKey } = useJasperStore.getState();
   if (!apiUrl) return false;
+  // ── Strict 10s watchdog: the stream must NEVER hang the voice forever ──
+  // (aborts the fetch AND any in-flight body read; re-armed on every chunk).
+  const controller = new AbortController();
+  let idleTimer = null;
+  const bumpIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), 10000);
+  };
+  bumpIdle();
   let res;
   try {
     res = await fetch(`${apiUrl}/api/tts/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
       body: JSON.stringify({ text, lang: 'en' }),
+      signal: controller.signal,
     });
   } catch { return false; }
   if (!res.ok || !res.body || typeof res.body.getReader !== 'function') return false;
@@ -256,13 +283,11 @@ async function speakTextStreamed(text, lang) {
   const decoder = new TextDecoder();
   let buf = '';
   let playedAny = false;
-  useJasperStore.getState().setVoiceState('speaking');
-  useJasperStore.getState().setLiveLine(text);
-  inhalePulse();
-  voiceLiveOn();
+  // NOTE: NO speaking state / gold color / live line until REAL audio arrives.
   try {
     while (true) {
       if (streamAbort) break;
+      bumpIdle();
       const { value, done } = await reader.read();
       if (done) break;
       buf += decoder.decode(value, { stream: true });
@@ -275,8 +300,21 @@ async function speakTextStreamed(text, lang) {
         try { obj = JSON.parse(line); } catch { continue; }
         if (obj.ok && obj.chunk) {
           const blob = b64ToBlob(obj.chunk, 'audio/mpeg');
+          if (!playedAny) {
+            // ── Voice is LIVE: gold state + typewriter line ONLY when audio is real ──
+            useJasperStore.getState().setVoiceState('speaking');
+            useJasperStore.getState().setLiveLine(text);
+            inhalePulse();
+            voiceLiveOn();
+          }
+          const ok = await playMp3Blob(blob);
+          if (!ok) {
+            // Playback failed (autoplay policy / dead context) → abort the
+            // stream; speakText() will fall back to browser speechSynthesis.
+            streamAbort = true;
+            return false;
+          }
           playedAny = true;
-          await playMp3Blob(blob);
           if (streamAbort) break;
         } else if (!obj.ok) {
           throw new Error(obj.error || 'tts stream error');
@@ -285,15 +323,114 @@ async function speakTextStreamed(text, lang) {
       }
       if (streamAbort) break;
     }
+  } catch {
+    return false;
   } finally {
+    if (idleTimer) clearTimeout(idleTimer);
     try { reader.cancel(); } catch {}
     stopLevelLoop();
     if (playedAny) {
       voiceLiveOff();
       echoGateUntil = Date.now() + 450;
+    } else {
+      useJasperStore.getState().setVoiceState('idle');
     }
   }
   return playedAny;
+}
+
+/** Play one FULL MP3 blob (non-stream path). Resolves true ONLY if audio
+ *  actually started; false → speakText() falls back to speechSynthesis. */
+function playTtsBlob(blob, text) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.playbackRate = 0.96;
+    currentAudio = audio;
+    let settled = false;
+    const cleanup = () => { try { audio.pause(); } catch {} };
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      if (currentCleanup === cleanup) currentCleanup = null;
+      stopLevelLoop();
+      voiceLiveOff();
+      echoGateUntil = Date.now() + 450;
+      resolve(ok);
+    };
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    (async () => {
+      // Route through the analyser ONLY if the context is (or becomes) running —
+      // a suspended context would swallow the element's output (silent JARVIS).
+      if (audioCtx) {
+        try {
+          if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch {} }
+          if (audioCtx.state === 'running') {
+            const src = audioCtx.createMediaElementSource(audio);
+            const an = getAnalyser();
+            if (an) src.connect(an);
+            src.connect(audioCtx.destination);
+            startLevelLoop();
+          }
+        } catch {}
+      }
+      // ── Voice is LIVE: gold state + live line right before audio.play() ──
+      useJasperStore.getState().setVoiceState('speaking');
+      useJasperStore.getState().setLiveLine(text);
+      inhalePulse();
+      voiceLiveOn();
+      try {
+        await audio.play();
+        if (audio.paused) { finish(false); return; }
+      } catch {
+        // Autoplay policy: resume the context (if any) and retry ONCE.
+        if (audioCtx && audioCtx.state === 'suspended') {
+          try { await audioCtx.resume(); } catch {}
+        }
+        try {
+          await audio.play();
+          if (!audio.paused) return;
+        } catch {}
+        finish(false);
+      }
+    })();
+  });
+}
+
+/** Last-resort voice: the browser's own speechSynthesis — JARVIS is NEVER
+ *  completely mute, even if the server TTS and Web Audio both fail. */
+function browserFallbackSpeak(text) {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) { resolve(); return; }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (currentCleanup === cleanup) currentCleanup = null;
+      voiceLiveOff();
+      echoGateUntil = Date.now() + 450;
+      resolve();
+    };
+    const cleanup = () => { try { window.speechSynthesis.cancel(); } catch {} finish(); };
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-GB';
+      u.rate = 0.94;
+      u.onend = finish;
+      u.onerror = finish;
+      currentCleanup = cleanup;
+      inhalePulse();
+      voiceLiveOn();
+      window.speechSynthesis.speak(u);
+      // Chrome sometimes never fires onend — hard cap so state ALWAYS resets.
+      setTimeout(finish, Math.min(60000, 4000 + text.length * 150));
+    } catch {
+      resolve();
+    }
+  });
 }
 
 export async function speakText(text, lang = 'en') {
@@ -306,11 +443,10 @@ export async function speakText(text, lang = 'en') {
     try { window.speechSynthesis.cancel(); } catch {}
   }
   const { apiUrl, apiKey } = useJasperStore.getState();
-  useJasperStore.getState().setVoiceState('speaking');
-  useJasperStore.getState().setLiveLine(clean);
+  // NOTE: voiceState stays 'idle' until REAL audio arrives (no fake gold state).
   // ── FAST PATH: stream sentence-by-sentence (first audio in ~350ms) ──
   streamAbort = false;
-  if (apiUrl && clean.length > 60) {
+  if (apiUrl && clean.length > 35) {
     try {
       const ok = await speakTextStreamed(clean, lang);
       if (ok) return;
@@ -318,87 +454,32 @@ export async function speakText(text, lang = 'en') {
   }
   if (apiUrl) {
     try {
-      const res = await fetch(`${apiUrl}/api/tts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-        body: JSON.stringify({ text: clean, lang: 'en' }),
-      });
+      // ── Strict 10s AbortController timeout: /api/tts can NEVER hang ──
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      let res;
+      try {
+        res = await fetch(`${apiUrl}/api/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+          body: JSON.stringify({ text: clean, lang: 'en' }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
       if (res.ok) {
         const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        audio.playbackRate = 0.96;
-        currentAudio = audio;
-        const an = getAnalyser();
-        if (audioCtx) {
-          try {
-            if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
-            const src = audioCtx.createMediaElementSource(audio);
-            if (an) src.connect(an);
-            src.connect(audioCtx.destination);
-            startLevelLoop();
-          } catch {}
+        if (blob.size > 1000) {
+          const played = await playTtsBlob(blob, clean);
+          if (played) return;
+          // else: fall through to browser speechSynthesis below.
         }
-        await new Promise((resolve) => {
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            URL.revokeObjectURL(url);
-            if (currentAudio === audio) currentAudio = null;
-            if (currentCleanup === cleanup) currentCleanup = null;
-            stopLevelLoop();
-            voiceLiveOff();
-            echoGateUntil = Date.now() + 450;
-            resolve();
-          };
-          const cleanup = () => { try { audio.pause(); } catch {} finish(); };
-          currentCleanup = cleanup;
-          audio.onended = finish;
-          audio.onerror = finish;
-          useJasperStore.getState().setLiveLine(clean);
-          inhalePulse();
-          voiceLiveOn();
-          // Play with one retry: if the autoplay policy suspended the context,
-          // resume it again and retry instead of dropping the voice silently.
-          (async () => {
-            try {
-              await audio.play();
-            } catch {
-              if (audioCtx && audioCtx.state === 'suspended') {
-                try { await audioCtx.resume(); } catch {}
-              }
-              await audio.play();
-            }
-          })().catch(finish);
-        });
-        return;
       }
     } catch {}
   }
-  if (typeof window !== 'undefined' && window.speechSynthesis) {
-    await new Promise((resolve) => {
-      const u = new SpeechSynthesisUtterance(clean);
-      u.lang = 'en-GB';
-      u.rate = 0.94;
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (currentCleanup === cleanup) currentCleanup = null;
-        voiceLiveOff();
-        echoGateUntil = Date.now() + 450;
-        resolve();
-      };
-      const cleanup = () => { try { window.speechSynthesis.cancel(); } catch {} finish(); };
-      currentCleanup = cleanup;
-      u.onend = finish;
-      u.onerror = finish;
-      inhalePulse();
-      voiceLiveOn();
-      window.speechSynthesis.speak(u);
-    });
-  }
+  // ── Last resort: the browser's own voice — JARVIS is NEVER completely mute ──
+  await browserFallbackSpeak(clean);
 }
 
 /**
@@ -446,7 +527,10 @@ function updateNoiseFloor(rms) {
   noiseFloor = noiseFloor * 0.95 + rms * 0.05;
 }
 function speechThreshold() {
-  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 2.8);
+  // Steep noise-floor multiplier (4.5x): a fan / AC / room hum that lifts the
+  // floor must NOT keep `lastSpeechTs` fresh for seconds after real speech
+  // stops — only a clearly-louder voice beats the bar.
+  return Math.max(SPEECH_THRESHOLD_MIN, noiseFloor * 4.5);
 }
 
 // ─── Rock-Solid PCM 16kHz mono capture (NO WebM/Opus, NO ffmpeg corruption) ──
@@ -608,11 +692,24 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     // Real spoken English needs at least ~0.7s of 16kHz PCM WAV (>= 22000 bytes)
     if (!blob || blob.size < 22000) { return; }
     useJasperStore.getState().setVoiceState('thinking');
-    const res = await fetch(`${apiUrl}/api/stt`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-      body: JSON.stringify({ audio_b64: await blobToB64(blob), auto_enroll: false }),
-    });
+    // ── Strict 12s AbortController timeout: /api/stt can NEVER hang THINKING ──
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    let res;
+    try {
+      res = await fetch(`${apiUrl}/api/stt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ audio_b64: await blobToB64(blob), auto_enroll: false }),
+        signal: controller.signal,
+      });
+    } catch {
+      // Timed out or network error → drop straight back to listening.
+      useJasperStore.getState().setVoiceState('listening');
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) { useJasperStore.getState().setVoiceState('listening'); return; }
     const d = await res.json();
     if (!d.ok) {
@@ -644,7 +741,7 @@ function vadTick() {
   const rms = micRms();
   const speaking = rms > speechThreshold();
 
-  // ── Clap (صفقة اليد): a sharp, loud transient → pre-wake beam / arms a response ──
+  // ── Clap: a sharp, loud transient → pre-wake beam / arms a response ──
   if (rms > 0.26 && rms - prevRms > 0.1 && now - lastClapTs > 1500) {
     lastClapTs = now;
     try { useJasperStore.getState().triggerClap(); } catch {}
@@ -666,12 +763,18 @@ function vadTick() {
       handleBargeInCheck();
     }
     // voiceEnrolled !== true → HALF-DUPLEX: mic ignored, JASPER keeps talking.
-  } else if (speechStartTs && (now - lastSpeechTs) >= END_OF_UTTERANCE_MS) {
-    // ── JASPER silent + sentence finished ──
-    const start = speechStartTs;
-    const duration = lastSpeechTs - speechStartTs;
-    speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
-    handleUtteranceEnd(start, duration);
+  } else if (speechStartTs) {
+    // ── JASPER silent: end the sentence on 380ms of silence, OR hard-cap at 6s ──
+    // (the cap guarantees a runaway "thinking" state can never stall, even if
+    //  background noise keeps nudging lastSpeechTs)
+    const silence = now - lastSpeechTs;
+    const ongoing = now - speechStartTs;
+    if (silence >= END_OF_UTTERANCE_MS || ongoing >= MAX_UTTERANCE_MS) {
+      const start = speechStartTs;
+      const duration = lastSpeechTs - speechStartTs;
+      speechStartTs = 0; lastSpeechTs = 0; bargeChecked = false;
+      handleUtteranceEnd(start, duration);
+    }
   }
 }
 
@@ -694,10 +797,16 @@ async function dispatchVoiceCommand(txt) {
   // ── Gaze is NEVER required (voice works in the dark, without looking) ─────
   //  • Voice is always live: enrolled or not, facing or not, clap or not.
   //  • The terminal opens ONLY on an explicit request ("Show terminal").
-  const isWake = WAKE_WORDS.some((w) => l.includes(w));
-  let remainder = l;
-  for (const w of ['يا جارفيس', 'يا جاسبر', 'جارفيس', 'جاسبر', 'hey jarvis', 'jarvis', 'hey jasper', 'jasper', 'wake up', 'يلا نبدأ', 'يلا نبدا', 'نبدأ']) {
+  // ── PUNCTUATION-CLEAN view: "Hey, Jarvis." / "Hi Jarvis!" must still match ──
+  const cleanL = l.replace(/[؟?!.,،؛;:'"“”‘’\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+  const isWake = WAKE_WORDS.some((w) => cleanL.includes(w));
+  let remainder = cleanL;
+  for (const w of ['يا جارفيس', 'يا جاسبر', 'جارفيس', 'جاسبر', 'hey jarvis', 'hi jarvis', 'hello jarvis', 'jarvis', 'hey jasper', 'jasper', 'wake up', 'يلا نبدأ', 'يلا نبدا', 'نبدأ', 'أهلا', 'اهلا', 'يا']) {
     remainder = remainder.replaceAll(w, ' ');
+  }
+  // Short English words: word-boundary match (no substring damage to "they"/"this")
+  for (const w of ['hi', 'hey', 'hello']) {
+    remainder = remainder.replace(new RegExp(`\\b${w}\\b`, 'g'), ' ');
   }
   remainder = remainder.replace(/[؟?!.,،\s]+/g, ' ').trim();
   const pureWakeOnly = isWake && remainder.length < 2;
@@ -836,7 +945,7 @@ function detectHologramClose(txt) {
 }
 
 // ─── React lines (short spoken confirmations) ───────────────────────────────
-export function reactLine(kind, lang = 'ar') {
+export function reactLine(kind, lang = 'en') {
   const lines = {
     hologram_open:  { ar: 'فتح الهولوغرام', en: 'Hologram open' },
     hologram_close: { ar: 'تم الإغلاق', en: 'Closed' },
@@ -847,16 +956,16 @@ export function reactLine(kind, lang = 'ar') {
     terminal_open:  { ar: 'التيرمينال الحي مفتوح', en: 'The live build stream is open, Sir.' },
     diagram_show:   { ar: 'المخطط الهولوجرامي', en: 'Here is the technical schematic, Sir.' },
   };
-  return (lines[kind] && lines[kind][lang]) || (lines[kind] && lines[kind].ar) || '';
+  return (lines[kind] && lines[kind][lang]) || (lines[kind] && lines[kind].en) || '';
 }
 
-export async function speakReact(kind, text, lang = 'ar') {
+export async function speakReact(kind, text, lang = 'en') {
   const line = text || reactLine(kind, lang);
   if (line) await speakText(line, lang);
 }
 
 // ─── Morning briefing (server-driven) ───────────────────────────────────────
-export async function fetchBriefing(lang = 'ar') {
+export async function fetchBriefing(lang = 'en') {
   const { apiUrl, apiKey } = useJasperStore.getState();
   if (!apiUrl) return null;
   try {
@@ -868,7 +977,7 @@ export async function fetchBriefing(lang = 'ar') {
   }
 }
 
-export function briefingLines(b, lang = 'ar') {
+export function briefingLines(b, lang = 'en') {
   if (!b) return [];
   const ar = lang === 'ar';
   const out = [];
@@ -941,9 +1050,9 @@ export async function enrollVoiceprint({ seconds = 4, onProgress } = {}) {
 
 // ─── Biometric Capsule (10s: voice + 4 face frames) ─────────────────────────
 /**
- * enrollCapsule — كبسولة الـ 10 ثواني:
- *  • صوت يوسف (10 ثواني) → POST /api/voice/enroll
- *  • 4 فريمات لوجهه من الكاميرا الخفية (25% / 45% / 65% / 85%)
+ * enrollCapsule — the 10-second capsule:
+ *  • Youssef's voice (10s) → POST /api/voice/enroll
+ *  • 4 frames of his face from the hidden camera (25% / 45% / 65% / 85%)
  *    → POST /api/face/enroll
  * The camera is created in JS and NEVER rendered (same privacy model).
  * Throws with a readable message on failure.

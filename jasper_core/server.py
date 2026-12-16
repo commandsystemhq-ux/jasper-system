@@ -60,7 +60,7 @@ class MemoryReq(BaseModel):
 class MoodReq(BaseModel):
     mood: str
 class TTSReq(BaseModel):
-    text: str; lang: str = "ar"; voice: Optional[str] = None
+    text: str; lang: str = "en"; voice: Optional[str] = None
 
 # ─── Living Consciousness: ZERO hardcoded replies ─────────────────────────────
 # One spontaneous line improvised by jasper-brain (think=False → fast, <1s target).
@@ -98,7 +98,7 @@ class ReactReq(BaseModel):
     event: str
     context: Optional[str] = ""
     mood: Optional[str] = "friend"
-    lang: Optional[str] = "ar"
+    lang: Optional[str] = "en"
 
 @app.post("/api/react")
 async def react(body: ReactReq, req: Request):
@@ -250,7 +250,7 @@ async def tts_synthesize(body: TTSReq, req: Request):
 
 @app.post("/api/tts/stream")
 async def tts_stream(body: TTSReq, req: Request):
-    """Streaming TTS — الصوت يسبق الضوء: JSON-lines of MP3 chunks, one per
+    """Streaming TTS — voice outruns light: JSON-lines of MP3 chunks, one per
     sentence. The client starts speaking the FIRST sentence while the GPU is
     still synthesizing the rest (no waiting for the full text)."""
     check_auth(req)
@@ -611,7 +611,8 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         "Never say 'I am a program', 'no feelings', or 'focus on work' — be warm, witty, loyal, and naturally conversational. No emojis, no long lists, no stage directions between asterisks."
     )
     # ── Deep memory: recall Youssef's preferences & context for the fast voice path ──
-    if not mem_ctx:
+    # Greetings / short commands (<=3 words) SKIP the RAG round-trip → max speed.
+    if not mem_ctx and len((message or "").split()) > 3:
         try:
             from jasper_core.deep_memory import rag_search_memory
             rag = rag_search_memory(message[:200], n_results=3)
@@ -640,23 +641,31 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
 
 @app.on_event("startup")
 async def _startup_prewarm():
-    def _bg():
+    """Boot order is CRITICAL: WhisperSTT + VoiceBiometrics + EdgeTTS must be
+    warm FIRST — the voice path can NEVER wait behind the Ollama pin (which can
+    stall up to its timeout). Ollama now pins in a PARALLEL thread."""
+    def _ollama_pin():
         try:
             requests.post(
                 OLLAMA_URL,
                 json={"model": MODEL_NAME, "messages": [{"role": "user", "content": "hi"}],
                       "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 1}},
-                timeout=90,
+                timeout=30,
             )
             print("[Prewarm] Ollama jasper-brain pinned (keep_alive=-1)", flush=True)
         except Exception as e:
             print(f"[Prewarm] Ollama skipped: {e}", flush=True)
+
+    def _voice_prewarm():
         try:
             from jasper_core.voice_pipeline import get_pipeline
             get_pipeline().prewarm()
         except Exception as e:
             print(f"[Prewarm] Voice pipeline skipped: {e}", flush=True)
-    threading.Thread(target=_bg, daemon=True).start()
+
+    # Ollama pin runs in parallel — it must never delay STT/biometrics/TTS.
+    threading.Thread(target=_ollama_pin, daemon=True).start()
+    threading.Thread(target=_voice_prewarm, daemon=True).start()
 
 
 @app.post("/api/chat")
@@ -750,7 +759,7 @@ async def chat(body: ChatReq, req: Request):
             # Hard cap hit → stop the agent loop safely and free the L40S.
             timed_out = True
             JOBS[jid]["cancel_event"].set()
-            reply = "انتهت المهلة القصوى (15 دقيقة) فأوقفت المهمة بأمان لتفريغ الـ L40S."
+            reply = "The 15-minute time limit has expired, Sir — I stopped the task safely to free the L40S."
             steps = JOBS[jid]["steps"]
         except Exception as e:
             reply, steps = f"Error: {e}", JOBS[jid]["steps"]
@@ -770,7 +779,7 @@ async def chat(body: ChatReq, req: Request):
                 alert = await asyncio.to_thread(
                     react_line,
                     "job_cancelled" if cancelled else ("job_timeout" if timed_out else "job_done"),
-                    (reply or "")[:220], STATE.get("mood", "friend"), "ar",
+                    (reply or "")[:220], STATE.get("mood", "friend"), "en",
                 )
                 if alert:
                     await broadcast({"type": "proactive_voice", "text": alert, "job_id": jid})
@@ -886,7 +895,7 @@ def _workspace_models():
 @app.get("/api/briefing")
 def get_briefing(req: Request):
     """L40S status + last git commit + last training — for the smart wake-up briefing.
-    + the ONE daily sarcastic line (السطر الساخر الواحد) + proactive warning."""
+    + the ONE daily sarcastic line + proactive warning."""
     check_auth(req)
     stats = sys_stats()
     gpu = stats["gpu"]
@@ -897,7 +906,7 @@ def get_briefing(req: Request):
     # ── The one dry sarcastic line of the day (improvised, never canned) ──
     witty = None
     try:
-        witty = react_line("daily_witty_line", "one dry sarcastic one-liner about the day, max 10 words", "sarcastic", "ar")
+        witty = react_line("daily_witty_line", "one dry sarcastic one-liner about the day, max 10 words", "sarcastic", "en")
     except Exception:
         pass
     return {
@@ -983,7 +992,7 @@ async def ws_endpoint(ws: WebSocket):
                 _last_temp_warn["ts"] = time.time()
                 line = f"GPU is running warm at {t} degrees, Sir — I recommend a ten-minute cooldown."
                 try:
-                    alt = await asyncio.to_thread(react_line, "gpu_hot_warning", f"GPU at {t}C", "serious", "ar")
+                    alt = await asyncio.to_thread(react_line, "gpu_hot_warning", f"GPU at {t}C", "serious", "en")
                     if alt:
                         line = alt
                 except Exception:

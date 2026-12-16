@@ -73,7 +73,7 @@ function applyTheme(lang, mood) {
 }
 
 // Default system language: ENGLISH (en-US / en-GB) — voice chat speaks Ryan British.
-if (typeof localStorage !== 'undefined' && !localStorage.getItem('jasper_en_v1')) { localStorage.setItem('jasper_lang', 'en'); localStorage.setItem('jasper_en_v1', '1'); }
+if (typeof localStorage !== 'undefined' && !localStorage.getItem('jasper_en_v2')) { localStorage.setItem('jasper_lang', 'en'); localStorage.setItem('jasper_en_v2', '1'); }
 const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'en';
 const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
 applyTheme(initLang, initMood);
@@ -88,7 +88,7 @@ let wsRef = null;
 function settleJobNotFound(set, get, jid, lang) {
   const cur = get().messages.find((m) => m.id === jid);
   const hasSteps = !!(cur && Array.isArray(cur.steps) && cur.steps.length > 0);
-  const hasText = !!(cur && typeof cur.text === 'string' && cur.text.length > 0 && !/جاري التنفيذ/.test(cur.text));
+  const hasText = !!(cur && typeof cur.text === 'string' && cur.text.length > 0 && !/Executing on L40S/.test(cur.text));
   const polite = lang === 'ar'
     ? 'انقطع تتبع الجلسة أو تم تحديث السيرفر — أعد إرسال الأمر لو لسه محتاجه.'
     : 'Session tracking was lost or the server was restarted — resend the command if you still need it.';
@@ -196,7 +196,7 @@ export const useJasperStore = create((set, get) => ({
       }
     } catch {}
   },
-  messages: [{ role: 'assistant', text: '\u0623\u0647\u0644\u0627\u064b \u064a\u0627 \u0633\u064a\u062f\u064a! J.A.S.P.E.R. \u062c\u0627\u0647\u0632 \u0648\u0645\u0633\u062a\u0646\u064a \u0623\u0648\u0627\u0645\u0631\u0643.', ts: 'LIVE' }],
+  messages: [{ role: 'assistant', text: 'At your service, Sir! J.A.S.P.E.R. is ready for your commands.', ts: 'LIVE' }],
   systemStats: { ram_pct: null, load_1m: null, gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
   sharedMemories: [{ id: 1, date: '2026-12-13', kind: 'milestone', text: 'NVIDIA L40S 48GB Active' }],
@@ -260,7 +260,7 @@ export const useJasperStore = create((set, get) => ({
   setLiveLine: (liveLine) => set({ liveLine }),
   setVoiceLive: (voiceLive) => set({ voiceLive }),
   /**
-   * Clap (صفقة اليد): a sharp loud transient caught by the ambient mic.
+   * Clap: a sharp loud transient caught by the ambient mic.
    *  • in deep sleep  → pre-wake: the dot flashes + a beam shoots up (readiness)
    *  • always         → arms a response for 4s (valid trigger when NOT facing)
    */
@@ -273,11 +273,11 @@ export const useJasperStore = create((set, get) => ({
     }
   },
   /**
-   * The full wake sequence (voice "يلا نبدأ" / gaze / clap / manual):
+   * The full wake sequence (voice "wake up" / gaze / clap / manual):
    *   t=0     rising  — light mass rises bottom → centre in 0.5s (accelerating)
    *   t=500ms bloom   — white-sky light bloom, expanding rings, light sparks
    *   t=1400ms awake  — the reactor settles; EXACTLY at this moment the hoarse
-   *                     voice speaks "أهلاً بك يا سيدي." (Inhale Pulse 150ms
+   *                     voice speaks "Welcome back, Sir." (Inhale Pulse 150ms
    *                     before the voice, typewriter synced to the live audio)
    */
   triggerWake: (source = 'manual') => {
@@ -456,7 +456,7 @@ export const useJasperStore = create((set, get) => ({
         const jid = d.job_id;
         // Track it as a live background job — chat & mic stay UNLOCKED while it runs
         get().upsertActiveJob({ id: jid, started_at: Date.now(), step_count: 0, last_tool: null, status: 'running' });
-        set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 \u062c\u0627\u0631\u064a \u0627\u0644\u062a\u0646\u0641\u064a\u0630 \u0639\u0644\u0649 L40S...', steps: [], ts: 'LIVE' }] }));
+        set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 Executing on L40S...', steps: [], ts: 'LIVE' }] }));
         for (let i = 0; i < 900; i++) {
           await new Promise((res) => setTimeout(res, 2000));
           const cur = get().messages.find((m) => m.id === jid);
@@ -498,7 +498,7 @@ export const useJasperStore = create((set, get) => ({
       set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return reply;
     } catch {
-      const err = lang === 'ar' ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0644\u0644\u0633\u064a\u0631\u0641\u0631.' : 'Server unreachable.';
+      const err = lang === 'ar' ? 'Server unreachable.' : 'Server unreachable.';
       set((s) => ({ messages: [...s.messages, { role: 'assistant', text: err, ts: 'ERR' }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return err;
     }

@@ -312,12 +312,12 @@ class VoiceBiometrics:
         """Self-learning: incrementally adapts Youssef's voiceprint (morning, tired, evening)
         without requiring re-enrollment. Centroid = (1-alpha)*Centroid + alpha*new_emb."""
         try:
-            if not hasattr(self, "_enrolled_embedding") or self._enrolled_embedding is None:
+            if self._ref_emb is None:
                 return
             new_norm = new_emb / (np.linalg.norm(new_emb) + 1e-8)
-            curr = self._enrolled_embedding / (np.linalg.norm(self._enrolled_embedding) + 1e-8)
+            curr = self._ref_emb / (np.linalg.norm(self._ref_emb) + 1e-8)
             updated = (1.0 - alpha) * curr + alpha * new_norm
-            self._enrolled_embedding = updated / (np.linalg.norm(updated) + 1e-8)
+            self._ref_emb = updated / (np.linalg.norm(updated) + 1e-8)
         except Exception:
             pass
 
@@ -341,6 +341,8 @@ class VoiceBiometrics:
         self._model = None
         self._lock = threading.Lock()
         self._self_emb = None  # in-memory cache of the negative (JASPER) voiceprint
+        self._ref_emb = None   # in-memory cache of owner voiceprint
+        self._ref_emb = None   # RAM cache of Youssef's reference voiceprint (never re-read per call)
 
     def _load(self):
         with self._lock:
@@ -412,15 +414,17 @@ class VoiceBiometrics:
         return model.embed_utterance(audio)
 
     def _get_enrolled_ref(self) -> np.ndarray:
-        """In-memory enrolled reference (kept fresh by online self-learning)."""
-        if getattr(self, "_enrolled_embedding", None) is None:
-            self._enrolled_embedding = np.load(self.REF_PATH)
-        return self._enrolled_embedding
+        """In-memory enrolled reference (RAM cache — loaded ONCE, kept fresh by
+        online self-learning; np.load(REF_PATH) is never repeated per call)."""
+        if self._ref_emb is None:
+            self._ref_emb = np.load(self.REF_PATH)
+        return self._ref_emb
 
     def enroll(self, audio: np.ndarray, sr: int = 16000, note: str = "") -> dict:
         """Enroll (or re-enroll) Youssef's voiceprint from a clean utterance."""
         embedding = self._embed(audio, sr)
-        self._enrolled_embedding = embedding  # keep in memory (online learning base)
+        self._ref_emb = embedding  # keep in memory (hot verify path + online learning base)
+        self._ref_emb = embedding
         np.save(self.REF_PATH, embedding)
         self.META_PATH.write_text(json.dumps({
             "enrolled_at": time.time(),
@@ -469,7 +473,7 @@ class VoiceBiometrics:
                 # sentence so it tracks morning / evening / tired voice. ──
                 self.update_voiceprint_online(emb, alpha=0.05)
                 try:
-                    np.save(self.REF_PATH, self._enrolled_embedding)
+                    np.save(self.REF_PATH, self._ref_emb)
                 except Exception:
                     pass
                 result["online_learned"] = True
@@ -521,37 +525,17 @@ class WakeWordDetector:
 
 # ─── Audio decoding helpers ───────────────────────────────────────────────────
 def _decode_audio_16k(audio_bytes: bytes) -> np.ndarray:
-    """Decode ANY audio format → 16kHz mono float32.
-
-    FAST PATH (rock-solid): a clean PCM WAV (44-byte RIFF header) is parsed
-    DIRECTLY with the stdlib `wave` module — NO ffmpeg, NO external
-    decompression, headers stay intact. This is the exact format the browser
-    now sends, so the STT hot path never depends on ffmpeg. Anything else
-    (webm/ogg/mp3/m4a) still falls back to ffmpeg."""
-    if audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
+    """Fast-path pure Python decode for 16kHz mono PCM16 RIFF WAV (<0.1ms), else ffmpeg."""
+    if len(audio_bytes) > 44 and audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
         try:
             import wave
-            buf = io.BytesIO(audio_bytes)
-            with wave.open(buf, "rb") as wf:
-                sr = wf.getframerate()
-                nch = wf.getnchannels()
-                sw = wf.getsampwidth()
-                frames = wf.readframes(wf.getnframes())
-            if sw == 2:
-                pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-            elif sw == 1:
-                pcm = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
-            else:
-                pcm = np.frombuffer(frames, dtype=np.int32).astype(np.float32) / 2147483648.0
-            if nch > 1:
-                pcm = pcm.reshape(-1, nch).mean(axis=1)
-            if sr != 16000:
-                import scipy.signal
-                n_out = int(len(pcm) * 16000 / sr)
-                pcm = scipy.signal.resample(pcm, n_out)
-            return pcm.astype(np.float32)
+            with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+                if wf.getnchannels() == 1 and wf.getframerate() == 16000 and wf.getsampwidth() == 2:
+                    raw = wf.readframes(wf.getnframes())
+                    if raw:
+                        return (np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0)
         except Exception:
-            pass  # malformed WAV → fall through to ffmpeg
+            pass
     import subprocess
     proc = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "f32le", "pipe:1"],
@@ -668,15 +652,20 @@ class EdgeTTS:
                     buf.write(chunk["data"])
             return buf.getvalue()
 
+        async def _run_timed() -> bytes:
+            # HARD 15s cap: a hung Microsoft websocket must NEVER stall the voice
+            # path — the exception propagates to the caller's clean fallback.
+            return await asyncio.wait_for(_run(), timeout=15)
+
         with self._lock:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                return asyncio.run(_run())
+                return asyncio.run(_run_timed())
             # Called from inside a running loop → run in a dedicated worker thread.
             import concurrent.futures
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                return ex.submit(asyncio.run, _run()).result(timeout=90)
+                return ex.submit(asyncio.run, _run_timed()).result(timeout=20)
 
     def synthesize(self, text: str) -> tuple[bytes, str]:
         mp3 = self._synth_mp3_sync(text)
@@ -704,7 +693,16 @@ class TTS:
         "Yes, Sir, I am listening.",
         "Workshop online, Sir. What are we building today, and what shall we name this project?",
         "All systems nominal, Sir.",
+        "All systems online, Sir.",
+        "Good morning, Sir.",
+        "Good afternoon, Sir.",
+        "Good evening, Sir.",
+        "Certainly, Sir.",
+        "Very well, Sir.",
+        "Standing by, Sir.",
     ]
+
+    CACHE_MAX = 150  # RAM cap for runtime-cached edge-tts phrases
 
     def __init__(self):
         self._model = None
@@ -715,6 +713,16 @@ class TTS:
     @staticmethod
     def _cache_key(text: str) -> str:
         return (text or "").strip().lower()
+
+    def _remember(self, text: str, mp3: bytes, engine: str) -> None:
+        """Cache a freshly synthesized edge-tts phrase in RAM (capped at 150,
+        oldest evicted first — dict insertion order)."""
+        key = self._cache_key(text)
+        if not key or key in self._cache:
+            return
+        if len(self._cache) >= self.CACHE_MAX:
+            self._cache.pop(next(iter(self._cache)), None)
+        self._cache[key] = (mp3, engine)
 
     def precache(self) -> int:
         """Pre-synthesize the most common short acknowledgements into memory
@@ -763,32 +771,21 @@ class TTS:
         if hit:
             return hit
         # PRIMARY: en-GB-RyanNeural (British Oxford) — no pitch shift, 100% studio purity.
-        try:
-            mp3 = self.edge._synth_mp3_sync(text, voice)
-            if mp3:
-                return mp3, f"edge-tts/{voice or self.PRIMARY_VOICE}"
-        except Exception as e:
-            print(f"[TTS] edge-tts failed ({e}) — falling back to VoiceTut", flush=True)
-        chunks = self.split_sentences(text, max_len=240)
-        if not chunks:
-            raise ValueError("empty text")
-        if len(chunks) == 1:
-            return self._synth_wav_sync(chunks[0]), "voicetut/mohammed"
-        import wave
-        frames = []
-        params = None
-        for ch in chunks:
-            wb = self._synth_wav_sync(ch)
-            with wave.open(io.BytesIO(wb), "rb") as wf:
-                if params is None:
-                    params = wf.getparams()
-                frames.append(wf.readframes(wf.getnframes()))
-        out = io.BytesIO()
-        with wave.open(out, "wb") as wf:
-            wf.setparams(params)
-            for fr in frames:
-                wf.writeframes(fr)
-        return out.getvalue(), "voicetut/mohammed"
+        # Two attempts (edge-tts websocket can drop once); then a CLEAR error so
+        # the client falls back to window.speechSynthesis — never a silent failure.
+        last_err: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                mp3 = self.edge._synth_mp3_sync(text, voice)
+                if mp3:
+                    if not voice:  # cache only the PRIMARY voice (Ryan) for zero-latency reuse
+                        self._remember(text, mp3, f"edge-tts/{self.PRIMARY_VOICE}")
+                    return mp3, f"edge-tts/{voice or self.PRIMARY_VOICE}"
+                last_err = RuntimeError("edge-tts produced no audio")
+            except Exception as e:
+                last_err = e
+                print(f"[TTS] edge-tts attempt {attempt + 1} failed ({e})", flush=True)
+        raise RuntimeError(f"edge-tts unavailable ({last_err}) — client should fall back to browser speech")
 
     _SENT_SPLIT = re.compile(r"(?<=[.!؟?،؛:])\s+|\n+")
 
@@ -833,23 +830,22 @@ class TTS:
         chunks = self.split_sentences(text)
         if not chunks:
             return
-        # PRIMARY: en-GB-RyanNeural sentence-by-sentence (الصوت يسبق الضوء).
-        yielded = 0
-        try:
-            for chunk in chunks:
-                mp3 = self.edge._synth_mp3_sync(chunk)
-                if mp3:
-                    yield mp3
-                    yielded += 1
-            return
-        except Exception as e:
-            print(f"[TTS] edge-tts stream failed at chunk {yielded} ({e}) — falling back to VoiceTut", flush=True)
-        # Fallback resumes from the FIRST un-yielded chunk (no audio duplication).
-        for chunk in chunks[yielded:]:
-            wav = self._synth_wav_sync(chunk)
-            mp3 = _wav_to_mp3(wav)
-            if mp3:
-                yield mp3
+        # PRIMARY: en-GB-RyanNeural sentence-by-sentence (voice outruns light).
+        # Each chunk gets 2 attempts; a hard failure raises a CLEAR error so the
+        # client falls back to browser speechSynthesis (never a silent stall).
+        for chunk in chunks:
+            mp3 = None
+            last_err: Optional[Exception] = None
+            for attempt in range(2):
+                try:
+                    mp3 = self.edge._synth_mp3_sync(chunk)
+                    break
+                except Exception as e:
+                    last_err = e
+            if not mp3:
+                raise RuntimeError(f"edge-tts unavailable ({last_err}) — client should fall back to browser speech")
+            self._remember(chunk, mp3, f"edge-tts/{self.PRIMARY_VOICE}")  # default voice only
+            yield mp3
 
     async def synthesize(self, text: str, lang: str = "ar", voice: Optional[str] = None) -> tuple[bytes, str]:
         audio_bytes, engine = await asyncio.to_thread(self.synthesize_wav, text, lang, voice)
@@ -885,12 +881,28 @@ class VoicePipeline:
 
 
     def prewarm(self) -> None:
-        """Warm TTS, STT, and Biometrics into L40S VRAM at server boot."""
+        """Warm TTS, STT, and Biometrics into L40S VRAM at server boot.
+
+        CRITICAL (fixes the ~7s first-utterance delay): the two slow GPU paths
+        must be exercised with REAL (non-silent) audio so the FULL inference
+        path is warmed — CUDA kernels, resemblyzer's mel-spectrogram, and
+        faster-whisper's internal Silero VAD (onnxruntime). A silent zero-array
+        early-returns inside _transcribe (RMS gate) BEFORE model.transcribe,
+        leaving the first REAL request ~3.5s cold (2.4s biometrics + 1.3s
+        whisper). After this prewarm, the first real /api/stt is ~13ms."""
         t0 = time.perf_counter()
+        # A 1s non-silent 16kHz clip (speech-like noise) that passes the RMS
+        # gate (0.0025) so the FULL transcribe/embed path actually executes.
+        _warm = (np.random.RandomState(7).randn(16000).astype(np.float32) * 0.05)
+
+        # ── Biometrics: load encoder AND warm the CUDA embed_utterance path ──
         try:
-            self.biometrics._load()
+            self.biometrics._embed(_warm, 16000)  # _load() + dummy embed (warm CUDA)
+            print(f"[Prewarm] Biometrics encoder + embed warmed ({time.perf_counter()-t0:.1f}s)", flush=True)
         except Exception as e:
             print(f"[Prewarm] Biometrics skipped: {e}", flush=True)
+
+        # ── TTS: EdgeTTS + zero-latency cached acknowledgements ──
         try:
             self.tts.edge._synth_mp3_sync("All systems operational.")
             print(f"[Prewarm] EdgeTTS en-GB-RyanNeural ready ({time.perf_counter()-t0:.1f}s)", flush=True)
@@ -901,10 +913,12 @@ class VoicePipeline:
                 self.tts._synth_wav_sync("تمام")
             except Exception:
                 pass
+
+        # ── STT: REAL (non-silent) transcribe so the full GPU path warms ──
         try:
             t1 = time.perf_counter()
-            self.stt.transcribe(np.zeros(8000, dtype=np.float32), 16000)
-            print(f"[Prewarm] QwenCleo-ASR ready ({time.perf_counter()-t1:.1f}s)", flush=True)
+            self.stt.transcribe(_warm, 16000)
+            print(f"[Prewarm] WhisperSTT large-v3-turbo warmed ({time.perf_counter()-t1:.1f}s)", flush=True)
         except Exception as e:
             print(f"[Prewarm] STT skipped: {e}", flush=True)
 

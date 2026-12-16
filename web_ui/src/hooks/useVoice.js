@@ -757,13 +757,59 @@ function grabAudioSince(ts) {
   return float32ToWavBlob(merged, TARGET_SR);
 }
 
-function blobToB64(blob) {
+export function blobToB64(blob) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => resolve(String(fr.result).split(',')[1]);
     fr.onerror = reject;
     fr.readAsDataURL(blob);
   });
+}
+
+/**
+ * recordCleanPcmWav — capture `seconds` of CLEAN 16kHz mono PCM WAV audio.
+ * Uses the same ScriptProcessorNode + linear-resample path as the live mic
+ * ring buffer (NOT the broken `audio/wav` WebM MediaRecorder). Returns a
+ * 44-byte-RIFF WAV Blob ready for POST /api/voice/enroll.
+ */
+export async function recordCleanPcmWav(seconds = 4, onProgress = null) {
+  if (typeof window === 'undefined' || !navigator.mediaDevices) throw new Error('recording unavailable');
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) throw new Error('Web Audio unavailable');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  const ctx = audioCtx || (audioCtx = new Ctx());
+  if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(1024, 1, 1);
+  const gain = ctx.createGain();
+  gain.gain.value = 0; // muted — we only READ the samples, never hear them
+  const collected = [];
+  proc.onaudioprocess = (e) => {
+    const input = e.inputBuffer.getChannelData(0);
+    if (input && input.length) collected.push(resampleTo16k(input, ctx.sampleRate));
+  };
+  src.connect(proc);
+  proc.connect(gain);
+  gain.connect(ctx.destination);
+  const t0 = Date.now();
+  await new Promise((resolve) => {
+    const iv = setInterval(() => {
+      const p = Math.min(1, (Date.now() - t0) / (seconds * 1000));
+      if (onProgress) onProgress(p);
+      if (p >= 1) { clearInterval(iv); resolve(); }
+    }, 100);
+  });
+  try { proc.onaudioprocess = null; proc.disconnect(); gain.disconnect(); } catch {}
+  stream.getTracks().forEach((t) => t.stop());
+  let total = 0;
+  for (const c of collected) total += c.length;
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (const c of collected) { merged.set(c, off); off += c.length; }
+  if (total < 16000) throw new Error('recording too short — speak clearly');
+  return float32ToWavBlob(merged, TARGET_SR);
 }
 
 function jasperSpeaking() {
@@ -819,7 +865,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
       res = await fetch(`${apiUrl}/api/stt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-        body: JSON.stringify({ audio_b64: await blobToB64(blob), auto_enroll: false }),
+        body: JSON.stringify({ audio_b64: await blobToB64(blob), auto_enroll: false, owner_face_verified: !!st.ownerFaceVerified }),
         signal: controller.signal,
       });
     } catch {
@@ -838,7 +884,31 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
     }
     const txt = (d.text || '').trim();
     if (!txt) { useJasperStore.getState().setVoiceState('listening'); useJasperStore.getState().setLiveLine(''); return; }
-    // ALWAYS display what was heard on the RIGHT HoloCard immediately!
+
+    // ── Gaze-OR-Name Attention Gate + Deep-Sleep gate (BEFORE any [HEARD]) ──
+    const stGate = useJasperStore.getState();
+    const lGate = txt.toLowerCase();
+    const cleanGate = lGate.replace(/[؟?!.,،؛;:'"“”‘’\-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+    const isWakeGate = WAKE_WORDS.some((w) => cleanGate.includes(w));
+    const isExplicitWake = /\b(wake\s*up|wake|hey jarvis|jarvis|اصحى|قوم)\b/i.test(txt);
+    if (!stGate.isAwake) {
+      // ASLEEP: total silence & invisibility, EXCEPT explicit wake commands
+      if (isExplicitWake) {
+        stGate.triggerWake('voice');
+        try { playHudTone('wake'); } catch {}
+        return; // triggerWake already speaks the wake greeting after the bloom
+      }
+      useJasperStore.getState().setVoiceState('listening');
+      return; // silent — no [HEARD], no THINKING, no LLM, no TTS
+    }
+    // AWAKE: only respond if addressed (wake word OR facing the screen)
+    const addressed = isWakeGate || (stGate.gazeFacing === true);
+    if (!addressed) {
+      useJasperStore.getState().setVoiceState('listening');
+      return; // Sir is talking to someone else — ignore silently
+    }
+
+    // ── Passed the gate → show [HEARD] + dispatch ──
     useJasperStore.getState().setHeardText(txt);
     await dispatchVoiceCommand(txt);
   } catch {
@@ -954,8 +1024,8 @@ async function dispatchVoiceCommand(txt) {
     return;
   }
 
-  // 0. Sleep / Shutdown command ("Shutdown", "Go to sleep", "Sleep", "اقفل", "نام")
-  if (/\b(shutdown|shut down|go to sleep|sleep mode|power down|stand down|sleep|اقفل|نام|انزل)\b/.test(l)) {
+  // 0. Sleep / Shutdown command ("Shutdown", "Shut down", "Shot down", "Should down", "Go to sleep", "Sleep", "اقفل", "نام")
+  if (/\b(shutdown|shut\s*down|shot\s*down|should\s*down|go to sleep|sleep mode|power down|stand down|sleep|اقفل|نام|انزل)\b/.test(l)) {
     try { playHudTone('ping'); } catch {}
     await speakReact('sleep', 'Standing down, Sir. Say wake up whenever you need me.', 'en');
     st.triggerSleep();

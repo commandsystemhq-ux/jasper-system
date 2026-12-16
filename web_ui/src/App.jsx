@@ -39,7 +39,7 @@ function AppShell() {
     }
   });
   // Gaze awareness: face facing the camera → instant response / gaze wake.
-  // useGazeAwareness disabled — no face/gaze lock
+  useGazeAwareness();
 
   useEffect(() => {
     connectWs();

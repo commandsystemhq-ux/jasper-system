@@ -1,64 +1,143 @@
-
-function BiometricsCapsule() {
-  const { isAwake, lang, addToast, apiUrl, apiKey } = useJasperStore();
-  const [recording, setRecording] = useState(false);
-
-  const enrollVoice = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) return;
-    try {
-      setRecording(true);
-      addToast('info', 'Speak naturally for 4 seconds to register your voice...');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
-      const chunks = [];
-      rec.ondataavailable = (e) => chunks.push(e.data);
-      rec.start();
-      setTimeout(() => rec.stop(), 4000);
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunks, { type: 'audio/wav' });
-        const reader = new FileReader();
-        reader.onloadend = async () => {
-          const b64 = String(reader.result).split(',')[1];
-          const res = await fetch(`${apiUrl}/api/voice/enroll`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
-            body: JSON.stringify({ audio_b64: b64, note: 'Youssef enrollment' }),
-          });
-          const d = await res.json();
-          setRecording(false);
-          if (d.enrolled) addToast('success', 'Voiceprint updated! JARVIS now learns your voice continuously.');
-          else addToast('warning', 'Voice sample too quiet, please retry.');
-        };
-        reader.readAsDataURL(blob);
-      };
-    } catch {
-      setRecording(false);
-      addToast('error', 'Microphone access denied.');
-    }
-  };
-
-  return (
-    <div className="flex items-center justify-center gap-3 mt-3">
-      <button
-        onClick={enrollVoice}
-        disabled={recording}
-        className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-cyan-500/40 bg-cyan-950/30 text-cyan-300 text-xs font-mono hover:bg-cyan-500/20 transition-all shadow-[0_0_15px_rgba(0,217,255,0.2)]"
-      >
-        <Fingerprint className="w-3.5 h-3.5 text-cyan-400" />
-        <span>{recording ? 'Listening (4s)...' : 'Update Voiceprint ✦'}</span>
-      </button>
-    </div>
-  );
-}
-
 import { useRef, useEffect, useState } from 'react';
 import { Terminal, X, Send, Fingerprint, Image as ImageIcon } from 'lucide-react';
 import ArcReactor from '../components/ArcReactor.jsx';
 import { SpatialHud } from '../components/SpatialHud.jsx';
 import { DeepSleepScene, WakeBloom, TypewriterLine, ErrorBoundary } from '../components/CinematicOverlays.jsx';
 import { useJasperStore } from '../stores/useJasperStore.js';
-import { speakText, speechSummary } from '../hooks/useVoice.js';
+import { speakText, speechSummary, recordCleanPcmWav, blobToB64 } from '../hooks/useVoice.js';
+
+/**
+ * BiometricsCapsule — Youssef's REAL biometric identity (100% local, no cloud).
+ *  • Voiceprint: recordCleanPcmWav(4) → clean 16kHz PCM WAV → POST /api/voice/enroll
+ *  • Faceprint:  4 hidden webcam JPEG frames → POST /api/face/enroll (optional)
+ *  • Biometric Lock ON/OFF → POST /api/voice/lock (via store.toggleVoiceLock)
+ *  • Gaze Cam ON/OFF → toggles visionActive (the gaze-awareness engine)
+ */
+function BiometricsCapsule() {
+  const {
+    lang, addToast, apiUrl, apiKey,
+    voiceLockBypass, toggleVoiceLock,
+    faceEnrolled, setFaceEnrolled,
+    visionActive, setVisionActive,
+  } = useJasperStore();
+  const [recording, setRecording] = useState(false);
+  const [faceBusy, setFaceBusy] = useState(false);
+
+  const enrollVoice = async () => {
+    if (recording || !apiUrl) return;
+    try {
+      setRecording(true);
+      addToast('info', lang === 'ar' ? 'تحدث بشكل طبيعي لمدة 4 ثوانٍ لتسجيل بصمتك الصوتية…' : 'Speak naturally for 4 seconds to register your voice...');
+      const blob = await recordCleanPcmWav(4);
+      const b64 = await blobToB64(blob);
+      const res = await fetch(`${apiUrl}/api/voice/enroll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ audio_b64: b64, note: 'Youssef enrollment' }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (d.enrolled) addToast('success', lang === 'ar' ? 'تم تحديث البصمة الصوتية! جاسبر يتعلم صوتك باستمرار.' : 'Voiceprint updated! JASPER now learns your voice continuously.');
+      else addToast('warning', lang === 'ar' ? 'عينة الصوت خافتة جدًا، حاول مرة أخرى.' : 'Voice sample too quiet, please retry.');
+    } catch {
+      addToast('error', lang === 'ar' ? 'تم رفض الوصول للميكروفون.' : 'Microphone access denied.');
+    } finally {
+      setRecording(false);
+    }
+  };
+
+  const enrollFace = async () => {
+    if (faceBusy || !apiUrl) return;
+    let stream = null;
+    try {
+      setFaceBusy(true);
+      addToast('info', lang === 'ar' ? 'انظر إلى الكاميرا… 4 لقطات سريعة' : 'Look at the camera… 4 quick frames');
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' } });
+      const vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.srcObject = stream;
+      await vid.play();
+      const canvas = document.createElement('canvas');
+      canvas.width = 320; canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+      const frames = [];
+      for (let i = 0; i < 4; i += 1) {
+        await new Promise((r) => setTimeout(r, 350));
+        try {
+          ctx.drawImage(vid, 0, 0, 320, 240);
+          frames.push(canvas.toDataURL('image/jpeg', 0.7).split(',')[1]);
+        } catch {}
+      }
+      if (!frames.length) throw new Error('no frames captured');
+      const res = await fetch(`${apiUrl}/api/face/enroll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+        body: JSON.stringify({ frames_b64: frames }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (d.ok) {
+        setFaceEnrolled(true);
+        addToast('success', lang === 'ar' ? 'تم تسجيل بصمة الوجه! الكاميرا ستعرفك فورًا.' : 'Faceprint enrolled! The camera now recognises you.');
+      } else {
+        addToast('warning', lang === 'ar' ? 'تعذّر التعرف على الوجه بوضوح، حاول مرة أخرى.' : 'Face not recognised clearly, please retry.');
+      }
+    } catch {
+      addToast('error', lang === 'ar' ? 'تم رفض الوصول للكاميرا.' : 'Camera access denied.');
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      setFaceBusy(false);
+    }
+  };
+
+  const lockOn = !voiceLockBypass;
+  const pillBase = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-mono transition-all';
+
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
+      <button
+        type="button"
+        onClick={enrollVoice}
+        disabled={recording}
+        className={`${pillBase} border-cyan-500/40 bg-cyan-950/30 text-cyan-300 hover:bg-cyan-500/20 shadow-[0_0_15px_rgba(0,217,255,0.2)] disabled:opacity-50`}
+      >
+        <Fingerprint className="w-3.5 h-3.5 text-cyan-400" />
+        <span>{recording ? (lang === 'ar' ? 'أستمع (4ث)…' : 'Listening (4s)...') : (lang === 'ar' ? 'تحديث البصمة الصوتية ✦' : 'Update Voiceprint ✦')}</span>
+      </button>
+      <button
+        type="button"
+        onClick={enrollFace}
+        disabled={faceBusy}
+        className={`${pillBase} border-emerald-500/40 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.2)] disabled:opacity-50`}
+      >
+        <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
+        <span>{faceBusy ? (lang === 'ar' ? 'التقاط اللقطات…' : 'Capturing…') : (lang === 'ar' ? 'تسجيل بصمة الوجه ✦' : 'Enroll Faceprint ✦')}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => toggleVoiceLock()}
+        title={lang === 'ar' ? 'قفل البصمة: يسمع جاسبر صوتك أنت فقط' : 'Biometric Lock: JASPER hears YOUR voice only'}
+        className={`${pillBase} ${lockOn ? 'border-amber-500/50 bg-amber-950/30 text-amber-300 shadow-[0_0_15px_rgba(245,158,11,0.25)]' : 'border-zinc-700 bg-zinc-900/40 text-zinc-400 hover:text-zinc-200'}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${lockOn ? 'bg-amber-400 animate-pulse' : 'bg-zinc-600'}`} />
+        <span>{lang === 'ar' ? 'قفل البصمة' : 'Biometric Lock'}: {lockOn ? 'ON' : 'OFF'}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setVisionActive(!visionActive)}
+        title={lang === 'ar' ? 'كاميرا النظرة: الاستجابة الفورية عند النظر للشاشة' : 'Gaze Cam: instant response when you face the screen'}
+        className={`${pillBase} ${visionActive ? 'border-violet-500/50 bg-violet-950/30 text-violet-300 shadow-[0_0_15px_rgba(139,92,246,0.25)]' : 'border-zinc-700 bg-zinc-900/40 text-zinc-400 hover:text-zinc-200'}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${visionActive ? 'bg-violet-400 animate-pulse' : 'bg-zinc-600'}`} />
+        <span>{lang === 'ar' ? 'كاميرا النظرة' : 'Gaze Cam'}: {visionActive ? 'ON' : 'OFF'}</span>
+      </button>
+      {faceEnrolled && (
+        <span className="text-[9px] font-mono text-emerald-500/70 uppercase tracking-widest" dir="ltr">
+          ● faceprint enrolled
+        </span>
+      )}
+    </div>
+  );
+}
 
 /**
  * TerminalMessage — one line of the live execution log.
@@ -362,6 +441,9 @@ export default function CommandCenter() {
               </button>
             </div>
           </form>
+
+          {/* ── Biometrics: voiceprint + faceprint + lock/gaze toggles ── */}
+          <BiometricsCapsule />
         </div>
       )}
     </div>

@@ -326,6 +326,13 @@ class VoiceBiometrics:
     """
     REF_PATH = VOICE_DIR / "youssef_voiceprint.npy"
     META_PATH = VOICE_DIR / "youssef_voiceprint.json"
+    # Multi-Anchor Adaptive Profile: up to 6 L2-normalized embeddings
+    # (baseline + morning/sick/tired variations). `youssef_voiceprint.npy`
+    # stays the backwards-compatible single reference (always = anchor[0]).
+    ANCHORS_PATH = VOICE_DIR / "youssef_voiceprints.npy"
+    MAX_ANCHORS = 6
+    ACCEPT_SIM = 0.45      # max_sim >= this → accept + smooth adaptation
+    SOFT_ZONE_SIM = 0.28   # SOFT_ZONE <= max_sim < ACCEPT → face-assisted soft zone
     # Negative reference: JASPER's OWN voice (Kokoro-82M JARVIS Blend) — so an echo of his
     # speech can NEVER pass, even if it happens to resemble the owner.
     SELF_PATH = VOICE_DIR / "jasper_self_voiceprint.npy"
@@ -338,8 +345,9 @@ class VoiceBiometrics:
         self._model = None
         self._lock = threading.Lock()
         self._self_emb = None  # in-memory cache of the negative (JASPER) voiceprint
-        self._ref_emb = None   # in-memory cache of owner voiceprint
-        self._ref_emb = None   # RAM cache of Youssef's reference voiceprint (never re-read per call)
+        self._ref_emb = None   # in-memory cache of owner voiceprint (anchor[0])
+        self._anchors = None   # RAM cache of the multi-anchor bank (N x 256)
+        self._last_anchor_save = 0.0  # throttled disk-save timestamp (60s)
 
     def _load(self):
         with self._lock:
@@ -351,10 +359,88 @@ class VoiceBiometrics:
             return self._model
 
     def is_enrolled(self) -> bool:
-        return False
+        return self.REF_PATH.exists() or self.ANCHORS_PATH.exists()
 
     def is_self_enrolled(self) -> bool:
         return self.SELF_PATH.exists()
+
+    # ── Multi-Anchor Adaptive Profile (baseline + morning/sick/tired) ─────────
+    def _load_anchors(self):
+        """Load the multi-anchor bank (up to MAX_ANCHORS L2-normalized rows).
+        Backwards-compatible: falls back to the single youssef_voiceprint.npy."""
+        with self._lock:
+            if self._anchors is not None:
+                return self._anchors
+            anchors = None
+            if self.ANCHORS_PATH.exists():
+                try:
+                    anchors = np.load(self.ANCHORS_PATH).astype(np.float32)
+                except Exception:
+                    anchors = None
+            if anchors is None and self.REF_PATH.exists():
+                try:
+                    anchors = np.load(self.REF_PATH).astype(np.float32)
+                except Exception:
+                    anchors = None
+            if anchors is None:
+                return None
+            anchors = np.atleast_2d(anchors)
+            norms = np.linalg.norm(anchors, axis=1, keepdims=True)
+            anchors = anchors / (norms + 1e-9)
+            self._anchors = anchors
+            self._ref_emb = anchors[0]  # keep the single-ref cache fresh
+            return anchors
+
+    def _save_anchors_locked(self) -> None:
+        """Persist the anchor bank (caller MUST hold self._lock)."""
+        if self._anchors is None:
+            return
+        try:
+            np.save(self.ANCHORS_PATH, self._anchors)
+            np.save(self.REF_PATH, self._anchors[0])  # backwards-compatible single ref
+        except Exception:
+            pass
+
+    def _maybe_save_anchors(self) -> None:
+        """Throttled disk save (at most every 60s) so we never hammer the disk."""
+        now_t = time.monotonic()
+        if now_t - self._last_anchor_save < 60.0:
+            return
+        with self._lock:
+            if self._anchors is None:
+                return
+            self._save_anchors_locked()
+            self._last_anchor_save = now_t
+
+    def _adapt_anchor(self, idx: int, emb: np.ndarray, alpha: float = 0.05) -> None:
+        """Smoothly adapt the closest anchor toward the new embedding (alpha=0.05)."""
+        with self._lock:
+            if self._anchors is None or idx >= self._anchors.shape[0]:
+                return
+            a = self._anchors[idx]
+            updated = (1.0 - alpha) * a + alpha * emb
+            self._anchors[idx] = updated / (np.linalg.norm(updated) + 1e-9)
+
+    def append_anchor(self, emb: np.ndarray) -> None:
+        """Append a new (sick/morning/tired) anchor, keeping at most MAX_ANCHORS."""
+        e = np.asarray(emb, dtype=np.float32).ravel()
+        e = e / (np.linalg.norm(e) + 1e-9)
+        with self._lock:
+            cur = self._anchors
+            if cur is None:
+                cur = np.zeros((0, e.shape[0]), dtype=np.float32)
+            cur = np.atleast_2d(cur)
+            sims = (cur @ e) if cur.shape[0] else np.zeros(0)
+            if cur.shape[0] and float(sims.max()) > 0.98:
+                return  # already represented — skip the near-duplicate
+            if cur.shape[0] >= self.MAX_ANCHORS:
+                cur = np.vstack([cur[1:], e])  # drop the oldest, add the newest
+            else:
+                cur = np.vstack([cur, e])
+            self._anchors = cur
+            self._ref_emb = cur[0]
+            self._save_anchors_locked()
+            self._last_anchor_save = time.monotonic()
 
     def enroll_self(self, audio: np.ndarray, sr: int = 16000, note: str = "") -> dict:
         """Save JASPER's OWN voice as a NEGATIVE reference (anti-echo lock)."""
@@ -418,11 +504,15 @@ class VoiceBiometrics:
         return self._ref_emb
 
     def enroll(self, audio: np.ndarray, sr: int = 16000, note: str = "") -> dict:
-        """Enroll (or re-enroll) Youssef's voiceprint from a clean utterance."""
+        """Enroll (or re-enroll) Youssef's voiceprint from a clean utterance.
+        Seeds the multi-anchor bank with a single baseline anchor."""
         embedding = self._embed(audio, sr)
-        self._ref_emb = embedding  # keep in memory (hot verify path + online learning base)
-        self._ref_emb = embedding
+        embedding = embedding / (np.linalg.norm(embedding) + 1e-9)
+        with self._lock:
+            self._ref_emb = embedding
+            self._anchors = embedding.reshape(1, -1).astype(np.float32)
         np.save(self.REF_PATH, embedding)
+        np.save(self.ANCHORS_PATH, embedding.reshape(1, -1).astype(np.float32))
         self.META_PATH.write_text(json.dumps({
             "enrolled_at": time.time(),
             "sr": sr,
@@ -432,66 +522,89 @@ class VoiceBiometrics:
         return {"enrolled": True, "path": str(self.REF_PATH)}
 
     def verify(self, audio: np.ndarray, sr: int = 16000, auto_enroll: bool = True,
-               speech_ratio: Optional[float] = None) -> dict:
+               speech_ratio: Optional[float] = None,
+               owner_face_verified: bool = False) -> dict:
         """
-        Verify the speaker.
-        - If a voiceprint exists: cosine similarity vs threshold.
-        - If not: auto-enroll when the clip is clean speech (or when the caller
-          explicitly passes a pre-computed speech_ratio >= 0.5).
+        Multi-Anchor Adaptive speaker verification (Sick / Morning / Tired tolerant).
+
+        - max_sim = max cosine similarity against the anchor bank (up to 6).
+        - max_sim >= 0.45 → ACCEPT + smooth online adaptation (alpha=0.05, 60s save).
+        - 0.28 <= max_sim < 0.45 (soft zone) → ACCEPT ONLY if `owner_face_verified`
+          is True AND the clip is closer to the owner than to JASPER's own voice
+          (sim_self < max_sim); then adapt/append the new anchor automatically.
+        - Otherwise → REJECT (stranger / echo).
+        - JASPER's own voice / its echo (sim_self > 0.60 and > max_sim) NEVER passes.
         """
-        if False:
-            ref = self._get_enrolled_ref()
-            emb = self._embed(audio, sr)
-            sim = float(np.dot(emb, ref) / (np.linalg.norm(emb) * np.linalg.norm(ref) + 1e-9))
-            result = {
-                "verified": bool(sim >= self.threshold),
-                "enrolled": True,
-                "auto_enrolled": False,
-                "similarity": round(sim, 4),
-                "threshold": self.threshold,
-            }
-            # ── DOUBLE LOCK: JASPER's own voice / its echo must never pass ──
-            # A TRUE echo of JASPER is clearly closer to the self-voiceprint
-            # (sim_self > 0.60 AND closer than to the owner). Youssef's own
-            # voice may resemble JASPER's on short/tired clips — never reject
-            # the owner for that (his real range: 0.50–0.66).
-            self_ref = self._self_emb
-            if self_ref is None and self.is_self_enrolled():
-                self_ref = np.load(self.SELF_PATH)
-                self._self_emb = self_ref  # cache for the hot barge-in path
-            if self_ref is not None:
-                sim_self = float(np.dot(emb, self_ref) / (np.linalg.norm(emb) * np.linalg.norm(self_ref) + 1e-9))
-                result["sim_self"] = round(sim_self, 4)
-                if result["verified"] and sim_self > 0.60 and sim_self > sim:
-                    result["verified"] = False
-                    result["reason"] = "self_voice_or_echo"
-            if result["verified"]:
-                # ── ONLINE SELF-LEARNING: adapt in RAM, flush to disk at most every 60s ──
-                self.update_voiceprint_online(emb, alpha=0.05)
-                now_t = time.monotonic()
-                if now_t - getattr(self, "_last_ref_save", 0.0) > 60.0:
-                    try:
-                        np.save(self.REF_PATH, self._ref_emb)
-                        self._last_ref_save = now_t
-                    except Exception:
-                        pass
-                result["online_learned"] = True
+        anchors = self._load_anchors()
+        if anchors is None:
+            # ── No voiceprint yet → safe auto-enroll path ──
+            if not auto_enroll:
+                return {"verified": False, "enrolled": False, "auto_enrolled": False,
+                        "reason": "not_enrolled"}
+            if len(audio) < int(sr * self.min_enroll_sec):
+                return {"verified": False, "enrolled": False, "auto_enrolled": False,
+                        "reason": "clip_too_short_to_enroll"}
+            if speech_ratio is not None and speech_ratio < 0.5:
+                return {"verified": False, "enrolled": False, "auto_enrolled": False,
+                        "reason": "not_clean_speech"}
+            self.enroll(audio, sr, note="auto-enroll (first clean utterance)")
+            return {"verified": True, "enrolled": True, "auto_enrolled": True,
+                    "similarity": 1.0, "threshold": self.ACCEPT_SIM}
+
+        emb = self._embed(audio, sr)
+        emb = emb / (np.linalg.norm(emb) + 1e-9)
+        sims = anchors @ emb
+        max_sim = float(sims.max())
+        best_idx = int(sims.argmax())
+
+        result = {
+            "verified": False,
+            "enrolled": True,
+            "auto_enrolled": False,
+            "similarity": round(max_sim, 4),
+            "threshold": self.ACCEPT_SIM,
+            "max_sim": round(max_sim, 4),
+        }
+
+        # ── DOUBLE LOCK: JASPER's own voice / its echo must never pass ──
+        sim_self = None
+        self_ref = self._self_emb
+        if self_ref is None and self.is_self_enrolled():
+            self_ref = np.load(self.SELF_PATH)
+            self._self_emb = self_ref  # cache for the hot barge-in path
+        if self_ref is not None:
+            sim_self = float(np.dot(emb, self_ref) / (np.linalg.norm(emb) * np.linalg.norm(self_ref) + 1e-9))
+            result["sim_self"] = round(sim_self, 4)
+            if sim_self > 0.60 and sim_self > max_sim:
+                result["reason"] = "self_voice_or_echo"
+                return result
+
+        # ── HARD ACCEPT: max_sim >= 0.45 → accept + smooth adaptation ──
+        if max_sim >= self.ACCEPT_SIM:
+            result["verified"] = True
+            result["zone"] = "accept"
+            self._adapt_anchor(best_idx, emb, alpha=0.05)
+            self._maybe_save_anchors()
+            result["online_learned"] = True
             return result
 
-        # ── No voiceprint yet → safe auto-enroll path ──
-        return {"verified": True, "enrolled": False, "auto_enrolled": False, "disabled": True}
-        if not auto_enroll:
-            return {"verified": False, "enrolled": False, "auto_enrolled": False,
-                    "reason": "not_enrolled"}
-        if len(audio) < int(sr * self.min_enroll_sec):
-            return {"verified": False, "enrolled": False, "auto_enrolled": False,
-                    "reason": "clip_too_short_to_enroll"}
-        if speech_ratio is not None and speech_ratio < 0.5:
-            return {"verified": False, "enrolled": False, "auto_enrolled": False,
-                    "reason": "not_clean_speech"}
-        self.enroll(audio, sr, note="auto-enroll (first clean utterance)")
-        return {"verified": True, "enrolled": True, "auto_enrolled": True,
-                "similarity": 1.0, "threshold": self.threshold}
+        # ── CROSS-MODAL FACE-ASSISTED SOFT ZONE: 0.28 <= max_sim < 0.45 ──
+        if max_sim >= self.SOFT_ZONE_SIM:
+            if owner_face_verified and (sim_self is None or sim_self < max_sim):
+                result["verified"] = True
+                result["zone"] = "face_assisted_soft"
+                # adapt the closest anchor AND append the new (sick/morning) anchor
+                self._adapt_anchor(best_idx, emb, alpha=0.05)
+                self.append_anchor(emb)
+                result["online_learned"] = True
+                return result
+            result["zone"] = "soft_rejected"
+            result["reason"] = "soft_zone_not_face_verified"
+            return result
+
+        # ── REJECT: max_sim < 0.28 ──
+        result["reason"] = "stranger"
+        return result
 
 
 # ─── Wake Word Detection ──────────────────────────────────────────────────────
@@ -887,7 +1000,8 @@ class VoicePipeline:
         return {"stage": "transcribed", "success": True, "text": stt["text"],
                 "language": stt["language"], "biometrics": bio}
 
-    async def transcribe_bytes(self, audio: np.ndarray, auto_enroll: bool = True) -> dict:
+    async def transcribe_bytes(self, audio: np.ndarray, auto_enroll: bool = True,
+                               owner_face_verified: bool = False) -> dict:
         """
         Lightweight path for /api/stt: echo gate + voiceprint + STT.
 
@@ -896,6 +1010,9 @@ class VoicePipeline:
         - Gate CLOSED (JASPER speaking) + Youssef enrolled → ONLY his verified
           voice may pass (barge_in=True); stranger/echo → voice_rejected.
         - Gate CLOSED + NOT enrolled → safe HALF-DUPLEX (echo_gate_closed).
+
+        `owner_face_verified` enables the cross-modal face-assisted soft zone
+        (Sir's hoarse/sick/morning voice passes when his face is confirmed).
         """
         # ── VAD STABILITY: reject breaths / noise blips shorter than 350ms ──
         # (prevents fake "thinking" loops during silence)
@@ -908,7 +1025,8 @@ class VoicePipeline:
 
         if not gate["open"]:
             if self.lock_enabled and self.biometrics.is_enrolled():
-                bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
+                bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False,
+                                              owner_face_verified=owner_face_verified)
                 if not bio["verified"]:
                     self._log_rejection(bio)
                     return {"ok": False, "stage": "voice_rejected", "biometrics": bio}
@@ -918,7 +1036,8 @@ class VoicePipeline:
                 return {"ok": False, "stage": "echo_gate", **gate}
         else:
             if self.lock_enabled and self.biometrics.is_enrolled():
-                bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False)
+                bio = await asyncio.to_thread(self.biometrics.verify, audio, 16000, auto_enroll=False,
+                                              owner_face_verified=owner_face_verified)
                 if not bio["verified"]:
                     self._log_rejection(bio)
                     return {"ok": False, "stage": "voice_rejected", "biometrics": bio}

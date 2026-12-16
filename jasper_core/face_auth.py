@@ -32,6 +32,25 @@ class FaceAuth:
         self.threshold = threshold
         self._app = None
         self._lock = threading.Lock()
+        self._ref_cache = None  # in-memory L2-normalized faceprint (adapts online)
+        self._last_save = 0.0  # throttled disk-save timestamp (60s)
+        self._ADAPT_ALPHA = 0.05      # gentle online adaptation strength
+        self._ADAPT_SIM = 0.62        # adapt only when the owner is clearly verified
+        self._ADAPT_SAVE_INTERVAL = 60.0  # seconds between disk flushes
+
+    def _get_ref(self):
+        """Load the faceprint ONCE into RAM (L2-normalized) and keep it fresh."""
+        with self._lock:
+            if self._ref_cache is None:
+                if not FACEPRINT_PATH.exists():
+                    return None
+                try:
+                    ref = np.load(FACEPRINT_PATH).astype(np.float32)
+                except Exception:
+                    return None
+                ref = ref / (np.linalg.norm(ref) + 1e-9)
+                self._ref_cache = ref
+            return self._ref_cache
 
     def _load(self):
         with self._lock:
@@ -92,6 +111,9 @@ class FaceAuth:
         ref = np.mean(embs, axis=0).astype(np.float32)
         ref = ref / (np.linalg.norm(ref) + 1e-9)
         np.save(FACEPRINT_PATH, ref)
+        with self._lock:
+            self._ref_cache = ref
+            self._last_save = time.monotonic()
         FACE_META_PATH.write_text(json.dumps({
             "enrolled_at": time.time(),
             "frames_used": len(embs),
@@ -102,19 +124,37 @@ class FaceAuth:
         return {"enrolled": True, "frames_used": len(embs), "dim": int(ref.shape[0])}
 
     def verify(self, frame_b64: str) -> dict:
-        if not self.is_enrolled():
+        ref = self._get_ref()
+        if ref is None:
             return {"verified": False, "enrolled": False, "reason": "not_enrolled"}
         emb = self._embed_b64(frame_b64)
         if emb is None:
             return {"verified": False, "enrolled": True, "reason": "no_face_detected"}
-        ref = np.load(FACEPRINT_PATH)
         sim = float(np.dot(emb, ref) / (np.linalg.norm(emb) * np.linalg.norm(ref) + 1e-9))
-        return {
-            "verified": bool(sim >= self.threshold),
+        verified = bool(sim >= self.threshold)
+        result = {
+            "verified": verified,
             "enrolled": True,
             "similarity": round(sim, 4),
             "threshold": self.threshold,
         }
+        # ── Smooth online adaptation (morning lighting / glasses / tired face) ──
+        # When the owner is clearly verified (sim >= 0.62), gently nudge the
+        # stored faceprint toward the current embedding (alpha=0.05) and flush
+        # to disk at most every 60s so we never hammer the disk.
+        if verified and sim >= self._ADAPT_SIM:
+            with self._lock:
+                updated = (1.0 - self._ADAPT_ALPHA) * self._ref_cache + self._ADAPT_ALPHA * emb
+                self._ref_cache = updated / (np.linalg.norm(updated) + 1e-9)
+                now = time.monotonic()
+                if now - self._last_save >= self._ADAPT_SAVE_INTERVAL:
+                    try:
+                        np.save(FACEPRINT_PATH, self._ref_cache.astype(np.float32))
+                        self._last_save = now
+                        result["online_learned"] = True
+                    except Exception:
+                        pass
+        return result
 
 
 _face_auth: Optional[FaceAuth] = None

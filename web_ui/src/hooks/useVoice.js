@@ -767,7 +767,7 @@ async function handleUtteranceEnd(startTs, speechDuration = 0) {
       return;
     }
     const txt = (d.text || '').trim();
-    if (!txt) { useJasperStore.getState().setVoiceState('listening'); return; }
+    if (!txt) { useJasperStore.getState().setVoiceState('listening'); useJasperStore.getState().setLiveLine(''); return; }
     // ALWAYS display what was heard on the RIGHT HoloCard immediately!
     useJasperStore.getState().setHeardText(txt);
     await dispatchVoiceCommand(txt);
@@ -872,12 +872,8 @@ async function dispatchVoiceCommand(txt) {
     }
     return; // Stay sleeping silently
   }
-  // If awake, but neither addressed by name nor looking at screen → IGNORE (talking to someone else in the room!)
-  if (!addressedToJarvis) {
-    console.log('[JARVIS Gate] Ignored room chatter (not looking and name not called).');
-    useJasperStore.getState().setVoiceState('listening');
-    return;
-  }
+  // Gaze gate removed: JARVIS always listens when Youssef speaks.
+  useJasperStore.getState().setVoiceState('thinking');
 
   if (!st.isAwake) {
     if (st.cinemaPhase === 'rising' || st.cinemaPhase === 'bloom') {

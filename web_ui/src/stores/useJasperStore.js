@@ -83,6 +83,52 @@ if (typeof localStorage !== 'undefined' && !localStorage.getItem('jasper_en_v2')
 const initLang = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_lang')) || 'en';
 const initMood = (typeof localStorage !== 'undefined' && localStorage.getItem('jasper_mood')) || 'serious';
 applyTheme(initLang, initMood);
+
+// ─────────────────────────────────────────────────────────────────────────
+// LIVE NARRATIVES — every user-facing line is IMPROVISED by the server
+// (/api/react) and primed at boot. The canned strings remaining in this
+// file are ONLY offline last-resorts, used when the server is unreachable.
+// ─────────────────────────────────────────────────────────────────────────
+const liveLines = {}; // event → server-improvised line (primed at boot)
+
+async function reactLine(st, event, context = '', fallback = '') {
+  const { apiUrl, apiKey, mood, lang } = st;
+  if (!apiUrl) return fallback;
+  try {
+    const r = await fetch(`${apiUrl}/api/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-jasper-key': apiKey },
+      body: JSON.stringify({ event, context, mood: mood || 'serious', lang: lang || 'en' }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.text) return String(d.text).trim();
+    }
+  } catch {}
+  return fallback;
+}
+
+function liveLine(event, fallback) { return liveLines[event] || fallback; }
+
+async function primeLines() {
+  const st = useJasperStore.getState();
+  if (!st.apiUrl) return;
+  const events = {
+    boot: 'JASPER just woke up and is greeting his owner Youssef for the first time this session. One warm, natural British-English sentence, 8-14 words, address him as Sir.',
+    wake: 'JASPER is waking up and greeting Youssef. One warm natural British-English sentence, 8-12 words, address him as Sir.',
+    job_start: 'A command was just accepted and is executing on the L40S. One short, confident sentence.',
+    job_done: 'The task finished successfully. One short, professional sentence.',
+    job_pending: 'A long task is still running in the background on the L40S. One short sentence telling Youssef the results will appear when done.',
+    job_lost: 'The background job was lost because the server restarted. One short polite sentence telling Youssef he can resend the command if still needed.',
+    offline: 'The server is unreachable. One short sentence telling Youssef the local fallback is active and to reconnect the server.',
+    memory_saved: 'A memory was just saved to the vault. One short, warm sentence.',
+  };
+  for (const [ev, ctx] of Object.entries(events)) {
+    const line = await reactLine(st, ev, ctx, '');
+    if (line) liveLines[ev] = line;
+  }
+}
+
 let wsRef = null;
 let heardClearTimer = null;
 
@@ -96,9 +142,9 @@ function settleJobNotFound(set, get, jid, lang) {
   const cur = get().messages.find((m) => m.id === jid);
   const hasSteps = !!(cur && Array.isArray(cur.steps) && cur.steps.length > 0);
   const hasText = !!(cur && typeof cur.text === 'string' && cur.text.length > 0 && !/Executing on L40S/.test(cur.text));
-  const polite = lang === 'ar'
-    ? 'انقطع تتبع الجلسة أو تم تحديث السيرفر — أعد إرسال الأمر لو لسه محتاجه.'
-    : 'Session tracking was lost or the server was restarted — resend the command if you still need it.';
+  const polite = liveLine('job_lost', lang === 'ar'
+    ? 'انقطع تتبع الجلسة — أعد إرسال الأمر لو لسه محتاجه.'
+    : 'Session tracking was lost — resend the command if you still need it.');
   const finalText = (hasSteps || hasText) ? (cur?.text || polite) : polite;
   set((s) => {
     const rest = s.activeJobs.filter((j) => j.id !== jid);
@@ -213,11 +259,20 @@ export const useJasperStore = create((set, get) => ({
       }
     } catch {}
   },
-  messages: [{ role: 'assistant', text: 'At your service, Sir! J.A.S.P.E.R. is ready for your commands.', ts: 'LIVE' }],
+  messages: [],
+  // LIVE boot greeting — improvised by the server at boot, never canned.
+  bootGreeting: async () => {
+    const st = get();
+    if (st.messages.some((m) => m.role === 'assistant')) return;
+    const line = liveLines.boot || await reactLine(st, 'boot', '', 'Reactor online, Sir. Awaiting your command.');
+    set((s) => (s.messages.some((m) => m.role === 'assistant') ? {} : {
+      messages: [{ role: 'assistant', text: line, ts: new Date().toLocaleTimeString().slice(0, 5) }],
+    }));
+  },
   systemStats: { ram_pct: null, load_1m: null, gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null } },
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
-  sharedMemories: [{ id: 1, date: '2026-12-13', kind: 'milestone', text: 'NVIDIA L40S 48GB Active' }],
-  insideJokes: [{ id: 1, context: 'OOM', joke: 'Bye Kaggle T4, Hello L40S 46GB!' }],
+  sharedMemories: [],   // LIVE only — populated by addSharedMemory, no fake seed data
+  insideJokes: [],      // LIVE only — no canned jokes
   setLang: (lang) => { localStorage.setItem('jasper_lang', lang); applyTheme(lang, get().mood); set({ lang }); },
   toggleLang: () => get().setLang(get().lang === 'ar' ? 'en' : 'ar'),
   setMood: (mood, { auto = false, reason = null } = {}) => {
@@ -307,14 +362,9 @@ export const useJasperStore = create((set, get) => ({
     // afternoon 12–16, evening 17–21. The spoken greeting MUST match this.
     const tod = hr >= 22 || hr < 5 ? 'night' : hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening';
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    // Time-aware fallbacks — a wrong "Good morning" at night is impossible now.
-    const TOD_FALLBACK = {
-      morning: 'Good morning, Sir. Ready when you are.',
-      afternoon: 'Good afternoon, Sir. Ready when you are.',
-      evening: 'Good evening, Sir. Ready when you are.',
-      night: 'It is late, Sir. I am ready when you are.',
-    };
-    let chosenGreeting = TOD_FALLBACK[tod];
+    // OFFLINE last-resort only — the real greeting is always improvised by
+    // /api/react (which receives the true local time in its context).
+    let chosenGreeting = liveLine('wake', 'I am ready when you are, Sir.');
     const reactReq = st.apiUrl
       ? fetch(`${st.apiUrl}/api/react`, {
           method: 'POST',
@@ -380,7 +430,7 @@ export const useJasperStore = create((set, get) => ({
   triggerMoment: (type, text) => { set({ moment: { type, text } }); setTimeout(() => set({ moment: null }), 3500); },
   addSharedMemory: (text, kind = 'moment') => {
     set((s) => ({ sharedMemories: [{ id: Date.now(), date: new Date().toISOString().slice(0, 10), kind, text }, ...s.sharedMemories] }));
-    get().addToast('success', 'Memory saved!');
+    get().addToast('success', liveLine('memory_saved', 'Memory saved!'));
   },
   connectWs: () => {
     const { apiUrl } = get();
@@ -469,7 +519,7 @@ export const useJasperStore = create((set, get) => ({
     get().autoMood(message);
     set((s) => ({ messages: [...s.messages.slice(-20), { role: 'user', text: message, ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: true, reactorState: 'thinking', voiceState: 'thinking' }));
     if (!apiUrl) {
-      const fb = lang === 'ar' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u062d\u0644\u064a \u0645\u0641\u0639\u0644. \u0627\u0631\u0628\u0637 \u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u064a\u0631\u0641\u0631!' : 'Local fallback mode.';
+      const fb = liveLine('offline', lang === 'ar' ? '\u0627\u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u062d\u0644\u064a \u0645\u0641\u0639\u0644. \u0627\u0631\u0628\u0637 \u0631\u0627\u0628\u0637 \u0627\u0644\u0633\u064a\u0631\u0641\u0631!' : 'Local fallback mode — connect the server.');
       set((s) => ({ messages: [...s.messages, { role: 'assistant', text: fb, ts: 'LOCAL' }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return fb;
     }
@@ -480,7 +530,7 @@ export const useJasperStore = create((set, get) => ({
         const jid = d.job_id;
         // Track it as a live background job — chat & mic stay UNLOCKED while it runs
         get().upsertActiveJob({ id: jid, started_at: Date.now(), step_count: 0, last_tool: null, status: 'running' });
-        set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: '\u26a1 Executing on L40S...', steps: [], ts: 'LIVE' }] }));
+        set((s) => ({ messages: [...s.messages, { id: jid, role: 'assistant', text: liveLine('job_start', '\u26a1 Executing on L40S...'), steps: [], ts: 'LIVE' }] }));
         for (let i = 0; i < 100000; i++) {
           await new Promise((res) => setTimeout(res, 2000));
           const cur = get().messages.find((m) => m.id === jid);
@@ -494,7 +544,7 @@ export const useJasperStore = create((set, get) => ({
                 return settleJobNotFound(set, get, jid, lang);
               }
               if (jd.done) {
-                const finalReply = jd.reply || (lang === 'ar' ? 'تم التنفيذ بنجاح.' : 'Done.');
+                const finalReply = jd.reply || liveLine('job_done', lang === 'ar' ? 'تم التنفيذ بنجاح.' : 'Done.');
                 set((s) => {
                   const rest = s.activeJobs.filter((j) => j.id !== jid);
                   return {
@@ -514,7 +564,7 @@ export const useJasperStore = create((set, get) => ({
             }
           } catch {}
         }
-        const pendingMsg = lang === 'ar' ? 'المهمة ما زالت تعمل في الخلفية على L40S — راجع النتائج لاحقاً.' : 'Task is still running on L40S in the background.';
+        const pendingMsg = liveLine('job_pending', lang === 'ar' ? 'المهمة ما زالت تعمل في الخلفية على L40S.' : 'Task is still running on L40S in the background.');
         set((s) => ({ messages: s.messages.map((m) => m.id === jid ? { ...m, text: pendingMsg, ts: new Date().toLocaleTimeString().slice(0, 5) } : m), voiceState: 'idle' }));
         return pendingMsg;
       }
@@ -522,9 +572,18 @@ export const useJasperStore = create((set, get) => ({
       set((s) => ({ messages: [...s.messages, { role: 'assistant', text: reply, steps: d.steps || [], ts: new Date().toLocaleTimeString().slice(0, 5) }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return reply;
     } catch {
-      const err = lang === 'ar' ? 'Server unreachable.' : 'Server unreachable.';
+      const err = liveLine('offline', 'Server unreachable.');
       set((s) => ({ messages: [...s.messages, { role: 'assistant', text: err, ts: 'ERR' }], chatLoading: false, reactorState: 'idle', voiceState: 'idle' }));
       return err;
     }
   },
 }));
+
+// ── Boot: prime the LIVE narrative lines, then deliver the improvised greeting ──
+if (typeof window !== 'undefined') {
+  setTimeout(() => {
+    try {
+      primeLines().then(() => useJasperStore.getState().bootGreeting());
+    } catch {}
+  }, 400);
+}

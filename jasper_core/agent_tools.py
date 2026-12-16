@@ -481,6 +481,40 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             return f"Could not get a reply from Ollama ({last_err}).", steps
         tcs = msg.get("tool_calls") or []
         if not tcs:
+            content_low = (msg.get("content") or "").lower()
+            # If the model is narrating intentions instead of writing code, FORCE it to keep executing tools!
+            narrative_markers = ("writing ", "i will ", "now i ", "next i ", "let me ", "clean —", "writing the", "step ", "proceeding to")
+            is_narrating_future = any(nm in content_low for nm in narrative_markers)
+            
+            # Mission critical verification: did it actually write swarm.py?
+            swarm_file = ROOT / "jasper_core/swarm.py"
+            swarm_unwritten = (swarm_file.exists() and len(swarm_file.read_text(encoding="utf-8")) < 2500)
+            
+            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 15:
+                premature_nudges += 1
+                msgs.append(msg)
+                msgs.append({
+                    "role": "user",
+                    "content": "DO NOT STOP OR NARRATE! You just gave transitional text. You have NOT written the complete code yet. Execute `write_file` or `patch_file` on `jasper_core/swarm.py` right now and verify it with `lint_and_test`!"
+                })
+                continue
+            content_low = (msg.get("content") or "").lower()
+            # If the model is narrating intentions instead of writing code, FORCE it to keep executing tools!
+            narrative_markers = ("writing ", "i will ", "now i ", "next i ", "let me ", "clean —", "writing the", "step ", "proceeding to")
+            is_narrating_future = any(nm in content_low for nm in narrative_markers)
+            
+            # Mission critical verification: did it actually write swarm.py?
+            swarm_file = ROOT / "jasper_core/swarm.py"
+            swarm_unwritten = (swarm_file.exists() and len(swarm_file.read_text(encoding="utf-8")) < 2500)
+            
+            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 15:
+                premature_nudges += 1
+                msgs.append(msg)
+                msgs.append({
+                    "role": "user",
+                    "content": "DO NOT STOP OR NARRATE! You just gave transitional text. You have NOT written the complete code yet. Execute `write_file` or `patch_file` on `jasper_core/swarm.py` right now and verify it with `lint_and_test`!"
+                })
+                continue
             needs_deploy = ("build_and_deploy" in user_msg)
             txt_low = (msg.get("content") or "").lower()
             looks_unfinished = any(p in txt_low for p in ("now ", "next,", "next i", "i will ", "let me ", "remaining", "step 2", "step 3", "continuing"))
@@ -513,7 +547,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 res = exec_tool(tn, ta, think_state, cancel_event)
             if tn == "build_and_deploy" and "DEPLOYED EXIT=0" in res:
                 did_deploy = True
-            if tn in ("patch_file", "write_file", "build_and_deploy", "skill_and_tool_forge") or (tn == "run_shell" and not _is_read_shell(ta.get("cmd", ""))):
+            if tn in ("patch_file", "write_file") or (tn == "run_shell" and any(k in str(ta.get("cmd","")) for k in (">", "tee", "git commit", "pip install"))):
                 did_modify = True
             if tn not in ("list_files", "read_file", "search_in_code", "set_thinking_level", "memory_tool") and not (tn == "run_shell" and _is_read_shell(ta.get("cmd", ""))):
                 turn_read_only = False

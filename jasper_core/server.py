@@ -645,9 +645,9 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
             "stream": False,
             "think": False,
             "keep_alive": -1,
-            "options": {"num_predict": 85, "temperature": 0.7},
+            "options": {"num_ctx": 65536, "num_predict": 120, "temperature": 0.7},
         },
-        timeout=20,
+        timeout=60,
     )
     r.raise_for_status()
     return (r.json().get("message", {}).get("content") or "").strip() or None
@@ -738,7 +738,7 @@ async def chat(body: ChatReq, req: Request):
                 push_feed("chat", _msg[:45])
                 return {"ok": True, "reply": fast_reply, "steps": [], "fast": True}
         except Exception as _fe:
-            return {"ok": True, "reply": "At your service, Sir.", "steps": [], "fast": True}
+            raise _fe
 
     jid = str(uuid.uuid4())[:8]
     JOBS[jid] = {

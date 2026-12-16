@@ -1,7 +1,10 @@
 import os, json, time, signal, socket, shutil, base64, subprocess, urllib.request, requests
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
-from kaggle_secrets import UserSecretsClient
+try:
+    from kaggle_secrets import UserSecretsClient
+except ImportError:  # AWS L40S has no Kaggle runtime — GitHub sync degrades gracefully
+    UserSecretsClient = None
 from ddgs import DDGS
 from playwright.sync_api import sync_playwright
 
@@ -315,6 +318,8 @@ def write_core_file(filename: str, content: str) -> str:
     return f"تم تعديل jasper_core/{filename} على الفرع {branch}."
 
 def save_to_github(message="Update JASPER"):
+    if UserSecretsClient is None:
+        return "ERROR: kaggle_secrets غير متوفر على هذا السيرفر — لا يمكن الدفع لجيت هاب."
     token = UserSecretsClient().get_secret("GITHUB_TOKEN").strip()
     clean_url = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}.git"
     auth_url  = f"https://{GITHUB_USER}:{token}@github.com/{GITHUB_USER}/{GITHUB_REPO}.git"

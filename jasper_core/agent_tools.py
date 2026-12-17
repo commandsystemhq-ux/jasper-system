@@ -436,7 +436,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         t_gpu = _gpu_temp()
         if t_gpu is not None and t_gpu >= 90:
             if cb:
-                cb({"tool": "thermal_pause", "args": {"temp_c": t_gpu}, "result": f"L40S at {t_gpu}°C — cooling below 70°C..."})
+                cb({"tool": "thermal_pause", "args": {"temp_c": t_gpu}, "result": f"L40S at {t_gpu}°C (>=90°C) — cooling until <=70°C..."})
             cool_start = time.time()
             while not _cancelled() and (time.time() - cool_start) < 600:
                 time.sleep(5)

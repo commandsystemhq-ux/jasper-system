@@ -59,7 +59,28 @@ export default function HologramWorkshop() {
       const cur = useJasperStore.getState().visionActive;
       prevVisionRef.current = cur;
       if (!cur) setVisionActive(true);
-      return () => {
+  
+  // WebSocket live hot-reload for parametric CAD updates
+  useEffect(() => {
+    const ws = useJasperStore.getState().wsRef;
+    if (!ws) return;
+    const handleMsg = (e) => {
+      try {
+        const d = JSON.parse(e.data);
+        if (d.type === 'cad_updated' && engineRef.current) {
+          const { apiUrl, apiKey, addToast } = useJasperStore.getState();
+          const dl = `${apiUrl}/api/workspace/models/download?path=${encodeURIComponent(d.asset)}`;
+          engineRef.current.loadSTL(dl, d.asset).then(() => {
+            addToast('success', lang === 'ar' ? `تم تحديث المجسم حيّاً: ${d.asset}` : `Live CAD updated: ${d.asset}`);
+          }).catch(() => {});
+        }
+      } catch {}
+    };
+    ws.addEventListener('message', handleMsg);
+    return () => { ws.removeEventListener('message', handleMsg); };
+  }, [lang]);
+
+    return () => {
         if (prevVisionRef.current === false) {
           useJasperStore.getState().setVisionActive(false);
         }

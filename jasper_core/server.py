@@ -1225,3 +1225,39 @@ def audition_british_file(filename: str):
         raise HTTPException(404, "File not found")
     media = "audio/mpeg" if safe.endswith(".mp3") else "audio/wav"
     return FileResponse(str(target), media_type=media)
+
+
+# ─── PARAMETRIC LIVE CAD COPILOT (Fusion-Killer Engine) ──────────────────────
+class CadModifyReq(BaseModel):
+    asset: str = "titan_gauntlet.stl"
+    parameters: dict = {}
+
+@app.post("/api/cad/modify")
+async def modify_cad_live(body: CadModifyReq, req: Request):
+    check_auth(req)
+    try:
+        import sys
+        sys.path.insert(0, str(ROOT / "tools_custom"))
+        import forge_titan_cad as forge
+        
+        asset = body.asset
+        params = body.parameters
+        
+        # Build parametric geometry based on user adjustments
+        if "gauntlet" in asset.lower():
+            solid = forge.build_gauntlet_parametric(params)
+        elif "helmet" in asset.lower():
+            solid = forge.build_helmet_parametric(params)
+        else:
+            solid = forge.build_reactor_parametric(params)
+            
+        path = os.path.join(forge.WORKSPACE, asset)
+        forge.export_asset(asset, solid)
+        
+        # Broadcast live update to all connected 3D workspaces via WebSocket
+        await broadcast({"type": "cad_updated", "asset": asset, "params": params})
+        return {"ok": True, "asset": asset, "message": "CAD successfully modified and hot-reloaded live, Sir."}
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(500, f"Live CAD modification failed: {str(e)}")

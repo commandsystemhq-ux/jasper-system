@@ -493,7 +493,12 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             except Exception as ex:
                 last_err = str(ex)
         if not msg:
-            return f"Could not get a reply from Ollama ({last_err}).", steps
+            # ── SELF-HEALING RECOVERY: Never crash on empty reply! Nudge the model forward ──
+            if premature_nudges < 15:
+                premature_nudges += 1
+                msgs.append({"role": "user", "content": "You returned an empty response. You are in the middle of executing a critical engineering mission. DO NOT STOP. Review your latest tool output and call the NEXT tool immediately!"})
+                continue
+            return "Task stopped after multiple empty replies, Sir.", steps
         tcs = msg.get("tool_calls") or []
         if not tcs:
             content_low = (msg.get("content") or "").lower()

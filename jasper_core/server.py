@@ -3,6 +3,13 @@ from pathlib import Path
 from datetime import datetime
 from typing import Optional
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+adapter = HTTPAdapter(max_retries=Retry(total=3, backoff_factor=1))
+http = requests.Session()
+http.mount('http://', adapter)
+http.mount('https://', adapter)
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
@@ -84,7 +91,7 @@ def react_line(event: str, context: str = "", mood: str = "friend", lang: str = 
         }
         for attempt in range(2):
             try:
-                resp = requests.post(OLLAMA_URL, json=payload, timeout=15 if attempt == 0 else 25)
+                resp = http.post(OLLAMA_URL, json=payload, timeout=120 if attempt == 0 else 25)
                 if resp.status_code == 200:
                     t = (resp.json().get("message", {}).get("content") or "").strip().strip('"')
                     if t:
@@ -663,20 +670,25 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     sys_prompt += f"\nThe current real local time is {now_live}. If Youssef asks for the time, date, or day, answer with this exact time naturally."
     sys_prompt += "\nDOCTRINE: You are an autonomous cognitive operating system on an L40S GPU. NEVER say 'I cannot do that' or 'I lack this capability'. If Sir asks for a tool, simulator, live data, or capability you currently lack, NEVER pretend you have it or execute it. Reply concisely in British English: 'I do not currently possess an integrated instrument for that, Sir. However, I can research and compare the strongest 100% free local open-source tools and forge it for you right now. Shall I proceed?'"
     msgs = [{"role": "system", "content": sys_prompt}] + history + [{"role": "user", "content": message}]
-    r = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": MODEL_NAME,
-            "messages": msgs,
-            "stream": False,
-            "think": False,
-            "keep_alive": -1,
-            "options": {"num_ctx": 65536, "num_predict": num_predict, "temperature": 0.7},
-        },
-        timeout=60,
-    )
-    r.raise_for_status()
-    return (r.json().get("message", {}).get("content") or "").strip() or None
+    reply_txt = ""
+    for attempt_temp in (0.55, 0.35):
+        r = http.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL_NAME,
+                "messages": msgs,
+                "stream": False,
+                "think": False,
+                "keep_alive": -1,
+                "options": {"num_ctx": 32768, "num_predict": num_predict, "temperature": attempt_temp},
+            },
+            timeout=60,
+        )
+        r.raise_for_status()
+        reply_txt = (r.json().get("message", {}).get("content") or "").strip()
+        if len(reply_txt) >= 4:
+            break
+    return reply_txt or None
 
 @app.on_event("startup")
 async def _startup_prewarm():
@@ -685,10 +697,10 @@ async def _startup_prewarm():
     stall up to its timeout). Ollama now pins in a PARALLEL thread."""
     def _ollama_pin():
         try:
-            requests.post(
+            http.post(
                 OLLAMA_URL,
                 json={"model": MODEL_NAME, "messages": [{"role": "user", "content": "hi"}],
-                      "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 1}},
+                      "stream": False, "think": False, "keep_alive": -1, "options": {"num_ctx": 32768, "num_predict": 1}},
                 timeout=30,
             )
             print("[Prewarm] Ollama jasper-brain pinned (keep_alive=-1)", flush=True)

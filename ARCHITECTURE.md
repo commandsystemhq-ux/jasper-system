@@ -1,0 +1,174 @@
+# J.A.S.P.E.R. — Sovereign Architectural Ledger
+
+> **Living record** of the J.A.S.P.E.R. system architecture and every forged tool,
+> skill, and structural change. This file is the single source of truth for *what
+> the system is* and *what has been built into it*. The `## Automated Forging
+> History` section at the bottom is appended to **automatically** by the
+> `sync_architecture_ledger()` hook in `jasper_core/agent_tools.py` — every
+> `write_file`, `patch_file`, `save_skill`, and `create_custom_tool` is recorded
+> here with a timestamp, newest-first.
+
+_Last verified: 2026-12-17 · Python 3.12.3 · `jasper-api.service` active_
+
+---
+
+## 1. Hardware & Runtime Platform
+
+| Component | Specification |
+|---|---|
+| **Cloud host** | AWS EC2 (single-node) |
+| **Accelerator** | NVIDIA **L40S** — **46 GB** VRAM (46068 MiB), Ada Lovelace |
+| **GPU driver** | NVIDIA 580.196.07 |
+| **CUDA** | **13.0** (driver-reported runtime) |
+| **Python** | 3.12.3 (`.venv` virtualenv) |
+| **OS / authority** | Ubuntu, full root/sudo via `run_shell` |
+| **Service** | `jasper-api.service` (systemd, FastAPI) — **active** |
+
+The L40S is the single inference + simulation engine for the entire stack: LLM
+reasoning, TTS, STT, and every physics/CAD solver run locally on this one GPU.
+There are **no paid APIs and no external model tokens** — the whole system is
+100% local and sovereign.
+
+---
+
+## 2. Inference Stack (100% Local)
+
+### 2.1 Reasoning brain — Ollama / Qwen3.8-27B
+- **Model:** `jasper-brain:latest` (pinned), parent `qwen3.8:27b`, **27.3B**
+  params, **Q4_K_M** GGUF, `llamacpp` runner.
+- **Context:** pinned at **64K** (`num_ctx = 65536`) in `jasper_core/server.py`.
+- **Capabilities:** completion, vision, tools, thinking.
+- **Throughput:** ~**49–78 tok/s** on the L40S (100% GPU, no CPU offload).
+- **Voice token scaling:** quick small-talk → ~90 tokens (sub-second); deep
+  engineering missions → ~450 tokens, with a two-temperature retry ladder
+  (0.55 → 0.35) for reliability.
+
+### 2.2 Voice — British JARVIS blend
+- **TTS:** **Kokoro-82M** British JARVIS blend, CUDA-local (no network).
+- **STT:** **Systran / faster-distil-whisper-large-v3** (local, low-latency).
+- **Pipeline:** `jasper_core/voice_pipeline.py`, `voice_engine.py`,
+  `stt_qwencleo.py`; Silero VAD (`voice/silero_vad.jit`) for endpointing.
+
+---
+
+## 3. Core Modules (`jasper_core/`)
+
+### 3.1 Streaming agent loop — `agent_tools.py`
+`run_agent_chat(...)` is the heart of the system: a **streaming tool-calling
+loop** (up to 180 steps) that:
+- streams each assistant turn to the UI via `on_step` / `progress_cb`,
+- supports **live cancellation** (`cancel_event`) for long-running tools,
+- trims oversized tool outputs to keep the 64K window healthy,
+- and self-nudges on empty responses or token-limit truncation so a mission is
+  never silently abandoned.
+
+### 3.2 Mission Verification Gate — `agent_tools.py`
+`_missing_mission_checks(user_msg, steps, did_modify, did_deploy)` **deterministically
+verifies** that every item Sir explicitly requested actually ran and succeeded
+(e.g. a requested `pytest` must show `passed`/`EXIT=0`; a requested deploy must
+have committed). If a requested item is missing, the loop injects a
+**MISSION VERIFICATION GATE FAILED** nudge and forces the agent to finish the
+work before it may reply. This is the anti-"I'll do it later" backstop.
+
+### 3.3 Thermal Guard (≥90 °C / ≤70 °C) — `agent_tools.py`
+Before each step the L40S temperature is polled via `nvidia-smi`. If
+**`temp_c >= 90`**, the loop **pauses smoothly** and polls until the card cools
+to **`<= 70 °C`** (bounded to 600 s) before resuming — protecting the GPU during
+long multi-physics + inference bursts.
+
+### 3.4 Background Watchdog Guardian — `server.py`
+- **Active-job persistence:** the currently running background job is persisted
+  so a restart can **resume** it (up to 2 resume attempts).
+- **Startup recovery:** `_guardian_startup_recovery()` wakes after prewarm and
+  resumes any interrupted job — but **never** a job Sir cancelled.
+- **Auto-wake:** the Guardian can proactively wake J.A.R.V.I.S. when a mission
+  is detected as stalled (up to 3 wake attempts).
+
+### 3.5 Multi-physics & CAD
+- **`omni_solver_matrix.py`** — the **Sovereign Omni-Solver Matrix**: a
+  plug-and-play master architecture that interfaces, orchestrates, and
+  cross-validates any simulator. Six domains, each cross-validated against a
+  closed-form reference and gated by a **Semantic Entropy hallucination guard**:
+  `cad_open_cascade`, `arc_reactor_thermal`, `structural_fem`, `cfd_flow`,
+  `multibody_dynamics` (MuJoCo), `circuit_spice` (MNA). **10/10 passing.**
+- **`titan_master_spec.py`** — the **L0–L6 Mastery Framework** (see §5).
+- **`titan_unified_simulator.py`**, **`titan_training_engine.py`** — unified
+  multi-physics simulation + training.
+- **`cad_assembly.py`**, **`engineering_lab.py`**, **`generative_lab.py`** —
+  CadQuery/Blender/Trimesh CAD forge and engineering lab.
+
+### 3.6 Safety, memory & autonomy
+- **`hallucination_guard.py`** — Semantic Entropy truth gate.
+- **`security_harness.py`**, **`red_team.py`**, **`db_security_matrix.py`**,
+  **`security_rag.py`** — OWASP/Bandit/red-team security stack.
+- **`deep_memory.py`**, **`project_graph.py`**, **`dreaming.py`**,
+  **`night_shift.py`** — ChromaDB deep memory, project graph, and autonomous
+  night-shift auditing.
+- **`swarm.py`** — multi-agent Swarm (Researcher + Architect + Security Auditor).
+- **`skill_manager.py`**, **`dynamic_tools.py`** — the Skill/Tool Forge.
+- **`face_auth.py`**, **`legendary_gate.py`**, **`proactive.py`**,
+  **`self_upgrade.py`** — identity, gating, proactivity, self-improvement.
+
+---
+
+## 4. Custom Tools (`tools_custom/`)
+
+Permanent, forge-verified Python wrappers registered into the agent's tool map
+via `dynamic_tools.load_all_custom_tools(...)`. Current registry:
+
+| Tool | Purpose |
+|---|---|
+| `get_current_location` | Public IP → coordinates (ip-api / ipinfo fallback) → reverse-geocoded address via geopy. |
+| `calc_kinetic_energy` | Kinetic energy `E = ½ m v²` (Joules). |
+| `forge_titan_cad` | CadQuery high-detail multi-part `.stl` forge into `workspace/`. |
+| `gen_british_audition` / `gen_jarvis_authentic` | British JARVIS TTS audition generation. |
+| `pure_local_jarvis` | Fully-local JARVIS voice pipeline. |
+| `add_british_route`, `fix_stt_and_ui`, `fix_indent`, `turbo_upgrade`, `update_audition_html` | One-off surgical system utilities. |
+
+New tools are added by `skill_and_tool_forge(action="create_custom_tool")`,
+which writes the wrapper, registers it, **and** auto-logs it to this ledger.
+
+---
+
+## 5. L0–L6 Mastery Framework (`titan_master_spec.py`)
+
+A codified ladder of engineering mastery, each level gated by a measurable
+criterion before the next is unlocked:
+
+| Level | Meaning | Gate |
+|---|---|---|
+| **L0** | API knowledge — correctly drive the engine's API | smoke test passes |
+| **L1** | Verified analytic reproduction — match a closed-form benchmark | all L1 drills pass |
+| **L2** | Parametric optimization — best-of-N finds the known optimum | optimum relative error ≤ bound |
+| **L3** | Multi-physics coupling — coupled fields within tolerance | coupled relative error ≤ bound |
+| **L4** | Subsystem co-simulation — two subsystems co-simulated | co-sim relative error ≤ bound |
+| **L5** | Digital twin — model tracks a reference state over time | twin relative error ≤ bound |
+| **L6** | Manufacturing tolerances & GD&T — stack-up + safety margin | stack-up within tolerance |
+
+The Omni-Solver Matrix is the proving ground for L1–L4: every domain must
+cross-validate against a closed-form reference within tolerance before it is
+counted as mastered.
+
+---
+
+## 6. Deployment & Operations
+
+- **UI:** React + Vite in `web_ui/` (clean Arabic RTL, no fake sample data).
+- **Build/deploy:** `build_and_deploy` runs `npm run build` in `web_ui`, then
+  `git commit` + `git push origin main`.
+- **Service restart:** always scheduled **asynchronously**
+  (`nohup bash -c "sleep 2 && sudo systemctl restart jasper-api.service" >/dev/null 2>&1 &`)
+  so a running agent job is never killed mid-reply.
+- **CAD workspace:** high-detail `.stl` assets are exported directly into
+  `/home/ubuntu/jasper/workspace/` so the 3D Workspace loads them live.
+
+---
+
+## Automated Forging History
+
+> Auto-appended by `sync_architecture_ledger()` — newest first. Do not hand-edit
+> the ordering; the hook inserts each entry immediately below this header.
+
+- `2026-12-17 21:49:00` — **omni_solver_matrix**: calibrated `multibody_dynamics` (gravity convention corrected to match MuJoCo geometry, <3e-8 rel err over 200 random states) and `circuit_spice` (Crank-Nicolson MNA replaced with RK4, <2e-7 rel err) → **10/10 passed**.
+- `2026-12-17 21:49:00` — **agent_tools**: forged `sync_architecture_ledger(action_desc, tool_name)` auto-ledger hook and wired it into `write_file`, `patch_file`, and `skill_and_tool_forge` (`save_skill` + `create_custom_tool`).
+- `2026-12-17 21:49:00` — **ARCHITECTURE.md**: created the Sovereign Architectural Ledger at the repository root.

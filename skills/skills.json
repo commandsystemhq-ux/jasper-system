@@ -5,5 +5,12 @@
     "description": "Professional async Sliding Window Rate Limiter for FastAPI with asyncio.Lock safety, background memory sweeper, and HTTP 429 + Retry-After header.",
     "created_at": "2026-12-11T14:15:56.572193+00:00",
     "updated_at": "2026-12-11T14:15:56.572212+00:00"
+  },
+  "_hook_selftest_skill": {
+    "name": "_hook_selftest_skill",
+    "code": "def f(): return 1",
+    "description": "selftest skill",
+    "created_at": "2026-12-17T21:49:19.451019+00:00",
+    "updated_at": "2026-12-17T21:49:19.451027+00:00"
   }
 }

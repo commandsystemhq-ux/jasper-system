@@ -1,8 +1,8 @@
 {
   "meta": {
     "directive": "SOVEREIGN OMNI-SOLVER TITAN DIRECTIVE",
-    "generated_utc": "2026-12-17T20:43:53Z",
-    "runtime_s": 3.5,
+    "generated_utc": "2026-12-17T21:51:31Z",
+    "runtime_s": 1.65,
     "engines": {
       "numpy": "2.5.5",
       "scipy": "1.18.1",
@@ -91,6 +91,7 @@
       "cad_open_cascade",
       "cfd_flow",
       "circuit_spice",
+      "incomplete",
       "multibody_dynamics",
       "structural_fem"
     ]
@@ -498,26 +499,26 @@
       "domain": "multibody",
       "method": "MuJoCo forward dynamics vs closed-form M(q)^-1 (tau - g(q))",
       "simulated": 321.23783946648575,
-      "ground_truth": 284.3626923178438,
-      "relative_error": 0.12967645948233275,
+      "ground_truth": 321.2378439676184,
+      "relative_error": 1.40118380668018e-08,
       "tolerance": 0.0001,
-      "passed": false,
-      "confidence": "low",
-      "semantic_entropy": 1.0,
-      "low_confidence_warning": true,
-      "iterations": 4,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 0.000140118380668018,
+      "low_confidence_warning": false,
+      "iterations": 1,
       "evidence": {
         "qacc_mujoco": [
           111.52082358168846,
           -321.23783946648575
         ],
         "qacc_analytic": [
-          104.4708784358274,
-          -284.3626923178438
+          111.52082458207255,
+          -321.2378439676184
         ],
         "static_gravity_torque_Nm": [
-          -11.013186669931489,
-          -2.8115552874966583
+          -9.314431870273506,
+          -0.8697159682043225
         ],
         "state": {
           "q1": 0.8,
@@ -534,13 +535,13 @@
           -321.23783946648575
         ],
         "qacc_analytic": [
-          104.4708784358274,
-          -284.3626923178438
+          111.52082458207255,
+          -321.2378439676184
         ],
-        "relative_error": 0.12967645948233275,
+        "relative_error": 1.40118380668018e-08,
         "static_gravity_torque_Nm": [
-          -11.013186669931489,
-          -2.8115552874966583
+          -9.314431870273506,
+          -0.8697159682043225
         ],
         "state": {
           "q1": 0.8,
@@ -555,23 +556,23 @@
     {
       "plugin": "circuit_spice",
       "domain": "circuit",
-      "method": "MNA Crank-Nicolson transient vs closed-form underdamped RLC",
-      "simulated": 0.0001405539166327184,
+      "method": "MNA RK4 transient vs closed-form underdamped RLC",
+      "simulated": -1.1391759232230666e-06,
       "ground_truth": -1.1391802088251617e-06,
-      "relative_error": 1.7086944832209683,
+      "relative_error": 1.9879528975815216e-07,
       "tolerance": 0.001,
-      "passed": false,
-      "confidence": "low",
-      "semantic_entropy": 1.0,
-      "low_confidence_warning": true,
-      "iterations": 4,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 0.00019879528975815216,
+      "low_confidence_warning": false,
+      "iterations": 1,
       "evidence": {
-        "i_peak_A": 0.03080729358384626,
-        "arc_energy_J_numeric": 9.411547998252865e-05,
+        "i_peak_A": 0.03085417495534243,
+        "arc_energy_J_numeric": 5.000000128396462e-05,
         "arc_energy_J_analytic": 4.9999999999999996e-05,
-        "arc_energy_rel_error": 0.8823095996505731,
-        "n_steps": 160000,
-        "dt": 1.25e-06,
+        "arc_energy_rel_error": 2.5679292541122212e-08,
+        "n_steps": 20000,
+        "dt": 1e-05,
         "params": {
           "V0": 10.0,
           "R": 10.0,
@@ -580,15 +581,15 @@
         }
       },
       "extracted": {
-        "i_peak_A": 0.03080729358384626,
-        "i_end_A": 0.0001405539166327184,
+        "i_peak_A": 0.03085417495534243,
+        "i_end_A": -1.1391759232230666e-06,
         "i_end_analytic_A": -1.1391802088251617e-06,
-        "relative_error": 1.7086944832209683,
-        "arc_energy_J_numeric": 9.411547998252865e-05,
+        "relative_error": 1.9879528975815216e-07,
+        "arc_energy_J_numeric": 5.000000128396462e-05,
         "arc_energy_J_analytic": 4.9999999999999996e-05,
-        "arc_energy_rel_error": 0.8823095996505731,
-        "n_steps": 160000,
-        "dt": 1.25e-06,
+        "arc_energy_rel_error": 2.5679292541122212e-08,
+        "n_steps": 20000,
+        "dt": 1e-05,
         "params": {
           "V0": 10.0,
           "R": 10.0,
@@ -696,29 +697,26 @@
         -321.23783946648575
       ],
       "qacc_analytic": [
-        104.4708784358274,
-        -284.3626923178438
+        111.52082458207255,
+        -321.2378439676184
       ],
       "static_gravity_torque_Nm": [
-        -11.013186669931489,
-        -2.8115552874966583
+        -9.314431870273506,
+        -0.8697159682043225
       ]
     },
     "arc_reactor_power_loop": {
-      "i_peak_A": 0.03080729358384626,
-      "arc_energy_J_numeric": 9.411547998252865e-05,
+      "i_peak_A": 0.03085417495534243,
+      "arc_energy_J_numeric": 5.000000128396462e-05,
       "arc_energy_J_analytic": 4.9999999999999996e-05,
-      "arc_energy_rel_error": 0.8823095996505731
+      "arc_energy_rel_error": 2.5679292541122212e-08
     }
   },
   "overall": {
     "total_simulations": 10,
-    "passed": 8,
-    "failed": 2,
-    "all_passed": false,
-    "low_confidence_warnings": [
-      "multibody_dynamics",
-      "circuit_spice"
-    ]
+    "passed": 10,
+    "failed": 0,
+    "all_passed": true,
+    "low_confidence_warnings": []
   }
 }

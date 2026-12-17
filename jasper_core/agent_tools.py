@@ -61,6 +61,86 @@ SYS_PROMPT = (
 
 def _p(rel): return (Path(rel) if str(rel).startswith("/") else (ROOT / (rel or "").lstrip("/"))).resolve()
 
+# ─────────────────────────────────────────────────────────────────────────────
+# SOVEREIGN ARCHITECTURAL LEDGER — auto-sync hook
+# Every architectural change (write_file / patch_file) and every forged
+# skill / custom tool is automatically recorded under the
+# `## Automated Forging History` section of ARCHITECTURE.md.  The section is
+# created if absent, entries are newest-first, and self-logging is skipped
+# when the file being edited IS the ledger itself (no recursion / noise).
+# ─────────────────────────────────────────────────────────────────────────────
+_ARCH_LEDGER = (ROOT / "ARCHITECTURE.md").resolve()
+_LEDGER_SECTION = "## Automated Forging History"
+_ledger_lock = threading.Lock()
+
+
+def _is_arch_ledger(path_str) -> bool:
+    """True if the given path resolves to the ARCHITECTURE.md ledger itself."""
+    try:
+        return _p(path_str).resolve() == _ARCH_LEDGER
+    except Exception:
+        return False
+
+
+def sync_architecture_ledger(action_desc, tool_name) -> bool:
+    """Append a timestamped entry under `## Automated Forging History` in
+    ARCHITECTURE.md (creating the section if absent).
+
+    * Newest-first: the entry is inserted immediately after the section header
+      so the ledger always reads as a tidy, most-recent-on-top changelog.
+    * Self-logging guard: callers must skip this when editing ARCHITECTURE.md
+      itself (see `_is_arch_ledger`) to avoid recursive / noisy entries.
+    * Thread-safe (guarded by a module-level lock) and fully non-fatal — any
+      I/O error is swallowed so a ledger hiccup can never break a tool call.
+
+    Returns True if a ledger entry was written, False if skipped/failed.
+    """
+    try:
+        action_desc = (action_desc or "").strip()
+        if not action_desc:
+            return False
+        tool_name = (tool_name or "agent").strip() or "agent"
+        with _ledger_lock:
+            if _ARCH_LEDGER.exists():
+                text = _ARCH_LEDGER.read_text(encoding="utf-8")
+            else:
+                text = ("# J.A.S.P.E.R. — Sovereign Architectural Ledger\n\n"
+                        "Living record of the system architecture and every "
+                        "forged tool, skill, and structural change.\n\n")
+            if _LEDGER_SECTION not in text:
+                text = text.rstrip() + "\n\n" + _LEDGER_SECTION + "\n\n"
+            ts = time.strftime("%Y-%m-%d %H:%M:%S")
+            entry = f"- `{ts}` — **{tool_name}**: {action_desc}\n"
+            lines = text.splitlines(keepends=True)
+            # Locate the section header, then the explanatory blockquote note
+            # ("> Auto-appended ...") that may sit one or more blank lines below
+            # it.  Insert the new entry immediately AFTER the note (or after the
+            # header if there is no note), so the ledger always reads:
+            #   header / note / newest-entry / ... / oldest-entry
+            out, inserted = [], False
+            header_idx = next((i for i, ln in enumerate(lines) if ln.strip() == _LEDGER_SECTION), None)
+            if header_idx is None:
+                out = lines + [entry]
+            else:
+                note_idx = None
+                for j in range(header_idx + 1, len(lines)):
+                    if lines[j].strip() == "":
+                        continue
+                    if lines[j].lstrip().startswith(">"):
+                        note_idx = j
+                        # advance to the last consecutive blockquote line
+                        while (note_idx + 1 < len(lines)
+                               and lines[note_idx + 1].lstrip().startswith(">")):
+                            note_idx += 1
+                    break
+                insert_at = (note_idx + 1) if note_idx is not None else (header_idx + 1)
+                out = lines[:insert_at] + [entry] + lines[insert_at:]
+            _ARCH_LEDGER.write_text("".join(out), encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
 def _pick_initial_think(msg: str) -> str:
     m = (msg or "").lower()
     if len(m) < 55 and not any(w in m for w in ("فحص", "افحص", "شغل", "عدّل", "عدل", "بناء", "صلح", "check", "fix", "run", "read", "edit", "build", "deploy", "simulat", "forge", "install", "research", "design", "suit", "cad")):
@@ -146,10 +226,14 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             p = _p(args["path"]); t = p.read_text(encoding="utf-8")
             if args["old_text"] not in t: return f"ERROR: old_text not found in {args['path']}"
             p.write_text(t.replace(args["old_text"], args["new_text"], 1), encoding="utf-8")
+            if not _is_arch_ledger(args["path"]):
+                sync_architecture_ledger(f"patch_file → {args['path']}", "patch_file")
             return f"PATCHED OK: {args['path']}"
         if name == "write_file":
             p = _p(args["path"]); p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(args["content"], encoding="utf-8")
+            if not _is_arch_ledger(args["path"]):
+                sync_architecture_ledger(f"write_file → {args['path']}", "write_file")
             return f"WRITTEN OK: {args['path']}"
         if name == "lint_and_test":
             tgt = args.get("target", "web_ui")
@@ -262,7 +346,12 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 return f"Skills: {list_skills()}\nCustomTools: {list_custom_tools()}"
             if act == "save_skill":
                 from jasper_core.skill_manager import save_skill
-                return json.dumps(save_skill(args["name"], args.get("code", ""), args.get("description", "")), ensure_ascii=False)
+                res = json.dumps(save_skill(args["name"], args.get("code", ""), args.get("description", "")), ensure_ascii=False)
+                if not str(res).startswith("ERROR"):
+                    sync_architecture_ledger(
+                        f"skill_and_tool_forge → save_skill '{args['name']}' ({(args.get('description') or '').strip()[:120]})",
+                        "skill_and_tool_forge")
+                return res
             if act == "create_custom_tool":
                 from jasper_core.dynamic_tools import make_create_tool_fn
                 fn = make_create_tool_fn(TOOLS, CUSTOM_TOOL_MAP)
@@ -270,7 +359,12 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 tcode = args.get("code", "")
                 tdesc = args.get("description", "")
                 ttest = args.get("test_code") or f"assert callable({tname})"
-                return str(fn(tname, tcode, tdesc, ttest))
+                res = str(fn(tname, tcode, tdesc, ttest))
+                if not res.startswith("ERROR"):
+                    sync_architecture_ledger(
+                        f"skill_and_tool_forge → create_custom_tool '{tname}' ({tdesc.strip()[:120]})",
+                        "skill_and_tool_forge")
+                return res
         if name == "security_and_truth_gate":
             act, tgt = args["action"], args.get("target", "")
             if act == "static_audit":

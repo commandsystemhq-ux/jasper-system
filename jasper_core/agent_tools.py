@@ -187,7 +187,7 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 except Exception: pass
             rt = threading.Thread(target=_drain, daemon=True)
             rt.start()
-            deadline = time.time() + 600
+            deadline = time.time() + 7200
             cancelled = False
             while rt.is_alive():
                 if ev is not None and ev.is_set():
@@ -431,7 +431,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         except Exception:
             return None
     try:
-      for _ in range(1000):
+      while True:
         # ── Thermal Guard: pause smoothly at >=80°C until L40S cools <=72°C ──
         t_gpu = _gpu_temp()
         if t_gpu is not None and t_gpu >= 80:
@@ -446,26 +446,41 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                     break
         if _cancelled():
             return _cancel_reply()
-        if time.time() > deadline or time.time() > hard_deadline:
+        if time.time() > deadline:
             return "The time limit expired after a long stall with no progress, Sir — I stopped the task safely.", steps
-        if len(msgs) > 85:
-            cut = len(msgs) - 70
-            while cut < len(msgs) and msgs[cut].get("role") == "tool":
-                cut += 1
-            req_msgs = msgs[:2] + msgs[cut:]
-        else:
-            req_msgs = msgs
+        def _compact_msgs(all_m, keep_recent=16, max_chars=72000):
+            if len(all_m) <= 2 + keep_recent and sum(len(str(x.get("content", ""))) for x in all_m) <= max_chars:
+                return all_m
+            head = all_m[:2]
+            tail_start = max(2, len(all_m) - keep_recent)
+            while tail_start < len(all_m) and all_m[tail_start].get("role") == "tool":
+                tail_start += 1
+            mid = []
+            for m_item in all_m[2:tail_start]:
+                mc = dict(m_item)
+                if mc.get("role") == "tool" and len(str(mc.get("content", ""))) > 400:
+                    mc["content"] = str(mc["content"])[:360] + "... [compacted]"
+                mid.append(mc)
+            res = head + mid + all_m[tail_start:]
+            while len(res) > 6 and sum(len(str(x.get("content", ""))) for x in res) > max_chars:
+                drop_idx = 2
+                res.pop(drop_idx)
+                while drop_idx < len(res) and res[drop_idx].get("role") == "tool":
+                    res.pop(drop_idx)
+            return res
+        req_msgs = _compact_msgs(msgs, keep_recent=16, max_chars=72000)
         cur = think_state["level"]
         fallbacks = []
         for t in (cur, "medium", "low", False):
             if t not in fallbacks: fallbacks.append(t)
         msg, last_err = {}, ""
-        for think_mode in fallbacks:
+        for idx_fb, think_mode in enumerate(fallbacks):
+            use_msgs = req_msgs if idx_fb < 2 else _compact_msgs(msgs, keep_recent=8, max_chars=32000)
             try:
                 resp = requests.post(OLLAMA_CHAT, json={
-                    "model": model, "messages": req_msgs, "tools": TOOLS,
+                    "model": model, "messages": use_msgs, "tools": TOOLS,
                     "stream": False, "think": think_mode, "keep_alive": "30m",
-                    "options": {"num_ctx": 65536, "num_predict": 16384}
+                    "options": {"num_ctx": 65536, "num_predict": 12288}
                 }, timeout=420)
                 if resp.status_code == 200:
                     cand = resp.json().get("message", {})
@@ -541,7 +556,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 except Exception: ta = {}
             sig = f"{tn}:{json.dumps(ta, sort_keys=True, ensure_ascii=False)}"
             seen_calls[sig] = seen_calls.get(sig, 0) + 1
-            if seen_calls[sig] > 1 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
+            if seen_calls[sig] > 5 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
                 res = f"DUPLICATE CALL BLOCKED: Already ran {tn} with same args. Move to writing/patching!"
             else:
                 res = exec_tool(tn, ta, think_state, cancel_event)

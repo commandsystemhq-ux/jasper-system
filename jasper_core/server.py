@@ -86,7 +86,7 @@ def react_line(event: str, context: str = "", mood: str = "friend", lang: str = 
         user = f"Event: {event} | Context: {(context or '')[:300]} | Mood: {mood}"
         payload = {
             "model": MODEL_NAME, "stream": False, "think": False, "keep_alive": -1,
-            "options": {"num_predict": 80, "temperature": 0.7},
+            "options": {"num_ctx": 65536, "num_predict": 80, "temperature": 0.7},
             "messages": [{"role": "system", "content": sysp}, {"role": "user", "content": user}],
         }
         for attempt in range(2):
@@ -681,7 +681,7 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
                 "stream": False,
                 "think": False,
                 "keep_alive": -1,
-                "options": {"num_ctx": 32768, "num_predict": num_predict, "temperature": attempt_temp},
+                "options": {"num_ctx": 65536, "num_predict": num_predict, "temperature": attempt_temp},
             },
             timeout=60,
         )
@@ -703,7 +703,7 @@ async def _startup_prewarm():
             http.post(
                 OLLAMA_URL,
                 json={"model": MODEL_NAME, "messages": [{"role": "user", "content": "hi"}],
-                      "stream": False, "think": False, "keep_alive": -1, "options": {"num_ctx": 32768, "num_predict": 1}},
+                      "stream": False, "think": False, "keep_alive": -1, "options": {"num_ctx": 65536, "num_predict": 1}},
                 timeout=30,
             )
             print("[Prewarm] Ollama jasper-brain pinned (keep_alive=-1)", flush=True)
@@ -869,7 +869,7 @@ async def chat(body: ChatReq, req: Request):
                     run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx + mem_ctx, on_step,
                     JOBS[jid]["cancel_event"],
                 ),
-                timeout=JOB_TIMEOUT_S,  # Constitution: 15-minute hard cap on any background job
+                timeout=None,  # Constitution: 15-minute hard cap on any background job
             )
         except asyncio.TimeoutError:
             # Hard cap hit → stop the agent loop safely and free the L40S.

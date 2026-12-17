@@ -46,6 +46,34 @@ def read_json(path: Path, default):
     try: return json.loads(path.read_text(encoding="utf-8"))
     except Exception: return default
 
+# ── Background Watchdog Guardian: active-job persistence ─────────────────────
+def _save_active_job(data: dict):
+    """Persist the active background job so the startup Guardian can resume it
+    if the service restarts mid-mission."""
+    try:
+        MEM_DIR.mkdir(parents=True, exist_ok=True)
+        (MEM_DIR / "active_job.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+def _clear_active_job(job_id: str = None, **overrides):
+    """Mark the active job finished (defaults to done=True). Sir's manual cancel
+    passes cancelled=True so the Guardian NEVER wakes a job he stopped.
+    If `job_id` is given, only clear when the persisted record is that same job —
+    so a finishing job never clobbers a DIFFERENT job still running."""
+    try:
+        p = MEM_DIR / "active_job.json"
+        data = read_json(p, {})
+        if not isinstance(data, dict):
+            data = {}
+        if job_id is not None and data.get("job_id") and data.get("job_id") != job_id:
+            return  # a different job owns the record — leave it alone
+        data.update(overrides)
+        data.setdefault("done", True)
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
 def sys_stats():
     gpu = {"name": "N/A", "temp_c": None, "vram_used_mb": None, "vram_total_mb": None, "util_pct": None}
     try:
@@ -563,6 +591,9 @@ def cancel_job(job_id: str, req: Request):
     if j.get("done"):
         return {"ok": False, "message": "Already finished"}
     j["cancel_event"].set()
+    # ── Background Watchdog Guardian: Sir manually stopped this job — mark it
+    #    cancelled so startup recovery NEVER re-wakes it. ──
+    _clear_active_job(job_id=job_id, done=True, cancelled=True)
     return {"ok": True, "message": f"Job {job_id} is stopping safely"}
 
 
@@ -747,6 +778,54 @@ async def _startup_prewarm():
     threading.Thread(target=_voice_prewarm, daemon=True).start()
     threading.Thread(target=_cuda_prewarm, daemon=True).start()
 
+    # ── Background Watchdog Guardian: after prewarm settles, resume any job
+    #    that was interrupted by a service restart (unless Sir stopped it or it
+    #    was an intentional final restart). ──
+    async def _guardian_startup_recovery():
+        try:
+            await asyncio.sleep(12)  # let Ollama & voice prewarm finish first
+            p = MEM_DIR / "active_job.json"
+            if not p.exists():
+                return
+            data = read_json(p, {})
+            if not isinstance(data, dict):
+                return
+            if (
+                data.get("done")
+                or data.get("cancelled")
+                or data.get("intentional_restart")
+                or (time.time() - float(data.get("started_at", 0))) > 3600
+                or int(data.get("resume_count", 0)) >= 2
+            ):
+                return
+            msg = (data.get("message") or "").strip()
+            if not msg:
+                return
+            resume_count = int(data.get("resume_count", 0)) + 1
+            _save_active_job({
+                "job_id": data.get("job_id") or str(uuid.uuid4())[:8],
+                "message": msg,
+                "started_at": time.time(),
+                "resume_count": resume_count,
+                "intentional_restart": False,
+                "done": False,
+            })
+            push_feed("guardian", "Watchdog resumed interrupted job after restart")
+            print(f"[Guardian] Resuming interrupted job (resume {resume_count}/2)", flush=True)
+            # Reuse the same chat pipeline to resume the mission in the background.
+            resume_msg = (
+                "WATCHDOG GUARDIAN RESUME: The service restarted mid-mission. "
+                f"Inspect current disk state, do NOT redo completed work, and finish ALL "
+                f"remaining items now. Original mission: {msg}"
+            )
+            class _FakeReq:
+                headers = {}
+            await chat(ChatReq(message=resume_msg, web_search=False), req=_FakeReq())
+        except Exception as e:
+            print(f"[Guardian] Startup recovery skipped: {e}", flush=True)
+
+    asyncio.create_task(_guardian_startup_recovery())
+
 
 @app.post("/api/chat")
 async def chat(body: ChatReq, req: Request):
@@ -850,6 +929,16 @@ async def chat(body: ChatReq, req: Request):
         "started_at": time.time(), "step_count": 0, "last_tool": None,
         "summary": "brain is thinking", "cancel_event": threading.Event(),
     }
+    # ── Background Watchdog Guardian: persist this job so startup recovery
+    #    can resume it if the service restarts mid-mission. ──
+    _save_active_job({
+        "job_id": jid,
+        "message": body.message,
+        "started_at": time.time(),
+        "resume_count": 0,
+        "intentional_restart": False,
+        "done": False,
+    })
     # Keep JOBS bounded (only prune finished jobs)
     if len(JOBS) > 50:
         for k in sorted(JOBS, key=lambda x: JOBS[x].get("started_at", 0))[: len(JOBS) - 50]:
@@ -918,9 +1007,65 @@ async def chat(body: ChatReq, req: Request):
             steps = JOBS[jid]["steps"]
         except Exception as e:
             reply, steps = f"Error: {e}", JOBS[jid]["steps"]
+
+        # ── Background Watchdog Guardian: auto-wake J.A.R.V.I.S. if the mission
+        #    is incomplete (missing deliverables / error / early stop). ──
+        try:
+            from jasper_core.agent_tools import _missing_mission_checks, _needs_action
+        except Exception:
+            _missing_mission_checks = None
+            _needs_action = (lambda m: False)
+        wake_attempt = 0
+        while (
+            _missing_mission_checks is not None
+            and not JOBS[jid]["cancel_event"].is_set()
+            and not timed_out
+            and wake_attempt < 3
+        ):
+            did_mod = any(s.get("tool") in ("write_file", "patch_file") for s in steps)
+            did_dep = any(s.get("tool") == "build_and_deploy" and "DEPLOYED EXIT=0" in str(s.get("result", "")) for s in steps)
+            missing = _missing_mission_checks(body.message, steps, did_mod, did_dep) if _needs_action(body.message) else []
+            looks_bad = (reply or "").startswith(("Error:", "Task stopped", "Reached "))
+            if not (looks_bad or bool(missing)):
+                break
+            wake_attempt += 1
+            on_step({
+                "tool": "guardian_watchdog",
+                "args": {"attempt": wake_attempt, "missing": missing},
+                "result": f"Watchdog detected incomplete mission ({len(missing)} item(s) missing) — waking J.A.R.V.I.S. automatically!",
+            })
+            await asyncio.sleep(2)
+            if JOBS[jid]["cancel_event"].is_set():
+                break
+            wake_prompt = (
+                f"WATCHDOG GUARDIAN WAKE-UP (attempt {wake_attempt}/3): Inspect current disk state, "
+                f"do NOT redo completed work, and finish ALL remaining items now. "
+                f"Original mission: {body.message}\n"
+                f"Missing / incomplete: " + ("; ".join(missing) if missing else "reply looked like an error/early stop") + "."
+            )
+            try:
+                reply2, steps2 = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        run_agent_chat, MODEL_NAME, "", wake_prompt, on_step,
+                        JOBS[jid]["cancel_event"],
+                    ),
+                    timeout=2400,
+                )
+                reply = reply2
+                steps = steps2 if steps2 else steps
+            except asyncio.TimeoutError:
+                timed_out = True
+                JOBS[jid]["cancel_event"].set()
+                break
+            except Exception:
+                break
+
         cancelled = JOBS[jid]["cancel_event"].is_set()
         JOBS[jid].update({"done": True, "reply": reply, "steps": steps,
                           "summary": (reply or "")[:120], "finished_at": time.time()})
+        # ── Background Watchdog Guardian: mark the persisted job finished so
+        #    startup recovery never re-wakes a job that already completed. ──
+        _clear_active_job(job_id=jid, done=True, cancelled=cancelled)
         with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": datetime.now().isoformat(), "user": body.message, "assistant": reply, "steps": len(steps)}, ensure_ascii=False) + "\n")
         # Reactor only idles when NO jobs are left running (true multi-tasking)

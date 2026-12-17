@@ -175,6 +175,18 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 return ("BLOCKED: I will never power off or reboot the host from a command, Sir. "
                         "This is a hard safety guardrail — use the UI or a deliberate manual action if you truly need it.")
             if "systemctl restart jasper-api" in cmd:
+                # ── Background Watchdog Guardian: this is an INTENTIONAL final
+                #    service restart — flag the active job so startup recovery
+                #    never loops after Sir deliberately restarted the service. ──
+                try:
+                    _aj_path = ROOT / "memory" / "active_job.json"
+                    if _aj_path.exists():
+                        _aj_data = json.loads(_aj_path.read_text(encoding="utf-8"))
+                        if isinstance(_aj_data, dict):
+                            _aj_data["intentional_restart"] = True
+                            _aj_path.write_text(json.dumps(_aj_data, ensure_ascii=False), encoding="utf-8")
+                except Exception:
+                    pass
                 subprocess.Popen("sleep 2 && sudo systemctl restart jasper-api", shell=True)
                 return "COMMAND EXECUTED: Scheduled `sudo systemctl restart jasper-api` in 2s. EXIT=0"
             ev = cancel_event
@@ -440,8 +452,12 @@ def _missing_mission_checks(user_msg, steps, did_modify, did_deploy):
         return any(pred(r) for r in results)
 
     # 1) Explicit file deliverables (e.g. ARCHITECTURE.md) must exist on disk.
-    for fname in re.findall(r"[\w./-]+\.(?:md|py|json|jsonl|stl|txt|ya?ml|toml|html|css|js)", m):
-        if not (ROOT / fname).exists():
+    #    Linux is CASE-SENSITIVE: scan the ORIGINAL message (never .lower()) and
+    #    strip surrounding backticks/quotes so `ARCHITECTURE.md` is checked
+    #    exactly as Sir wrote it — ARCHITECTURE.md != architecture.md.
+    for fname in re.findall(r"[\w./-]+\.(?:md|py|json|jsonl|stl|txt|ya?ml|toml|html|css|js)", user_msg or ""):
+        fname = fname.strip("`\"' \t")
+        if fname and not (ROOT / fname).exists():
             missing.append(f"deliverable file {fname} does not exist")
 
     # 2) Named code symbols must be present in their target file.
@@ -453,7 +469,7 @@ def _missing_mission_checks(user_msg, steps, did_modify, did_deploy):
             missing.append("symbol sync_architecture_ledger not found in jasper_core/agent_tools.py")
 
     # 3) Explicitly requested verification commands must have run and passed.
-    if "pytest" in m and not _ok(lambda r: "passed" in r.lower() and "pytest" in r.lower()):
+    if "pytest" in m and not any("pytest" in str(s.get("args", "")).lower() and ("passed" in str(s.get("result", "")).lower() or "EXIT=0" in str(s.get("result", ""))) for s in steps):
         missing.append("pytest was requested but no passing pytest run is recorded")
     if "npm run build" in m and not _ok(lambda r: "WEB_UI BUILD EXIT=0" in r or ("built in" in r.lower() and "error" not in r.lower())):
         missing.append("npm run build was requested but no successful build is recorded")

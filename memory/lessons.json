@@ -61,5 +61,9 @@
   {
     "topic": "general",
     "lesson": "Ollama runs single-slot (-np 1) on the L40S. While Youssef's live UI chat session is active (30k-token turns every ~20s), background requests (swarm, /api/react, tests) queue behind it and can be starved for 10+ minutes. This is NOT a bug — Ollama serves every request successfully (200 OK, ~74 t/s). Do not diagnose this as an outage; do not hammer Ollama with test probes while the user is chatting (causes false 'consecutive failures'). Swarm background runs should use long read timeouts (600s+) and be scheduled when the UI is idle. The JASPER dashboard (web_ui) is NOT hosted on the server — it runs locally from the GitHub repo; build_and_deploy = npm build + git push. command-system.online is a separate landing site, not the dashboard."
+  },
+  {
+    "topic": "general",
+    "lesson": "CadQuery→STL pipeline (verified 2026-12-17): (1) cq.Compound.makeCompound needs SHAPES, not Workplanes — pass [wp.val() for wp in parts.values()]. (2) In trimesh 5.2.5, m.triangles returns FLOAT64 (cannot index with it) — use m.faces (int64) or np.int64(m.triangles) for fancy indexing. (3) matplotlib 3D ax.plot has no 's' kwarg — use ax.scatter for points. (4) inspect_image CANNOT reliably judge 3D geometry from sparse point-cloud/edge projections (known limitation) — trust trimesh stats (is_watertight, split() body count, extents, volume) as the authoritative verification. (5) Working env: /home/ubuntu/jasper/.venv/bin/python has cadquery 2.8.0 + trimesh 5.2.5 + matplotlib; system python3 does NOT. (6) Planetary mesh math: module m, sun 12T/planet 18T/ring 48T → carrier radius 30mm, clearances 0.5mm all around — assertions in /home/ubuntu/jasper/scripts/build_planetary_gearbox.py."
   }
 ]

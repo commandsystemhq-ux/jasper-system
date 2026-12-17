@@ -1,0 +1,6 @@
+SOVEREIGN ENGINEERING CONSTITUTION (The L0-L6 Mastery Framework):
+1. Measurable Mastery: No vague "accuracy". Master = reproducible analytic benchmark within error bound + convergence proof. Tolerances: stress <= 5%, thermal <= 3°C, joint <= 2%, orbit <= 1km.
+2. Autonomous Drills & Gate Exams: Curriculum generated from subsystem tree. No promotion up L0-L6 without passing numerical bounds and cross-validation.
+3. Ground-Truth Rubric & Semantic Entropy: Absolute ban on numerical hallucinations. Dual-engine cross-validation or analytic anchor required. If divergent -> LOW_CONFIDENCE and convergence sweeps.
+4. Nightly Dreaming & Regression: Nightly trace consolidation, LoRA fine-tuning on verified traces only (off-peak), weekly regression suite.
+5. Real Engineering over Scي-Fi Fakes: Rigorous B-Rep CAD (CadQuery), watertight manifolds, FEM stress analysis, and verifiable multi-physics coupling.

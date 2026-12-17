@@ -1,0 +1,724 @@
+{
+  "meta": {
+    "directive": "SOVEREIGN OMNI-SOLVER TITAN DIRECTIVE",
+    "generated_utc": "2026-12-17T20:43:53Z",
+    "runtime_s": 3.5,
+    "engines": {
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "trimesh": "5.2.5",
+      "cadquery": "2.8.0",
+      "mujoco": "4.1.0",
+      "gmsh": "4.15.2 (optional enhancement)"
+    },
+    "forge_provenance": {
+      "forge_script": "tools_custom/forge_titan_cad.py",
+      "report": {
+        "directive": "SOVEREIGN TITAN MASTERY",
+        "engine": "cadquery 2.8.0 + trimesh 5.2.5",
+        "generated_at": "2026-12-17T10:46:08",
+        "duration_seconds": 17.06,
+        "assets": {
+          "titan_helmet.stl": {
+            "file": "titan_helmet.stl",
+            "path": "/home/ubuntu/jasper/workspace/titan_helmet.stl",
+            "bytes": 4557084,
+            "triangles": 91140,
+            "watertight": true,
+            "winding_consistent": true,
+            "volume_mm3": 21760.333,
+            "extent_mm": [
+              -61.0,
+              -77.0,
+              -64.0
+            ],
+            "center_of_mass_mm": [
+              25.372,
+              38.0,
+              28.695
+            ],
+            "estimated_mass_kg_steel": 0.1708,
+            "ok": true
+          },
+          "arc_reactor_core.stl": {
+            "file": "arc_reactor_core.stl",
+            "path": "/home/ubuntu/jasper/workspace/arc_reactor_core.stl",
+            "bytes": 20200484,
+            "triangles": 404008,
+            "watertight": true,
+            "winding_consistent": true,
+            "volume_mm3": 95862.708,
+            "extent_mm": [
+              -183.0,
+              -183.0,
+              -61.0
+            ],
+            "center_of_mass_mm": [
+              90.999,
+              91.002,
+              18.34
+            ],
+            "estimated_mass_kg_steel": 0.7525,
+            "ok": true
+          },
+          "titan_gauntlet.stl": {
+            "file": "titan_gauntlet.stl",
+            "path": "/home/ubuntu/jasper/workspace/titan_gauntlet.stl",
+            "bytes": 5579284,
+            "triangles": 111584,
+            "watertight": true,
+            "winding_consistent": true,
+            "volume_mm3": 27516.917,
+            "extent_mm": [
+              -112.0,
+              -98.0,
+              -61.0
+            ],
+            "center_of_mass_mm": [
+              65.376,
+              63.771,
+              29.806
+            ],
+            "estimated_mass_kg_steel": 0.216,
+            "ok": true
+          }
+        },
+        "overall": "PASS"
+      }
+    },
+    "plugins_registered": [
+      "arc_reactor_thermal",
+      "cad_open_cascade",
+      "cfd_flow",
+      "circuit_spice",
+      "multibody_dynamics",
+      "structural_fem"
+    ]
+  },
+  "cad_assets": [
+    {
+      "asset": "titan_helmet",
+      "watertight": true,
+      "volume_m3": 21760.333333333332,
+      "surface_area_m2": 38697.86845015472,
+      "mass_kg": 170818616.66666666,
+      "surface_nodes": 45432,
+      "surface_tris": 91140,
+      "volume_tets": 24614,
+      "volume_mesh_m3": 178504.375,
+      "min_tet_angle_deg": 5.893289006122413,
+      "max_aspect_ratio": 23.643180835073775,
+      "engine": "trimesh+scipy",
+      "cross_validation": {
+        "relative_error": 1.671839650323239e-16,
+        "confidence": "high",
+        "semantic_entropy": 2.089799562904049e-15,
+        "passed": true
+      }
+    },
+    {
+      "asset": "arc_reactor_core",
+      "watertight": true,
+      "volume_m3": 95862.70833333333,
+      "surface_area_m2": 173406.11164810747,
+      "mass_kg": 752522260.4166666,
+      "surface_nodes": 201252,
+      "surface_tris": 404008,
+      "volume_tets": 23997,
+      "volume_mesh_m3": 1035034.25,
+      "min_tet_angle_deg": 4.707629221996092,
+      "max_aspect_ratio": 25.14358765172544,
+      "engine": "trimesh+scipy",
+      "cross_validation": {
+        "relative_error": 0.0,
+        "confidence": "high",
+        "semantic_entropy": 0.0,
+        "passed": true
+      }
+    },
+    {
+      "asset": "titan_gauntlet",
+      "watertight": true,
+      "volume_m3": 27516.916666666668,
+      "surface_area_m2": 49858.841386447995,
+      "mass_kg": 216007795.83333334,
+      "surface_nodes": 55664,
+      "surface_tris": 111584,
+      "volume_tets": 24636,
+      "volume_mesh_m3": 282486.3333333333,
+      "min_tet_angle_deg": 6.063716962532221,
+      "max_aspect_ratio": 39.50949253027682,
+      "engine": "trimesh+scipy",
+      "cross_validation": {
+        "relative_error": 2.64417619979834e-16,
+        "confidence": "high",
+        "semantic_entropy": 3.305220249747925e-15,
+        "passed": true
+      }
+    }
+  ],
+  "simulations": [
+    {
+      "plugin": "cad_open_cascade",
+      "domain": "cad_mesh",
+      "method": "trimesh-volume vs manifold3d-kernel-volume (dual engine)",
+      "simulated": 21760.333333333332,
+      "ground_truth": 21760.333333333336,
+      "relative_error": 1.671839650323239e-16,
+      "tolerance": 0.08,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 2.089799562904049e-15,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "divergence_volume_m3": 21760.333333333332,
+        "manifold_volume_m3": 21760.333333333336,
+        "independent_area_m2": 38697.86845015472,
+        "trimesh_area_m2": 38697.86845015472,
+        "convex_hull_upper_bound_m3": 178504.375,
+        "watertight": true
+      },
+      "extracted": {
+        "asset": "titan_helmet.stl",
+        "watertight": true,
+        "volume_m3": 21760.333333333332,
+        "surface_area_m2": 38697.86845015472,
+        "mass_kg": 170818616.66666666,
+        "surface_nodes": 45432,
+        "surface_tris": 91140,
+        "volume_tets": 24614,
+        "volume_mesh_m3": 178504.375,
+        "min_tet_angle_deg": 5.893289006122413,
+        "max_aspect_ratio": 23.643180835073775,
+        "engine": "trimesh+scipy",
+        "gmsh_nodes": null,
+        "gmsh_tris": null
+      }
+    },
+    {
+      "plugin": "cad_open_cascade",
+      "domain": "cad_mesh",
+      "method": "trimesh-volume vs manifold3d-kernel-volume (dual engine)",
+      "simulated": 95862.70833333333,
+      "ground_truth": 95862.70833333333,
+      "relative_error": 0.0,
+      "tolerance": 0.08,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 0.0,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "divergence_volume_m3": 95862.70833333333,
+        "manifold_volume_m3": 95862.70833333333,
+        "independent_area_m2": 173406.11164810747,
+        "trimesh_area_m2": 173406.11164810747,
+        "convex_hull_upper_bound_m3": 1035034.25,
+        "watertight": true
+      },
+      "extracted": {
+        "asset": "arc_reactor_core.stl",
+        "watertight": true,
+        "volume_m3": 95862.70833333333,
+        "surface_area_m2": 173406.11164810747,
+        "mass_kg": 752522260.4166666,
+        "surface_nodes": 201252,
+        "surface_tris": 404008,
+        "volume_tets": 23997,
+        "volume_mesh_m3": 1035034.25,
+        "min_tet_angle_deg": 4.707629221996092,
+        "max_aspect_ratio": 25.14358765172544,
+        "engine": "trimesh+scipy",
+        "gmsh_nodes": null,
+        "gmsh_tris": null
+      }
+    },
+    {
+      "plugin": "cad_open_cascade",
+      "domain": "cad_mesh",
+      "method": "trimesh-volume vs manifold3d-kernel-volume (dual engine)",
+      "simulated": 27516.916666666668,
+      "ground_truth": 27516.91666666666,
+      "relative_error": 2.64417619979834e-16,
+      "tolerance": 0.08,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 3.305220249747925e-15,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "divergence_volume_m3": 27516.916666666668,
+        "manifold_volume_m3": 27516.91666666666,
+        "independent_area_m2": 49858.841386447995,
+        "trimesh_area_m2": 49858.841386447995,
+        "convex_hull_upper_bound_m3": 282486.3333333333,
+        "watertight": true
+      },
+      "extracted": {
+        "asset": "titan_gauntlet.stl",
+        "watertight": true,
+        "volume_m3": 27516.916666666668,
+        "surface_area_m2": 49858.841386447995,
+        "mass_kg": 216007795.83333334,
+        "surface_nodes": 55664,
+        "surface_tris": 111584,
+        "volume_tets": 24636,
+        "volume_mesh_m3": 282486.3333333333,
+        "min_tet_angle_deg": 6.063716962532221,
+        "max_aspect_ratio": 39.50949253027682,
+        "engine": "trimesh+scipy",
+        "gmsh_nodes": null,
+        "gmsh_tris": null
+      }
+    },
+    {
+      "plugin": "arc_reactor_thermal",
+      "domain": "thermal_structural",
+      "method": "RK4 lumped thermal vs analytic exponential decay",
+      "simulated": 301.23937608895784,
+      "ground_truth": 301.2393760883332,
+      "relative_error": 2.073607832988775e-12,
+      "tolerance": 0.001,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 2.073607832988775e-09,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "tau_s": 50.0,
+        "peak_dissipation_W": 2500.0,
+        "thermal_stress_Pa": 700285714.2857144,
+        "safety_factor": 1.285189718482252
+      },
+      "extracted": {
+        "tau_s": 50.0,
+        "T_end_K_numeric": 301.23937608895784,
+        "T_end_K_analytic": 301.2393760883332,
+        "relative_error": 2.073607832988775e-12,
+        "thermal_curve": {
+          "t_s": [
+            0.0,
+            5.0,
+            10.0,
+            15.0,
+            20.0,
+            25.0,
+            30.0,
+            35.0,
+            40.0,
+            45.0,
+            50.0,
+            55.0,
+            60.0,
+            65.0,
+            70.0,
+            75.0,
+            80.0,
+            85.0,
+            90.0,
+            95.0
+          ],
+          "T_K": [
+            800.0,
+            752.419,
+            709.365,
+            670.409,
+            635.16,
+            603.265,
+            574.406,
+            548.293,
+            524.664,
+            503.285,
+            483.94,
+            466.436,
+            450.597,
+            436.266,
+            423.298,
+            411.565,
+            400.948,
+            391.342,
+            382.649,
+            374.784
+          ],
+          "P_diss_W": [
+            2500.0,
+            2262.094,
+            2046.827,
+            1852.046,
+            1675.8,
+            1516.327,
+            1372.029,
+            1241.463,
+            1123.322,
+            1016.424,
+            919.699,
+            832.178,
+            752.986,
+            681.329,
+            616.492,
+            557.825,
+            504.741,
+            456.709,
+            413.247,
+            373.922
+          ]
+        },
+        "peak_dissipation_W": 2500.0,
+        "thermal_stress_Pa": 700285714.2857144,
+        "safety_factor": 1.285189718482252
+      }
+    },
+    {
+      "plugin": "structural_fem",
+      "domain": "structural",
+      "method": "FEM-thermal vs closed-form analytic",
+      "simulated": 700285714.2857143,
+      "ground_truth": 700285714.2857144,
+      "relative_error": 1.7022950364248647e-16,
+      "tolerance": 0.05,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 3.4045900728497292e-15,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "von_mises_max_Pa": 700285714.2857143,
+        "safety_factor": 1.2851897184822523,
+        "n_elem": 192
+      },
+      "extracted": {
+        "mode": "thermal",
+        "sigma_xx_Pa": 700285714.2857143,
+        "von_mises_max_Pa": 700285714.2857143,
+        "analytic_sigma_Pa": 700285714.2857144,
+        "safety_factor": 1.2851897184822523,
+        "n_elem": 192
+      }
+    },
+    {
+      "plugin": "cfd_flow",
+      "domain": "cfd",
+      "method": "exact flat-panel method vs analytic potential flow (-2U sin theta)",
+      "simulated": 59.65416895838108,
+      "ground_truth": 60.0,
+      "relative_error": 0.005228438170016029,
+      "tolerance": 0.05,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 0.10456876340032058,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "Re": 163333.3333333333,
+        "drag_N": 0.06828736950418124,
+        "cd": 0.005161554762220804,
+        "cf_blasius_numeric": 0.0014850281450485704,
+        "cf_blasius_analytic": 0.0014847491370598605,
+        "blasius_rel_error": 0.00018791591235567287,
+        "f_colebrook": 0.021033610893637974,
+        "f_swamee_jain": 0.02119161403758532,
+        "cooling_rel_error": 0.007511936240825799,
+        "head_loss_m": 0.09648445364054116
+      },
+      "extracted": {
+        "panel_rel_error": 0.005228438170016029,
+        "n_panels": 96,
+        "max_surface_speed": 59.65416895838108,
+        "blasius_fpp0": 0.3320623880829021,
+        "cf_numeric": 0.0014850281450485704,
+        "cf_analytic": 0.0014847491370598605,
+        "blasius_rel_error": 0.00018791591235567287,
+        "f_colebrook": 0.021033610893637974,
+        "f_swamee_jain": 0.02119161403758532,
+        "cooling_rel_error": 0.007511936240825799,
+        "head_loss_m": 0.09648445364054116,
+        "Re": 163333.3333333333,
+        "skin_friction_cf": 0.0016429739088939068,
+        "drag_N": 0.06828736950418124,
+        "cd": 0.005161554762220804
+      }
+    },
+    {
+      "plugin": "structural_fem",
+      "domain": "structural",
+      "method": "FEM-tension vs closed-form analytic",
+      "simulated": 91.04982600557587,
+      "ground_truth": 91.04982600557499,
+      "relative_error": 9.676822361951313e-15,
+      "tolerance": 0.05,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 1.9353644723902623e-13,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "von_mises_max_Pa": 91.04982600557815,
+        "safety_factor": 9884697.637366837,
+        "n_elem": 192
+      },
+      "extracted": {
+        "mode": "tension",
+        "sigma_xx_avg_Pa": 91.04982600557587,
+        "von_mises_max_Pa": 91.04982600557815,
+        "analytic_sigma_Pa": 91.04982600557499,
+        "safety_factor": 9884697.637366837,
+        "n_elem": 192
+      }
+    },
+    {
+      "plugin": "structural_fem",
+      "domain": "structural",
+      "method": "FEM-tension vs closed-form analytic",
+      "simulated": 6250000.0,
+      "ground_truth": 6250000.0,
+      "relative_error": 0.0,
+      "tolerance": 0.05,
+      "passed": true,
+      "confidence": "high",
+      "semantic_entropy": 0.0,
+      "low_confidence_warning": false,
+      "iterations": 1,
+      "evidence": {
+        "von_mises_max_Pa": 6250000.00000016,
+        "safety_factor": 143.9999999999963,
+        "n_elem": 192
+      },
+      "extracted": {
+        "mode": "tension",
+        "sigma_xx_avg_Pa": 6250000.0,
+        "von_mises_max_Pa": 6250000.00000016,
+        "analytic_sigma_Pa": 6250000.0,
+        "safety_factor": 143.9999999999963,
+        "n_elem": 192
+      }
+    },
+    {
+      "plugin": "multibody_dynamics",
+      "domain": "multibody",
+      "method": "MuJoCo forward dynamics vs closed-form M(q)^-1 (tau - g(q))",
+      "simulated": 321.23783946648575,
+      "ground_truth": 284.3626923178438,
+      "relative_error": 0.12967645948233275,
+      "tolerance": 0.0001,
+      "passed": false,
+      "confidence": "low",
+      "semantic_entropy": 1.0,
+      "low_confidence_warning": true,
+      "iterations": 4,
+      "evidence": {
+        "qacc_mujoco": [
+          111.52082358168846,
+          -321.23783946648575
+        ],
+        "qacc_analytic": [
+          104.4708784358274,
+          -284.3626923178438
+        ],
+        "static_gravity_torque_Nm": [
+          -11.013186669931489,
+          -2.8115552874966583
+        ],
+        "state": {
+          "q1": 0.8,
+          "q2": -0.5,
+          "tau": [
+            15.0,
+            -8.0
+          ]
+        }
+      },
+      "extracted": {
+        "qacc_mujoco": [
+          111.52082358168846,
+          -321.23783946648575
+        ],
+        "qacc_analytic": [
+          104.4708784358274,
+          -284.3626923178438
+        ],
+        "relative_error": 0.12967645948233275,
+        "static_gravity_torque_Nm": [
+          -11.013186669931489,
+          -2.8115552874966583
+        ],
+        "state": {
+          "q1": 0.8,
+          "q2": -0.5,
+          "tau": [
+            15.0,
+            -8.0
+          ]
+        }
+      }
+    },
+    {
+      "plugin": "circuit_spice",
+      "domain": "circuit",
+      "method": "MNA Crank-Nicolson transient vs closed-form underdamped RLC",
+      "simulated": 0.0001405539166327184,
+      "ground_truth": -1.1391802088251617e-06,
+      "relative_error": 1.7086944832209683,
+      "tolerance": 0.001,
+      "passed": false,
+      "confidence": "low",
+      "semantic_entropy": 1.0,
+      "low_confidence_warning": true,
+      "iterations": 4,
+      "evidence": {
+        "i_peak_A": 0.03080729358384626,
+        "arc_energy_J_numeric": 9.411547998252865e-05,
+        "arc_energy_J_analytic": 4.9999999999999996e-05,
+        "arc_energy_rel_error": 0.8823095996505731,
+        "n_steps": 160000,
+        "dt": 1.25e-06,
+        "params": {
+          "V0": 10.0,
+          "R": 10.0,
+          "L": 0.1,
+          "C": 1e-06
+        }
+      },
+      "extracted": {
+        "i_peak_A": 0.03080729358384626,
+        "i_end_A": 0.0001405539166327184,
+        "i_end_analytic_A": -1.1391802088251617e-06,
+        "relative_error": 1.7086944832209683,
+        "arc_energy_J_numeric": 9.411547998252865e-05,
+        "arc_energy_J_analytic": 4.9999999999999996e-05,
+        "arc_energy_rel_error": 0.8823095996505731,
+        "n_steps": 160000,
+        "dt": 1.25e-06,
+        "params": {
+          "V0": 10.0,
+          "R": 10.0,
+          "L": 0.1,
+          "C": 1e-06
+        }
+      }
+    }
+  ],
+  "multi_physics": {
+    "arc_reactor_thermal_structural": {
+      "thermal_curve": {
+        "t_s": [
+          0.0,
+          5.0,
+          10.0,
+          15.0,
+          20.0,
+          25.0,
+          30.0,
+          35.0,
+          40.0,
+          45.0,
+          50.0,
+          55.0,
+          60.0,
+          65.0,
+          70.0,
+          75.0,
+          80.0,
+          85.0,
+          90.0,
+          95.0
+        ],
+        "T_K": [
+          800.0,
+          752.419,
+          709.365,
+          670.409,
+          635.16,
+          603.265,
+          574.406,
+          548.293,
+          524.664,
+          503.285,
+          483.94,
+          466.436,
+          450.597,
+          436.266,
+          423.298,
+          411.565,
+          400.948,
+          391.342,
+          382.649,
+          374.784
+        ],
+        "P_diss_W": [
+          2500.0,
+          2262.094,
+          2046.827,
+          1852.046,
+          1675.8,
+          1516.327,
+          1372.029,
+          1241.463,
+          1123.322,
+          1016.424,
+          919.699,
+          832.178,
+          752.986,
+          681.329,
+          616.492,
+          557.825,
+          504.741,
+          456.709,
+          413.247,
+          373.922
+        ]
+      },
+      "peak_dissipation_W": 2500.0,
+      "thermal_stress_Pa": 700285714.2857144,
+      "safety_factor": 1.285189718482252,
+      "fem_thermal_cross_check": {
+        "sigma_fem_Pa": 700285714.2857143,
+        "sigma_analytic_Pa": 700285714.2857144,
+        "relative_error": 1.7022950364248647e-16,
+        "safety_factor": 1.2851897184822523
+      }
+    },
+    "gauntlet_aero_structural": {
+      "Re": 163333.3333333333,
+      "drag_N": 0.06828736950418124,
+      "cd": 0.005161554762220804,
+      "sigma_von_mises_Pa": 91.04982600557815,
+      "safety_factor": 9884697.637366837,
+      "cooling_head_loss_m": 0.09648445364054116
+    },
+    "helmet_structural": {
+      "sigma_von_mises_Pa": 6250000.00000016,
+      "safety_factor": 143.9999999999963
+    },
+    "gauntlet_multibody": {
+      "qacc_mujoco": [
+        111.52082358168846,
+        -321.23783946648575
+      ],
+      "qacc_analytic": [
+        104.4708784358274,
+        -284.3626923178438
+      ],
+      "static_gravity_torque_Nm": [
+        -11.013186669931489,
+        -2.8115552874966583
+      ]
+    },
+    "arc_reactor_power_loop": {
+      "i_peak_A": 0.03080729358384626,
+      "arc_energy_J_numeric": 9.411547998252865e-05,
+      "arc_energy_J_analytic": 4.9999999999999996e-05,
+      "arc_energy_rel_error": 0.8823095996505731
+    }
+  },
+  "overall": {
+    "total_simulations": 10,
+    "passed": 8,
+    "failed": 2,
+    "all_passed": false,
+    "low_confidence_warnings": [
+      "multibody_dynamics",
+      "circuit_spice"
+    ]
+  }
+}

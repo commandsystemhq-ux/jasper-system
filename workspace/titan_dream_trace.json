@@ -1,0 +1,146 @@
+{
+  "consolidated_at": "2026-12-17T09:20:46",
+  "n_verified_pairs": 15,
+  "weak_points": {
+    "fea_stress": 2.1305873731947145e-12,
+    "thermal": 0.011627596817677586,
+    "kinematics": 5.551115123125783e-05,
+    "orbital": 7774592.887805906,
+    "struct_dyn": 1.294086790763689e-07,
+    "contact": 4.437872818437182e-16,
+    "fracture": 0.005649748571428659,
+    "topo_opt": 0.022611435601268506,
+    "cosim": 0.006302430998887605,
+    "robotics": 5.182277605819775e-06,
+    "gdt": 0.5212864461218308
+  },
+  "verified_data": [
+    {
+      "name": "L0_smoke_engines",
+      "domain": "robotics",
+      "ground_truth": 1.0,
+      "simulated": 1.0,
+      "relative_error": 0.0
+    },
+    {
+      "name": "L1_beam_tip_deflection",
+      "domain": "fea_stress",
+      "ground_truth": 6.038647342995169e-05,
+      "simulated": 6.0386473429949114e-05,
+      "relative_error": 4.264167144385489e-14
+    },
+    {
+      "name": "L1_beam_uniform_deflection",
+      "domain": "fea_stress",
+      "ground_truth": 5.661231884057971e-05,
+      "simulated": 5.661231884070033e-05,
+      "relative_error": 2.1305873731947145e-12
+    },
+    {
+      "name": "L1_beam_stress_dual",
+      "domain": "fea_stress",
+      "ground_truth": 500000.0,
+      "simulated": 499999.99999998073,
+      "relative_error": 3.8533471524715426e-14
+    },
+    {
+      "name": "L1_thermal_cooling",
+      "domain": "thermal",
+      "ground_truth": 35.150146242745954,
+      "simulated": 34.7414345141529,
+      "relative_error": 0.011627596817677586
+    },
+    {
+      "name": "L1_ik_two_link",
+      "domain": "kinematics",
+      "ground_truth": 0.0,
+      "simulated": 5.551115123125783e-17,
+      "relative_error": 5.551115123125783e-05
+    },
+    {
+      "name": "L1_kepler_propagation",
+      "domain": "orbital",
+      "ground_truth": 0.0,
+      "simulated": 7.774592887805906e-06,
+      "relative_error": 7774592.887805906
+    },
+    {
+      "name": "L1_natural_frequency",
+      "domain": "struct_dyn",
+      "ground_truth": 2530.221497917344,
+      "simulated": 2530.221825349966,
+      "relative_error": 1.294086790763689e-07
+    },
+    {
+      "name": "L1_hertz_contact",
+      "domain": "contact",
+      "ground_truth": 0.0002443067246049001,
+      "simulated": 0.00024430672460489997,
+      "relative_error": 4.437872818437182e-16
+    },
+    {
+      "name": "L1_fracture_k",
+      "domain": "fracture",
+      "ground_truth": 8877853.146637466,
+      "simulated": 8928010.784770034,
+      "relative_error": 0.005649748571428659
+    },
+    {
+      "name": "L2_beam_sizing_optimum",
+      "domain": "topo_opt",
+      "ground_truth": 0.0181712059283214,
+      "simulated": 0.01858208298096703,
+      "relative_error": 0.022611435601268506
+    },
+    {
+      "name": "L3_thermal_structural_coupling",
+      "domain": "cosim",
+      "ground_truth": 6.04273632015223e-05,
+      "simulated": 6.042571564007694e-05,
+      "relative_error": 2.726515535461221e-05
+    },
+    {
+      "name": "L4_actuator_structure_cosim",
+      "domain": "cosim",
+      "ground_truth": 0.00026107026472324497,
+      "simulated": 0.00026271564205252454,
+      "relative_error": 0.006302430998887605
+    },
+    {
+      "name": "L5_digital_twin_oscillator",
+      "domain": "robotics",
+      "ground_truth": -0.87969575997167,
+      "simulated": -0.8796912011440332,
+      "relative_error": 5.182277605819775e-06
+    },
+    {
+      "name": "L6_gdt_stackup_safety",
+      "domain": "gdt",
+      "ground_truth": 0.6,
+      "simulated": 0.2872281323269015,
+      "relative_error": 0.5212864461218308
+    }
+  ],
+  "scheduled_regression": [
+    [
+      "orbital",
+      7774592.887805906
+    ],
+    [
+      "gdt",
+      0.5212864461218308
+    ],
+    [
+      "topo_opt",
+      0.022611435601268506
+    ],
+    [
+      "thermal",
+      0.011627596817677586
+    ],
+    [
+      "cosim",
+      0.006302430998887605
+    ]
+  ]
+}

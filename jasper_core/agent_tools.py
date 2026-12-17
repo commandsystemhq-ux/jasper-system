@@ -494,7 +494,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 last_err = str(ex)
         if not msg:
             # ── SELF-HEALING RECOVERY: Never crash on empty reply! Nudge the model forward ──
-            if premature_nudges < 15:
+            if premature_nudges < 1000:
                 premature_nudges += 1
                 msgs.append({"role": "user", "content": "You returned an empty response. You are in the middle of executing a critical engineering mission. DO NOT STOP. Review your latest tool output and call the NEXT tool immediately!"})
                 continue
@@ -510,7 +510,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             swarm_file = ROOT / "jasper_core/swarm.py"
             swarm_unwritten = (swarm_file.exists() and len(swarm_file.read_text(encoding="utf-8")) < 2500)
             
-            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 15:
+            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 1000:
                 premature_nudges += 1
                 msgs.append(msg)
                 msgs.append({
@@ -527,7 +527,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             swarm_file = ROOT / "jasper_core/swarm.py"
             swarm_unwritten = (swarm_file.exists() and len(swarm_file.read_text(encoding="utf-8")) < 2500)
             
-            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 15:
+            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 1000:
                 premature_nudges += 1
                 msgs.append(msg)
                 msgs.append({

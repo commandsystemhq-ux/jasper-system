@@ -1,0 +1,36 @@
+{
+  "file": "/home/ubuntu/jasper/workspace/jasper_planetary_gearbox.stl",
+  "size_bytes": 630684,
+  "body_count": 1,
+  "total_vertices": 6338,
+  "total_faces": 12612,
+  "watertight_bodies": 1,
+  "bounding_box": [
+    150.0,
+    150.0,
+    72.0
+  ],
+  "volume_mm3": 1555236.9,
+  "build_seconds": 1.13,
+  "parts": [
+    "base_bolt_1",
+    "base_bolt_2",
+    "base_bolt_3",
+    "base_bolt_4",
+    "base_plate",
+    "carrier_pin_1",
+    "carrier_pin_2",
+    "carrier_pin_3",
+    "flange_bolt_1",
+    "flange_bolt_2",
+    "flange_bolt_3",
+    "flange_bolt_4",
+    "housing",
+    "input_shaft",
+    "planet_1",
+    "planet_2",
+    "planet_3",
+    "ring_gear",
+    "sun_gear"
+  ]
+}

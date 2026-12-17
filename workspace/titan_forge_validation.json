@@ -1,0 +1,72 @@
+{
+  "directive": "SOVEREIGN TITAN MASTERY",
+  "engine": "cadquery 2.8.0 + trimesh 5.2.5",
+  "generated_at": "2026-12-17T10:46:08",
+  "duration_seconds": 17.06,
+  "assets": {
+    "titan_helmet.stl": {
+      "file": "titan_helmet.stl",
+      "path": "/home/ubuntu/jasper/workspace/titan_helmet.stl",
+      "bytes": 4557084,
+      "triangles": 91140,
+      "watertight": true,
+      "winding_consistent": true,
+      "volume_mm3": 21760.333,
+      "extent_mm": [
+        -61.0,
+        -77.0,
+        -64.0
+      ],
+      "center_of_mass_mm": [
+        25.372,
+        38.0,
+        28.695
+      ],
+      "estimated_mass_kg_steel": 0.1708,
+      "ok": true
+    },
+    "arc_reactor_core.stl": {
+      "file": "arc_reactor_core.stl",
+      "path": "/home/ubuntu/jasper/workspace/arc_reactor_core.stl",
+      "bytes": 20200484,
+      "triangles": 404008,
+      "watertight": true,
+      "winding_consistent": true,
+      "volume_mm3": 95862.708,
+      "extent_mm": [
+        -183.0,
+        -183.0,
+        -61.0
+      ],
+      "center_of_mass_mm": [
+        90.999,
+        91.002,
+        18.34
+      ],
+      "estimated_mass_kg_steel": 0.7525,
+      "ok": true
+    },
+    "titan_gauntlet.stl": {
+      "file": "titan_gauntlet.stl",
+      "path": "/home/ubuntu/jasper/workspace/titan_gauntlet.stl",
+      "bytes": 5579284,
+      "triangles": 111584,
+      "watertight": true,
+      "winding_consistent": true,
+      "volume_mm3": 27516.917,
+      "extent_mm": [
+        -112.0,
+        -98.0,
+        -61.0
+      ],
+      "center_of_mass_mm": [
+        65.376,
+        63.771,
+        29.806
+      ],
+      "estimated_mass_kg_steel": 0.216,
+      "ok": true
+    }
+  },
+  "overall": "PASS"
+}

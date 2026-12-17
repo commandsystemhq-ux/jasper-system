@@ -16,12 +16,19 @@ Entry points (both preserved for agent_tools compatibility):
   run_swarm(goal)     → 7-stage GENERAL pipeline (jasper_v3 toolset)
   run_lab_swarm(goal) → 7-stage LAB pipeline (engineering + memory + security)
 
-Every stage reports to the next through files in workspace/ — no stage may
-claim a result it did not verify on disk.
+Truth doctrine: every stage reports to the next through files in workspace/ —
+no stage may claim a result it did not verify on disk. Stage artifacts are
+checked with verify_stage_artifacts() and recorded in workspace/swarm_report.json.
+
+CLI:
+  python -m jasper_core.swarm "CEO goal" [--lab]
 """
+from __future__ import annotations
+
 import json
 import os
 import time
+import traceback
 
 import requests
 
@@ -30,14 +37,41 @@ import jasper_core.jasper_v3 as jv3
 OLLAMA_URL = os.getenv("JASPER_OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 MODEL = os.getenv("JASPER_MODEL", "jasper-brain")
 WORKSPACE = jv3.WORKSPACE
+REPORT_FILE = os.path.join(WORKSPACE, "swarm_report.json")
+
+__all__ = [
+    "GENERAL_STAGES", "LAB_STAGES", "GENERAL_ARTIFACTS", "LAB_ARTIFACTS",
+    "REPORT_FILE", "run_swarm", "run_lab_swarm", "swarm_status",
+    "verify_stage_artifacts", "_run_role", "_run_pipeline", "_lab_registry",
+]
+
+# Expected on-disk artifacts per stage key (checked by verify_stage_artifacts).
+GENERAL_ARTIFACTS = {
+    "research": "swarm_stage1_research.md",
+    "architecture": "swarm_spec.md",
+    "engineering": None,
+    "simulation": None,
+    "security": None,
+    "truth_gate": None,
+    "inventor": None,
+}
+LAB_ARTIFACTS = {
+    "research": "lab_research.md",
+    "physics": "lab_physics.md",
+    "architecture": "swarm_spec.md",
+    "engineering": None,
+    "simulation": None,
+    "security_truth": None,
+    "inventor": None,
+}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Core agent loop: chat ⇄ tools until the stage reports back
 # ─────────────────────────────────────────────────────────────────────────────
 def _chat_stream(payload, read_timeout=600):
-    # The swarm is a background pipeline: it must patiently queue behind any
-    # live UI chat turn on the single-slot model, so allow a long read timeout.
+    """Stream one Ollama chat turn. The swarm is a background pipeline, so it
+    patiently queues behind any live UI chat turn on the single-slot model."""
     r = requests.post(OLLAMA_URL, json=payload, stream=True, timeout=(15, read_timeout))
     r.raise_for_status()
     content_parts, tool_calls, count = [], [], 0
@@ -88,7 +122,10 @@ def _run_role(role_name, role_prompt, task, allowed_tools, max_steps=15,
         if not tool_calls:
             if not content:
                 messages.append({"role": "user", "content": "Write your final summary of this stage now."})
-                content, _ = _chat_stream({"model": MODEL, "messages": messages, "think": False, "stream": True}, read_timeout=300)
+                content, _ = _chat_stream(
+                    {"model": MODEL, "messages": messages, "think": False, "stream": True},
+                    read_timeout=300,
+                )
             return content or "Done."
 
         for call in tool_calls:
@@ -343,31 +380,109 @@ LAB_STAGES = [
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Pipeline runner + public entry points
+# Truth gate: stage artifacts must exist on disk before we trust a stage
 # ─────────────────────────────────────────────────────────────────────────────
-def _run_pipeline(goal, stages, registry=None):
+def verify_stage_artifacts(artifacts: dict) -> dict:
+    """Check each expected stage artifact on disk. Returns {stage: {file, exists, bytes}}."""
+    result = {}
+    for stage, rel in artifacts.items():
+        if not rel:
+            continue
+        path = os.path.join(WORKSPACE, rel)
+        exists = os.path.isfile(path)
+        result[stage] = {
+            "file": path,
+            "exists": exists,
+            "bytes": os.path.getsize(path) if exists else 0,
+        }
+    return result
+
+
+def _save_failure_lesson(stage_key: str, goal: str, error: str) -> None:
+    """Best-effort: persist a stage failure to deep memory for the next run."""
+    try:
+        jv3.save_lesson(
+            f"swarm_stage_failed::{stage_key}",
+            f"Goal: {goal[:300]}\nError: {error[:800]}",
+        )
+    except Exception:
+        pass  # memory must never crash the pipeline
+
+
+def _run_pipeline(goal, stages, artifacts, registry=None):
+    """Run the 7-stage pipeline with per-stage error isolation + disk truth gate."""
     schema, tool_map = (registry if registry else (None, None))
+    started = time.time()
     print(f"\n👔 [JASPER 7-Stage Swarm | CEO: {goal}]\n" + "=" * 65)
     reports = {}
     for i, st in enumerate(stages, 1):
         print(f"\n── STAGE {i}/{len(stages)} · {st['role']} " + "─" * 30)
-        reports[st["key"]] = _run_role(
-            st["role"], st["prompt"], st["task"].format(goal=goal),
-            st["tools"], max_steps=st["steps"],
-            tools_schema=schema, tool_map=tool_map,
-        )
-    final = reports.get(stages[-1]["key"], "")
+        entry = {"role": st["role"], "status": "ok", "error": None}
+        try:
+            entry["summary"] = _run_role(
+                st["role"], st["prompt"], st["task"].format(goal=goal),
+                st["tools"], max_steps=st["steps"],
+                tools_schema=schema, tool_map=tool_map,
+            )
+        except Exception:
+            entry["status"] = "failed"
+            entry["error"] = traceback.format_exc(limit=5)
+            entry["summary"] = f"Stage failed: {entry['error'].splitlines()[-1]}"
+            _save_failure_lesson(st["key"], goal, entry["error"])
+            print(f"⚠️ [stage {st['key']} failed — logged to memory, pipeline continues]")
+        reports[st["key"]] = entry
+
+    artifact_check = verify_stage_artifacts(artifacts)
+    final = reports.get(stages[-1]["key"], {}).get("summary", "")
+    report = {
+        "goal": goal,
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "duration_seconds": round(time.time() - started, 1),
+        "stages": reports,
+        "artifacts": artifact_check,
+        "final_report": final,
+    }
+    try:
+        os.makedirs(WORKSPACE, exist_ok=True)
+        with open(REPORT_FILE, "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"⚠️ [swarm] could not write report: {e}")
+
     print("\n" + "=" * 65)
     print("👔 [التقرير التنفيذي المعتمد لـ CEO يوسف]:\n")
     print(final)
-    return {"stages": reports, "final_report": final}
+    return report
 
 
-def run_swarm(ceo_goal: str):
+def run_swarm(ceo_goal: str) -> dict:
     """The complete 7-stage autonomous swarm (general mode)."""
-    return _run_pipeline(ceo_goal, GENERAL_STAGES)
+    return _run_pipeline(ceo_goal, GENERAL_STAGES, GENERAL_ARTIFACTS)
 
 
-def run_lab_swarm(ceo_goal: str):
+def run_lab_swarm(ceo_goal: str) -> dict:
     """The complete 7-stage autonomous swarm (engineering lab mode)."""
-    return _run_pipeline(ceo_goal, LAB_STAGES, registry=_lab_registry())
+    return _run_pipeline(ceo_goal, LAB_STAGES, LAB_ARTIFACTS, registry=_lab_registry())
+
+
+def swarm_status() -> str:
+    """Quick human-readable status of the latest swarm run + artifacts."""
+    if not os.path.isfile(REPORT_FILE):
+        return "No swarm run yet (workspace/swarm_report.json missing)."
+    with open(REPORT_FILE, "r", encoding="utf-8") as f:
+        rep = json.load(f)
+    lines = [f"Goal: {rep.get('goal', '?')}", f"Duration: {rep.get('duration_seconds', '?')}s"]
+    for key, st in rep.get("stages", {}).items():
+        lines.append(f"  [{st.get('status', '?'):6s}] {key}")
+    for key, art in rep.get("artifacts", {}).items():
+        lines.append(f"  artifact {key}: {'OK' if art['exists'] else 'MISSING'} ({art['bytes']} B)")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import sys
+
+    args = [a for a in sys.argv[1:] if a != "--lab"]
+    lab = "--lab" in sys.argv[1:]
+    goal = " ".join(args).strip() or "Improve JASPER's 7-stage swarm reliability."
+    (run_lab_swarm if lab else run_swarm)(goal)

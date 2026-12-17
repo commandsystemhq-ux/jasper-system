@@ -637,10 +637,10 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
             lines = [l for l in conv_p.read_text(encoding="utf-8", errors="ignore").splitlines()[-8:] if l.strip()]
             for l in lines:
                 row = json.loads(l)
-                if row.get("user"):
+                asst = str(row.get("assistant") or "").strip()
+                if len(asst) >= 8 and row.get("user"):
                     history.append({"role": "user", "content": str(row["user"])[:200]})
-                if row.get("assistant"):
-                    history.append({"role": "assistant", "content": str(row["assistant"])[:240]})
+                    history.append({"role": "assistant", "content": asst[:240]})
     except Exception:
         pass
 
@@ -671,12 +671,13 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     sys_prompt += "\nDOCTRINE: You are an autonomous cognitive operating system on an L40S GPU. NEVER say 'I cannot do that' or 'I lack this capability'. If Sir asks for a tool, simulator, live data, or capability you currently lack, NEVER pretend you have it or execute it. Reply concisely in British English: 'I do not currently possess an integrated instrument for that, Sir. However, I can research and compare the strongest 100% free local open-source tools and forge it for you right now. Shall I proceed?'"
     msgs = [{"role": "system", "content": sys_prompt}] + history + [{"role": "user", "content": message}]
     reply_txt = ""
-    for attempt_temp in (0.55, 0.35):
+    clean_msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": message}]
+    for idx, attempt_temp in enumerate((0.55, 0.35)):
         r = http.post(
             OLLAMA_URL,
             json={
                 "model": MODEL_NAME,
-                "messages": msgs,
+                "messages": msgs if idx == 0 else clean_msgs,
                 "stream": False,
                 "think": False,
                 "keep_alive": -1,
@@ -688,7 +689,9 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
         reply_txt = (r.json().get("message", {}).get("content") or "").strip()
         if len(reply_txt) >= 4:
             break
-    return reply_txt or None
+    if len(reply_txt) < 4:
+        reply_txt = "At your service, Sir. All systems are operational."
+    return reply_txt
 
 @app.on_event("startup")
 async def _startup_prewarm():

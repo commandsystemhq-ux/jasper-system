@@ -205,10 +205,20 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                     break
                 rt.join(timeout=0.5)
             rt.join(timeout=2)
+            if not cancelled and p.poll() is None:
+                # Guarantee a real integer returncode (never EXIT=None).
+                try:
+                    p.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    try: p.kill()
+                    except Exception: pass
+                    try: p.wait(timeout=5)
+                    except Exception: pass
             text = "".join(chunks)
             if cancelled:
                 return "CANCELLED: command stopped safely by user."
-            return f"EXIT={p.returncode}\n{text[-20000:]}"
+            rc = p.returncode if p.returncode is not None else -9
+            return f"EXIT={rc}\n{text[-20000:]}"
         if name in CUSTOM_TOOL_MAP:
             return str(CUSTOM_TOOL_MAP[name](**(args or {})))
         if name == "invoke_swarm":
@@ -398,9 +408,103 @@ def _is_read_shell(cmd: str) -> bool:
     write_hints = ("npm ", "git ", "pip ", "apt ", "systemctl", "sed -i", "python", "node ", "playwright", ">", "mkdir", "cp ", "mv ", "rm ")
     return not any(h in c for h in write_hints)
 
+_ACTION_VERBS_EN = (
+    "build", "deploy", "create", "update", "write", "patch", "fix", "edit",
+    "implement", "wire", "tune", "run", "execute", "test", "pytest", "commit",
+    "push", "restart", "install", "forge", "continue", "resume", "pipeline",
+)
+_ACTION_VERBS_AR = (
+    "بناء", "تطوير", "صلح", "صلّح", "عدل", "عدّل", "اكتب", "شغل", "شغّل",
+    "كمل", "كمّل", "نفذ", "نفّذ", "اختبر", "افحص", "ارفع", "إعادة", "تصميم",
+    "امسح", "ثبت", "ابني", "اصنع", "صمم", "درّب", "درب", "تدريب",
+)
+
 def _needs_action(msg: str) -> bool:
     m = (msg or "").lower()
-    return len(m) >= 180 or any(k in m for k in ("بناء", "إعادة", "تصميم", "تطوير", "امسح", "ثبت", "ارفع", "صلح", "build_and_deploy", "playwright"))
+    if not m:
+        return False
+    if any(k in m for k in _ACTION_VERBS_AR):
+        return True
+    if any(re.search(r"\b" + v + r"\w*", m) for v in _ACTION_VERBS_EN):
+        return True
+    return len(m) >= 180 or "build_and_deploy" in m or "playwright" in m
+
+def _missing_mission_checks(user_msg, steps, did_modify, did_deploy):
+    """Mission Verification Gate: deterministically verify that items Sir
+    explicitly requested actually ran and succeeded before we may exit."""
+    m = (user_msg or "").lower()
+    results = [str(s.get("result", "")) for s in steps]
+    missing = []
+
+    def _ok(pred):
+        return any(pred(r) for r in results)
+
+    # 1) Explicit file deliverables (e.g. ARCHITECTURE.md) must exist on disk.
+    for fname in re.findall(r"[\w./-]+\.(?:md|py|json|jsonl|stl|txt|ya?ml|toml|html|css|js)", m):
+        if not (ROOT / fname).exists():
+            missing.append(f"deliverable file {fname} does not exist")
+
+    # 2) Named code symbols must be present in their target file.
+    if "sync_architecture_ledger" in m:
+        try:
+            if "sync_architecture_ledger" not in (ROOT / "jasper_core/agent_tools.py").read_text(encoding="utf-8"):
+                missing.append("symbol sync_architecture_ledger not found in jasper_core/agent_tools.py")
+        except Exception:
+            missing.append("symbol sync_architecture_ledger not found in jasper_core/agent_tools.py")
+
+    # 3) Explicitly requested verification commands must have run and passed.
+    if "pytest" in m and not _ok(lambda r: "passed" in r.lower() and "pytest" in r.lower()):
+        missing.append("pytest was requested but no passing pytest run is recorded")
+    if "npm run build" in m and not _ok(lambda r: "WEB_UI BUILD EXIT=0" in r or ("built in" in r.lower() and "error" not in r.lower())):
+        missing.append("npm run build was requested but no successful build is recorded")
+    if ("git push" in m or "build_and_deploy" in m or " push" in m) and not _ok(lambda r: "DEPLOYED EXIT=0" in r or "push" in r.lower()):
+        missing.append("git push / build_and_deploy was requested but no successful push is recorded")
+
+    # 4) Multi-part numbered tasks: every numbered part needs real tool steps.
+    parts = re.findall(r"(?:^|\n)\s*(\d+)[\.\)]\s+\S", user_msg or "")
+    if len(parts) >= 2 and len(steps) < len(parts):
+        missing.append(f"multi-part task has {len(parts)} parts but only {len(steps)} tool steps ran")
+
+    return missing
+
+def _ollama_chat_stream(payload, cancel_event=None, read_timeout=180):
+    """Streaming Ollama chat: long xhigh thoughts stream live (no blind 420s
+    HTTP hangs), cancel checks work mid-generation, and done_reason /
+    eval_count / prompt_eval_count are captured. Prints 1 crisp progress line."""
+    payload = dict(payload)
+    payload["stream"] = True
+    content_parts, tool_calls = [], []
+    done_reason, eval_count, prompt_eval_count = None, None, None
+    with requests.post(OLLAMA_CHAT, json=payload, stream=True, timeout=(15, read_timeout)) as resp:
+        if resp.status_code != 200:
+            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:250]}")
+        for raw in resp.iter_lines(decode_unicode=True):
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            if not raw:
+                continue
+            try:
+                row = json.loads(raw)
+            except Exception:
+                continue
+            if row.get("done"):
+                done_reason = row.get("done_reason")
+                eval_count = row.get("eval_count")
+                prompt_eval_count = row.get("prompt_eval_count")
+                continue
+            m = row.get("message") or {}
+            if m.get("content"):
+                content_parts.append(m["content"])
+            for tc in (m.get("tool_calls") or []):
+                tool_calls.append(tc)
+    content = "".join(content_parts)
+    print(f"[agent] stream done: {len(content)} chars, {len(tool_calls)} tool_calls, "
+          f"done_reason={done_reason}, eval_count={eval_count}, prompt_eval_count={prompt_eval_count}", flush=True)
+    message = {"role": "assistant", "content": content}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return {"message": message, "done_reason": done_reason,
+            "eval_count": eval_count, "prompt_eval_count": prompt_eval_count}
 
 def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, progress_cb=None):
     """Agent loop. `cancel_event` (threading.Event) stops the loop cleanly at the
@@ -414,6 +518,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     enriched_user = f"{user_msg}\n\n[AUTO-RECALLED MEMORY & CAPABILITIES]\n{recalled}" if recalled else user_msg
     msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
+    last_done_reason = None
     action_required = _needs_action(user_msg)
     deadline = time.time() + 3600  # 1h sliding stall guard (resets every step & cooldown)
     hard_deadline = time.time() + 2000 * 3600  # 2000h ceiling
@@ -431,7 +536,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         except Exception:
             return None
     try:
-      while True:
+      for step_idx in range(180):
         # ── Thermal Guard: pause smoothly at >=90°C until L40S cools <=70°C ──
         t_gpu = _gpu_temp()
         if t_gpu is not None and t_gpu >= 90:
@@ -448,7 +553,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             return _cancel_reply()
         if time.time() > deadline:
             return "The time limit expired after a long stall with no progress, Sir — I stopped the task safely.", steps
-        def _compact_msgs(all_m, keep_recent=16, max_chars=72000):
+        def _compact_msgs(all_m, keep_recent=20, max_chars=130000):
             if len(all_m) <= 2 + keep_recent and sum(len(str(x.get("content", ""))) for x in all_m) <= max_chars:
                 return all_m
             head = all_m[:2]
@@ -468,28 +573,27 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 while drop_idx < len(res) and res[drop_idx].get("role") == "tool":
                     res.pop(drop_idx)
             return res
-        req_msgs = _compact_msgs(msgs, keep_recent=16, max_chars=72000)
+        req_msgs = _compact_msgs(msgs, keep_recent=20, max_chars=130000)
         cur = think_state["level"]
         fallbacks = []
         for t in (cur, "medium", "low", False):
             if t not in fallbacks: fallbacks.append(t)
         msg, last_err = {}, ""
         for idx_fb, think_mode in enumerate(fallbacks):
-            use_msgs = req_msgs if idx_fb < 2 else _compact_msgs(msgs, keep_recent=8, max_chars=32000)
+            use_msgs = req_msgs if idx_fb < 2 else _compact_msgs(msgs, keep_recent=10, max_chars=70000)
+            payload = {
+                "model": model, "messages": use_msgs, "tools": TOOLS,
+                "think": think_mode, "keep_alive": -1,
+                "options": {"num_ctx": 65536, "num_predict": 16384 if think_mode == "xhigh" else 12288},
+            }
             try:
-                resp = requests.post(OLLAMA_CHAT, json={
-                    "model": model, "messages": use_msgs, "tools": TOOLS,
-                    "stream": False, "think": think_mode, "keep_alive": "30m",
-                    "options": {"num_ctx": 65536, "num_predict": 12288}
-                }, timeout=420)
-                if resp.status_code == 200:
-                    cand = resp.json().get("message", {})
-                    if (cand.get("tool_calls") or (cand.get("content") or "").strip()):
-                        msg = cand
-                        break
-                    last_err = f"empty reply at think={think_mode}"
-                else:
-                    last_err = f"HTTP {resp.status_code}: {resp.text[:250]}"
+                out = _ollama_chat_stream(payload, cancel_event=cancel_event, read_timeout=180)
+                cand = out.get("message", {})
+                last_done_reason = out.get("done_reason")
+                if (cand.get("tool_calls") or (cand.get("content") or "").strip()):
+                    msg = cand
+                    break
+                last_err = f"empty reply at think={think_mode}"
             except Exception as ex:
                 last_err = str(ex)
         if not msg:
@@ -502,46 +606,26 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         tcs = msg.get("tool_calls") or []
         if not tcs:
             content_low = (msg.get("content") or "").lower()
-            # If the model is narrating intentions instead of writing code, FORCE it to keep executing tools!
-            narrative_markers = ("writing ", "i will ", "now i ", "next i ", "let me ", "clean —", "writing the", "step ", "proceeding to")
+            # If the model is narrating intentions instead of executing, FORCE it to keep executing tools!
+            narrative_markers = ("i will", "now i", "next i", "next,", "let me", "step 2", "step 3", "proceeding to", "continuing", "remaining", "i'm going to", "going to")
             is_narrating_future = any(nm in content_low for nm in narrative_markers)
-            
-            # Mission critical verification: did it actually write swarm.py?
-            swarm_file = ROOT / "jasper_core/swarm.py"
-            swarm_unwritten = (swarm_file.exists() and len(swarm_file.read_text(encoding="utf-8")) < 2500)
-            
-            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 1000:
+            # Mission Verification Gate: did the explicitly requested items actually run and succeed?
+            missing = _missing_mission_checks(user_msg, steps, did_modify, did_deploy)
+            first_pass_gap = action_required and not did_modify
+            if (last_done_reason == "length" or is_narrating_future or missing or first_pass_gap) and premature_nudges < 12:
                 premature_nudges += 1
                 msgs.append(msg)
-                msgs.append({
-                    "role": "user",
-                    "content": "DO NOT STOP OR NARRATE! You just gave transitional text. You have NOT written the complete code yet. Execute `write_file` or `patch_file` on `jasper_core/swarm.py` right now and verify it with `lint_and_test`!"
-                })
-                continue
-            content_low = (msg.get("content") or "").lower()
-            # If the model is narrating intentions instead of writing code, FORCE it to keep executing tools!
-            narrative_markers = ("writing ", "i will ", "now i ", "next i ", "let me ", "clean —", "writing the", "step ", "proceeding to")
-            is_narrating_future = any(nm in content_low for nm in narrative_markers)
-            
-            # Mission critical verification: did it actually write swarm.py?
-            swarm_file = ROOT / "jasper_core/swarm.py"
-            swarm_unwritten = (swarm_file.exists() and len(swarm_file.read_text(encoding="utf-8")) < 2500)
-            
-            if (action_required and (not did_modify or is_narrating_future or swarm_unwritten)) and premature_nudges < 1000:
-                premature_nudges += 1
-                msgs.append(msg)
-                msgs.append({
-                    "role": "user",
-                    "content": "DO NOT STOP OR NARRATE! You just gave transitional text. You have NOT written the complete code yet. Execute `write_file` or `patch_file` on `jasper_core/swarm.py` right now and verify it with `lint_and_test`!"
-                })
-                continue
-            needs_deploy = ("build_and_deploy" in user_msg)
-            txt_low = (msg.get("content") or "").lower()
-            looks_unfinished = any(p in txt_low for p in ("now ", "next,", "next i", "i will ", "let me ", "remaining", "step 2", "step 3", "continuing"))
-            if action_required and (not did_modify or (needs_deploy and not did_deploy) or looks_unfinished) and premature_nudges < 6:
-                premature_nudges += 1
-                msgs.append(msg)
-                msgs.append({"role": "user", "content": "DO NOT stop mid-work! Execute ALL remaining edits/installations/tests via tool calls until 100% complete, then report ONLY verified final results."})
+                if last_done_reason == "length":
+                    nudge = "Your previous reply was cut off at the token limit (done_reason=length). Continue EXACTLY where you stopped and finish the mission with tool calls."
+                elif missing:
+                    nudge = ("MISSION VERIFICATION GATE FAILED — the following explicitly requested items did NOT run or did not succeed: "
+                             + "; ".join(missing[:6])
+                             + ". Execute the missing steps NOW via tool calls, then report only verified results.")
+                elif first_pass_gap:
+                    nudge = "You have not modified anything yet. Execute the requested work NOW via tool calls (write/patch/run/verify), then report only verified results."
+                else:
+                    nudge = "DO NOT STOP OR NARRATE! You just gave transitional text. Execute ALL remaining edits/installations/tests via tool calls until 100% complete, then report ONLY verified final results."
+                msgs.append({"role": "user", "content": nudge})
                 continue
             if did_modify:
                 try:
@@ -588,6 +672,6 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             msgs.append({"role": "user", "content": "CIRCUIT BREAKER: 3 consecutive failures (thinking=xhigh). Diagnose root cause and pivot!"})
         elif read_streak >= 8:
             msgs.append({"role": "user", "content": "STOP READING NOW: You have enough context—start patching/writing code IMMEDIATELY."})
-      return "Reached 1000-step safety limit.", steps
+      return "Reached 180-step safety limit.", steps
     finally:
       pass

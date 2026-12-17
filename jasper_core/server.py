@@ -571,10 +571,12 @@ _NEEDS_TOOLS_RE = _re_fast.compile(
     r"(افتح|اقرا|اقرأ|اكتب|عدل|عدّل|صلح|صلّح|امسح|احذف|شغل|شغّل|ابني|اصنع|صمم|درّب|درب|تدريب|"
     r"فحص|افحص|اختبر|ارفع|ابحث|دور|ملف|كود|مجلد|ذاكرة|احفظ|تذكر|افتكر|امان|أمان|سرب|ورشة|هولوجرام|"
     r"العمليات|اوقف|إيقاف|كانسل|موقع|رابط|محاكاة|بايثون|جيت|كلاود|تيرمينال|سيرفر|"
+    r"كمل|كمّل|استمر|واصل|تابع|نفذ|نفّذ|"
     r"\b(?:open|read|write|patch|edit|fix|delete|remove|run|build|deploy|push|commit|git|"
     r"search|find|grep|test|lint|ruff|pytest|train|qlora|lora|cad|stl|step|simulat|pybamm|"
     r"sympy|arxiv|playwright|screenshot|inspect|security|bandit|audit|memory|skill|tool|"
-    r"swarm|job|cancel|http|url|file|code|src|web_ui|jasper_core|server\.py|suit|helmet|reactor|drone|fluid|water|cfd|circuit|spice|physics|mujoco|blender|3d|mesh|render|create|make|generate|armor|iron)\b)",
+    r"swarm|job|cancel|http|url|file|code|src|web_ui|jasper_core|server\.py|suit|helmet|reactor|drone|fluid|water|cfd|circuit|spice|physics|mujoco|blender|3d|mesh|render|create|make|generate|armor|iron|"
+    r"continue|resume|proceed|finish)\b)",
     _re_fast.IGNORECASE,
 )
 
@@ -753,14 +755,51 @@ async def chat(body: ChatReq, req: Request):
     # VOICE requests (from the mic) ALWAYS take this path — a spoken sentence
     # must NEVER become a background job or open the terminal.
     _msg = (body.message or "").strip()
-    _confirm_re = _re_fast.compile(r"^(of course|yes|yeah|yep|sure|proceed|do it|go ahead|build it|install it|ok|okay|confirm|approved)(\s+(sir|jarvis|please))?[.!؟?\s]*$", _re_fast.I)
+    _continue_re = _re_fast.compile(r"^(continue|resume|keep going|finish|finish it|كمل|كمّل|استمر|واصل|تابع)(\s+(sir|jarvis|please))?[.!؟?\s]*$", _re_fast.I)
+    _continue_exec = False
+    if _continue_re.match(_msg):
+        # 1) A live job is running → report its live status directly.
+        _active = [(k, j) for k, j in JOBS.items() if not j.get("done")]
+        if _active:
+            _k, _j = max(_active, key=lambda kv: kv[1].get("started_at", 0))
+            _elapsed = int(time.time() - _j.get("started_at", time.time()))
+            return {
+                "ok": True,
+                "reply": (
+                    f"Still working, Sir — job {_k} is live: {_j.get('step_count', 0)} steps so far, "
+                    f"{_elapsed}s elapsed, last tool: {_j.get('last_tool') or 'warming up'}. "
+                    f"It will report the moment it finishes."
+                ),
+                "steps": [], "fast": True,
+            }
+        # 2) No live job → resume the most recent real task (len > 25) at xhigh.
+        _continue_exec = True
+        try:
+            _cp = MEM_DIR / "conversations.jsonl"
+            if _cp.exists():
+                _rows = [json.loads(l) for l in _cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-12:] if l.strip()]
+                for _row in reversed(_rows):
+                    _prev_u = (_row.get("user") or "").strip()
+                    if len(_prev_u) > 25:
+                        body.message = (
+                            f"CONTINUE DIRECTIVE: Sir said '{_msg}' — resume the most recent real task and execute ALL remaining unfinished parts completely at xhigh. "
+                            f"Original request: {_prev_u}\n"
+                            f"Proposed plan / last state: {(_row.get('assistant') or '')[:1500]}\n"
+                            f"Rules: 1) Pick up exactly where it stopped — do NOT redo finished parts. "
+                            f"2) If building a 3D CAD/mesh object, use CadQuery / Blender headless / Trimesh and SAVE the .stl inside /home/ubuntu/jasper/workspace/. "
+                            f"3) Report ONLY verified real results and file paths."
+                        )
+                        break
+        except Exception:
+            pass
+    _confirm_re = _re_fast.compile(r"^(of course|yes|yeah|yep|sure|proceed|do it|go ahead|build it|install it|ok|okay|confirm|approved|ايوه|أيوه|نعم|تمام|ماشي|يلا|اكيد|أكيد|موافق|ابدأ|نفذ|نفّذ)(\s+(sir|jarvis|please))?[.!؟?\s]*$", _re_fast.I)
     _bypass_ask_re = _re_fast.compile(r"\b(right now|immediately|without asking|no confirmation|skip ask|force run)\b", _re_fast.I)
     _confirm_exec = False
     if _confirm_re.match(_msg):
         try:
             _cp = MEM_DIR / "conversations.jsonl"
             if _cp.exists():
-                _rows = [json.loads(l) for l in _cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-3:] if l.strip()]
+                _rows = [json.loads(l) for l in _cp.read_text(encoding="utf-8", errors="ignore").splitlines()[-10:] if l.strip()]
                 for _row in reversed(_rows):
                     _pa = (_row.get("assistant") or "").lower()
                     if any(k in _pa for k in ("shall i proceed", "would you like me to", "confirm", "forge", "build", "install", "execute")):
@@ -779,7 +818,7 @@ async def chat(body: ChatReq, req: Request):
         except Exception:
             pass
 
-    if (not _confirm_exec) and (not _is_casual_chat(_msg, body.web_search)) and (not _bypass_ask_re.search(_msg)):
+    if (not _confirm_exec) and (not _continue_exec) and (not _is_casual_chat(_msg, body.web_search)) and (not _bypass_ask_re.search(_msg)):
         try:
             _plan_prompt = (
                 f"Sir asked: '{_msg}'. You have CadQuery, Blender, Trimesh, MuJoCo, PyBaMM, PySpice, NVIDIA Warp, Taichi, and local Python tools. "
@@ -794,7 +833,7 @@ async def chat(body: ChatReq, req: Request):
         except Exception:
             pass
 
-    if (not _confirm_exec) and _is_casual_chat(_msg, body.web_search):
+    if (not _confirm_exec) and (not _continue_exec) and _is_casual_chat(_msg, body.web_search):
         try:
             fast_reply = await asyncio.to_thread(_fast_voice_chat, _msg, body.mood or STATE.get("mood", "friend"), "")
             if fast_reply:
@@ -869,13 +908,13 @@ async def chat(body: ChatReq, req: Request):
                     run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx + mem_ctx, on_step,
                     JOBS[jid]["cancel_event"],
                 ),
-                timeout=None,  # Constitution: 15-minute hard cap on any background job
+                timeout=2400,  # Constitution: 40-minute hard cap on any background job
             )
         except asyncio.TimeoutError:
             # Hard cap hit → stop the agent loop safely and free the L40S.
             timed_out = True
             JOBS[jid]["cancel_event"].set()
-            reply = "The 15-minute time limit has expired, Sir — I stopped the task safely to free the L40S."
+            reply = "The 40-minute safety cap has expired, Sir — I stopped the task safely to free the L40S. Say 'continue' and I'll pick up exactly where I left off."
             steps = JOBS[jid]["steps"]
         except Exception as e:
             reply, steps = f"Error: {e}", JOBS[jid]["steps"]

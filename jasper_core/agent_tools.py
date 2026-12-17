@@ -432,17 +432,17 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             return None
     try:
       while True:
-        # ── Thermal Guard: pause smoothly at >=80°C until L40S cools <=72°C ──
+        # ── Thermal Guard: pause smoothly at >=90°C until L40S cools <=70°C ──
         t_gpu = _gpu_temp()
-        if t_gpu is not None and t_gpu >= 80:
+        if t_gpu is not None and t_gpu >= 90:
             if cb:
-                cb({"tool": "thermal_pause", "args": {"temp_c": t_gpu}, "result": f"L40S at {t_gpu}°C — cooling below 72°C..."})
+                cb({"tool": "thermal_pause", "args": {"temp_c": t_gpu}, "result": f"L40S at {t_gpu}°C — cooling below 70°C..."})
             cool_start = time.time()
-            while not _cancelled() and (time.time() - cool_start) < 180:
+            while not _cancelled() and (time.time() - cool_start) < 600:
                 time.sleep(5)
                 deadline = time.time() + 3600
                 cur_t = _gpu_temp()
-                if cur_t is not None and cur_t <= 72:
+                if cur_t is not None and cur_t <= 70:
                     break
         if _cancelled():
             return _cancel_reply()

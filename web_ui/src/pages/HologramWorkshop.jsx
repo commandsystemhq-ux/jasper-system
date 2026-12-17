@@ -4,6 +4,7 @@ import { useJasperStore } from '../stores/useJasperStore.js';
 import { gestureBus } from '../lib/gestureBus.js';
 
 export default function HologramWorkshop() {
+  const lang = useJasperStore((s) => s.lang);
   const mountRef = useRef(null);
   const engineRef = useRef(null);
   const lastLoadedRef = useRef({ relpath: '', mtime: 0 });

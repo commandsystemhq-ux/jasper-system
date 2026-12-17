@@ -816,10 +816,10 @@ async def _startup_prewarm():
             resume_msg = (
                 "WATCHDOG GUARDIAN RESUME: The service restarted mid-mission. "
                 f"Inspect current disk state, do NOT redo completed work, and finish ALL "
-                f"remaining items now. Original mission: {msg}"
+                f"remaining items now, immediately without asking. Original mission: {msg}"
             )
             class _FakeReq:
-                headers = {}
+                headers = {"x-jasper-key": API_KEY}
             await chat(ChatReq(message=resume_msg, web_search=False), req=_FakeReq())
         except Exception as e:
             print(f"[Guardian] Startup recovery skipped: {e}", flush=True)
@@ -931,11 +931,20 @@ async def chat(body: ChatReq, req: Request):
     }
     # ── Background Watchdog Guardian: persist this job so startup recovery
     #    can resume it if the service restarts mid-mission. ──
+    # Preserve the Guardian's resume_count (only when a live job is being resumed)
+    # so the 2-resume cap is never bypassed by a fresh save here.
+    _prev_resume = 0
+    try:
+        _prev = read_json(MEM_DIR / "active_job.json", {})
+        if isinstance(_prev, dict) and not _prev.get("done") and not _prev.get("cancelled"):
+            _prev_resume = int(_prev.get("resume_count", 0))
+    except Exception:
+        _prev_resume = 0
     _save_active_job({
         "job_id": jid,
         "message": body.message,
         "started_at": time.time(),
-        "resume_count": 0,
+        "resume_count": _prev_resume,
         "intentional_restart": False,
         "done": False,
     })
@@ -1052,7 +1061,7 @@ async def chat(body: ChatReq, req: Request):
                     timeout=2400,
                 )
                 reply = reply2
-                steps = steps2 if steps2 else steps
+                steps = list(JOBS[jid]["steps"])
             except asyncio.TimeoutError:
                 timed_out = True
                 JOBS[jid]["cancel_event"].set()

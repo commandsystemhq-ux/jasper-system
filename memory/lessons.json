@@ -69,5 +69,9 @@
   {
     "topic": "general",
     "lesson": "Phase A Gate 1 verified & deployed (commit cbdcb91). Key bug: Three.js rAF callbacks registered as bare method refs (`requestAnimationFrame(this._tick)`) lose `this` in strict-mode ES modules → \"Cannot read properties of undefined (reading '_disposed')\" under React StrictMode double-mount. Fix: always wrap in arrow `(ts) => this._tick(ts)`. Also: backend push_feed sends {id,kind,text,ts} objects — UI store must type feed as FeedItem[], not string[], or React error #31 on /#/logs. /api/workspace/models 401 without x-jasper-key is EXPECTED (JASPER_API_KEY set in jasper-api.service); UI degrades gracefully to HOLO·SUIT fallback."
+  },
+  {
+    "topic": "general",
+    "lesson": "Section 18 (Gate 18) delivered 2026-12-18: jasper_core/computer_control.py implements atomic Observe->Plan->Execute->Verify loop with 3 layers (Playwright/CDP DOM, PyAutoGUI/xdotool Xvfb sandbox, vision grid locator with pluggable OmniParser/SeeClick adapter). 5 safety brakes all hard-block: dry_run=True default, /tmp/jasper_kill_switch sentinel + in-memory flag + API trigger, URL allowlist, sensitive-content blocker (banking/email/password/system-settings/destructive shell), immutable JSONL audit ledger logs/computer_control_audit.jsonl with sha256 before/after screenshot hashes. Wired: agent_tools.exec_tool 'computer_control' + /api/computer-control/status + /api/computer-control/kill in server.py. laptop_client/laptop_desktop_bridge.py bridges HP laptop desktop over SSH tunnel. tests/test_computer_control.py: 11 passed. Gotcha: patch_file into agent_tools.py TOOLS list dropped trailing comma -> SyntaxError; fix by ensuring each entry line ends with comma. Commit 7fa8408 pushed."
   }
 ]

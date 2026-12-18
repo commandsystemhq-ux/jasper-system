@@ -1,18 +1,26 @@
 {
   "section": 19,
-  "query": "solid state battery energy density",
-  "generated_at": "2026-12-18T15:14:26+00:00",
-  "latency_ms": 69428,
+  "query": "Ollama num_predict cap zombie GPU task saturation",
+  "generated_at": "2026-12-18T19:14:14+00:00",
+  "latency_ms": 22532,
   "search": {
-    "query": "solid state battery energy density",
-    "ts": "2026-12-18T15:13:18+00:00",
-    "latency_ms": 1449,
+    "query": "Ollama num_predict cap zombie GPU task saturation",
+    "ts": "2026-12-18T19:13:53+00:00",
+    "latency_ms": 1567,
     "engine_status": {
+      "searxng": {
+        "ok": true,
+        "count": 0
+      },
       "rss": {
         "ok": true,
         "count": 0
       },
-      "searxng": {
+      "wikipedia": {
+        "ok": true,
+        "count": 0
+      },
+      "openalex": {
         "ok": true,
         "count": 0
       },
@@ -20,208 +28,116 @@
         "ok": true,
         "count": 5
       },
-      "wikipedia": {
-        "ok": true,
-        "count": 3
-      },
-      "openalex": {
-        "ok": true,
-        "count": 5
-      },
       "duckduckgo": {
         "ok": true,
-        "count": 0
+        "count": 4
       }
     },
     "results": [
       {
-        "title": "Solid-state battery",
-        "url": "https://en.wikipedia.org/wiki/Solid-state_battery",
-        "snippet": "conventional batteries. Theoretically, solid-state batteries offer much higher energy density than the typical lithium-ion or lithium polymer batteries. While",
-        "engine": "wikipedia",
+        "title": "How to use `num_predict`? · Issue #581 · ollama/ollama - GitHub",
+        "url": "https://github.com/ollama/ollama/issues/581",
+        "snippet": "Sep 23, 2023 · From #318 (comment), I see num_predict exists, and am trying to figure out how to use it. Where are the docs on parameters like this? More specifically, I am trying to figure out how to specify num_predict (and similar parameters) to the Ollama server process and/or /generate API calls.",
+        "engine": "duckduckgo",
         "source_type": "web",
-        "score": 0.9,
+        "score": 1.0,
         "published": "",
-        "extra": {
-          "wiki_ts": "2026-12-05T08:29:49Z"
-        }
+        "extra": {}
       },
       {
-        "title": "Introduction to High-Temperature Superconductivity for Solid State Chemists",
-        "url": "https://arxiv.org/abs/2602.12608v2",
-        "snippet": "Superconductivity is one of the most amazing properties that metallic conductors exhibit. Electrical resistance is completely eliminated below the critical temperature (Tc), which is the most important parameter in superconductivity. Since the discovery of copper oxide superconductors 39 years ago, many solid state chemists have made significant contributions to the field by discovering new compounds and producing high-quality samples for physical measurements. However, superconductivity researc",
+        "title": "Hardware support - Ollama",
+        "url": "https://docs.ollama.com/gpu",
+        "snippet": "If you have an unsupported AMD GPU you can experiment using the list of supported types below. If you have multiple GPUs with different GFX versions, append the numeric device number to the environment variable to set them individually.",
+        "engine": "duckduckgo",
+        "source_type": "web",
+        "score": 0.99,
+        "published": "",
+        "extra": {}
+      },
+      {
+        "title": "num_gpu (Ollama) parameter in settings seems to be poorly ...",
+        "url": "https://github.com/open-webui/open-webui/discussions/8348",
+        "snippet": "Jan 5, 2025 · GPU used soared to almost 100%, there is still some CPU usage but marginal compared to what it was and generation was quite fast. I think the hint when you hover the mouse over this setting parameter (num_gpu (Ollama)) should be rewritten to reflect this reality.",
+        "engine": "duckduckgo",
+        "source_type": "web",
+        "score": 0.98,
+        "published": "",
+        "extra": {}
+      },
+      {
+        "title": "Ollama num_predict: cap the output length · SSD Nodes",
+        "url": "https://www.ssdnodes.com/learn/ollama-num-predict-explained",
+        "snippet": "Nov 21, 2026 · num_predict is the Ollama option that caps how many tokens a model may generate in one response. It counts output tokens only, so the prompt is never charged against it.",
+        "engine": "duckduckgo",
+        "source_type": "web",
+        "score": 0.97,
+        "published": "",
+        "extra": {}
+      },
+      {
+        "title": "Exploiting Dependency and Parallelism: Real-Time Scheduling and Analysis for GPU Tasks",
+        "url": "https://arxiv.org/abs/2602.20826v2",
+        "snippet": "With the rapid advancement of Artificial Intelligence, the Graphics Processing Unit (GPU) has become increasingly essential across a growing number of safety-critical application domains. Applying a GPU is indispensable for parallel computing; however, the complex data dependencies and resource contention across kernels within a GPU task may unpredictably delay its execution time. To address these problems, this paper presents a scheduling and analysis method for Directed Acyclic Graph (DAG)-str",
         "engine": "arxiv",
         "source_type": "paper",
         "score": 0.85,
-        "published": "2026-02-13T04:27:46Z",
+        "published": "2026-02-24T12:01:57Z",
         "extra": {
           "authors": [
-            "Zenji Hiroi"
+            "Yuanhai Zhang",
+            "Songyang He",
+            "Ruizhe Gou",
+            "Mingyue Cui",
+            "Boyang Li"
           ],
-          "arxiv_id": "http://arxiv.org/abs/2602.12608v2"
+          "arxiv_id": "http://arxiv.org/abs/2602.20826v2"
         }
       },
       {
-        "title": "Lithium-ion battery",
-        "url": "https://en.wikipedia.org/wiki/Lithium-ion_battery",
-        "snippet": "Compared to other rechargeable battery types, they generally have higher specific energy, energy density, and energy efficiency and a longer cycle life",
-        "engine": "wikipedia",
-        "source_type": "web",
-        "score": 0.85,
-        "published": "",
-        "extra": {
-          "wiki_ts": "2026-12-18T14:51:44Z"
-        }
-      },
-      {
-        "title": "Electromagnetic energy calibration of the SoLid detector with horizontal muons",
-        "url": "https://arxiv.org/abs/2507.05180v4",
-        "snippet": "SoLid is a neutrino experiment at very-short baseline searching for active-to-sterile oscillations of reactor antineutrinos. The detection principle is based on the pairing of two types of solid scintillators: polyvinyl toluene and $^6$Li:ZnS(Ag), which is a new technology used in this field of Physics. In addition to good neutron-gamma discrimination, this setup allows the detector to be highly segmented; the basic detection unit is a 5 cm cube. High segmentation provides numerous advantages in",
+        "title": "GPU-Augmented OLAP Execution Engine: GPU Offloading",
+        "url": "https://arxiv.org/abs/2601.19911v1",
+        "snippet": "Modern OLAP systems have mitigated I/O bottlenecks via storage-compute separation and columnar layouts, but CPU costs in the execution layer (especially Top-K selection and join probe) are emerging as new bottlenecks at scale. This paper proposes a hybrid architecture that augments existing vectorized execution by selectively offloading only high-impact primitives to the GPU. To reduce data movement, we use key-only transfer (keys and pointers) with late materialization. We further introduce a R",
         "engine": "arxiv",
         "source_type": "paper",
         "score": 0.82,
-        "published": "2025-07-07T16:35:32Z",
+        "published": "2025-12-24T04:47:28Z",
         "extra": {
           "authors": [
-            "SoLid collaboration"
+            "Ilsun Chang"
           ],
-          "arxiv_id": "http://arxiv.org/abs/2507.05180v4"
+          "arxiv_id": "http://arxiv.org/abs/2601.19911v1"
         }
       },
       {
-        "title": "Lithium–air battery",
-        "url": "https://en.wikipedia.org/wiki/Lithium%E2%80%93air_battery",
-        "snippet": "aprotic, aqueous, solid-state and mixed aqueous–aprotic. A major market driver for batteries is the automotive sector. The energy density of gasoline is",
-        "engine": "wikipedia",
-        "source_type": "web",
-        "score": 0.8,
-        "published": "",
-        "extra": {
-          "wiki_ts": "2026-12-08T03:14:13Z"
-        }
-      },
-      {
-        "title": "(Invited) Solid State Batteries: Energy Density, Cycle- and Manufacturability",
-        "url": "https://doi.org/10.1149/ma2019-02/40/1811",
-        "snippet": "2019 — cited 0x",
-        "engine": "openalex",
-        "source_type": "paper",
-        "score": 0.8,
-        "published": "",
-        "extra": {
-          "doi": "https://doi.org/10.1149/ma2019-02/40/1811",
-          "authors": [
-            "Grigorii L. Soloveichik"
-          ],
-          "openalex_id": "https://openalex.org/W4254788277"
-        }
-      },
-      {
-        "title": "Prospects of Turbulence Studies in High-Energy Density Laser-Generated Plasma: Numerical Investigations in Two Dimensions",
-        "url": "https://arxiv.org/abs/1312.3555v1",
-        "snippet": "We investigate the possibility of generating and studying turbulence in plasma by means of high-energy density laser-driven experiments. Our focus is to create supersonic, self-magnetized turbulence with characteristics that resemble those found in the interstellar medium (ISM). We consider a target made of a spherical core surrounded by a shell made of denser material. The shell is irradiated by a sequence of laser pulses sending inward-propagating shocks that convert the inner core into plasma",
+        "title": "Deep In-GPU Experience Replay",
+        "url": "https://arxiv.org/abs/1801.03138v1",
+        "snippet": "Experience replay allows a reinforcement learning agent to train on samples from a large amount of the most recent experiences. A simple in-RAM experience replay stores these most recent experiences in a list in RAM, and then copies sampled batches to the GPU for training. I moved this list to the GPU, thus creating an in-GPU experience replay, and a training step that no longer has inputs copied from the CPU. I trained an agent to play Super Smash Bros. Melee, using internal game memory values ",
         "engine": "arxiv",
         "source_type": "paper",
         "score": 0.79,
-        "published": "2013-12-12T17:27:25Z",
+        "published": "2018-01-09T20:52:33Z",
         "extra": {
           "authors": [
-            "Timothy Handy",
-            "Tomasz Plewa",
-            "R. Paul Drake",
-            "Andrey Zhiglo"
+            "Ben Parr"
           ],
-          "arxiv_id": "http://arxiv.org/abs/1312.3555v1"
+          "arxiv_id": "http://arxiv.org/abs/1801.03138v1"
         }
       },
       {
-        "title": "Practical evaluation of energy densities for sulfide solid-state batteries",
-        "url": "https://doi.org/10.1016/j.etran.2019.100010",
-        "snippet": "2019 — cited 163x",
-        "engine": "openalex",
-        "source_type": "paper",
-        "score": 0.77,
-        "published": "",
-        "extra": {
-          "doi": "https://doi.org/10.1016/j.etran.2019.100010",
-          "authors": [
-            "Lilu Liu",
-            "Jieru Xu",
-            "Shuo Wang",
-            "Fan Wu",
-            "Hong Li"
-          ],
-          "openalex_id": "https://openalex.org/W2965688420"
-        }
-      },
-      {
-        "title": "The Dark Energy Survey",
-        "url": "https://arxiv.org/abs/astro-ph/0510346v1",
-        "snippet": "We describe the Dark Energy Survey (DES), a proposed optical-near infrared survey of 5000 sq. deg of the South Galactic Cap to ~24th magnitude in SDSS griz, that would use a new 3 sq. deg CCD camera to be mounted on the Blanco 4-m telescope at Cerro Telolo Inter-American Observatory (CTIO). The survey data will allow us to measure the dark energy and dark matter densities and the dark energy equation of state through four independent methods: galaxy clusters, weak gravitational lensing tomograph",
+        "title": "The Role of Data Cap in Optimal Two-part Network Pricing",
+        "url": "https://arxiv.org/abs/1503.01514v6",
+        "snippet": "Internet services are traditionally priced at flat rates; however, many Internet service providers (ISPs) have recently shifted towards two-part tariffs where a data cap is imposed to restrain data demand from heavy users. Although the two-part tariff could generally increase the revenue for ISPs and has been supported by the US FCC, the role of data cap and its optimal pricing structures are not well understood. In this article, we study the impact of data cap on the optimal two-part pricing sc",
         "engine": "arxiv",
         "source_type": "paper",
         "score": 0.76,
-        "published": "2005-10-12T13:33:59Z",
+        "published": "2015-03-05T02:24:35Z",
         "extra": {
           "authors": [
-            "The Dark Energy Survey Collaboration"
+            "Xin Wang",
+            "Richard T. B. Ma",
+            "Yinlong Xu"
           ],
-          "arxiv_id": "http://arxiv.org/abs/astro-ph/0510346v1"
-        }
-      },
-      {
-        "title": "Understanding implications of cathode architecture on energy density of solid-state batteries",
-        "url": "https://doi.org/10.1016/j.ensm.2021.05.001",
-        "snippet": "2021 — cited 73x",
-        "engine": "openalex",
-        "source_type": "paper",
-        "score": 0.74,
-        "published": "",
-        "extra": {
-          "doi": "https://doi.org/10.1016/j.ensm.2021.05.001",
-          "authors": [
-            "Marm B. Dixit",
-            "Anand Parejiya",
-            "Nitin Muralidharan",
-            "Rachid Essehli",
-            "Ruhul Amin"
-          ],
-          "openalex_id": "https://openalex.org/W3163626734"
-        }
-      },
-      {
-        "title": "Large Synoptic Survey Telescope: Dark Energy Science Collaboration",
-        "url": "https://arxiv.org/abs/1211.0310v1",
-        "snippet": "This white paper describes the LSST Dark Energy Science Collaboration (DESC), whose goal is the study of dark energy and related topics in fundamental physics with data from the Large Synoptic Survey Telescope (LSST). It provides an overview of dark energy science and describes the current and anticipated state of the field. It makes the case for the DESC by laying out a robust analytical framework for dark energy science that has been defined by its members and the comprehensive three-year work",
-        "engine": "arxiv",
-        "source_type": "paper",
-        "score": 0.73,
-        "published": "2012-11-01T21:23:33Z",
-        "extra": {
-          "authors": [
-            "LSST Dark Energy Science Collaboration"
-          ],
-          "arxiv_id": "http://arxiv.org/abs/1211.0310v1"
-        }
-      },
-      {
-        "title": "Silicon Solid State Battery: The Solid‐State Compatibility, Particle Size, and Carbon Compositing for High Energy Density",
-        "url": "https://doi.org/10.1002/adfm.202314822",
-        "snippet": "2024 — cited 90x",
-        "engine": "openalex",
-        "source_type": "paper",
-        "score": 0.71,
-        "published": "",
-        "extra": {
-          "doi": "https://doi.org/10.1002/adfm.202314822",
-          "authors": [
-            "Farshad Boorboor Ajdari",
-            "Parnaz Asghari",
-            "Ali Molaei Aghdam",
-            "Fereshteh Abbasi",
-            "Rayavarapu Prasada Rao"
-          ],
-          "openalex_id": "https://openalex.org/W4394808471"
+          "arxiv_id": "http://arxiv.org/abs/1503.01514v6"
         }
       }
     ]
@@ -229,223 +145,134 @@
   "platforms": {
     "youtube": [],
     "reddit": [],
-    "hackernews": [
-      {
-        "title": "Solid-state battery with 100x energy density could be used in Apple devices",
-        "url": "https://9to5mac.com/2024/06/18/solid-state-battery-tdk/",
-        "snippet": "",
-        "engine": "hackernews",
-        "source_type": "platform",
-        "score": 0.26,
-        "published": "2024-06-18T15:33:34Z",
-        "extra": {
-          "hn_id": "40719018",
-          "author": "ricc",
-          "points": 16,
-          "num_comments": 12,
-          "hn_item_url": "https://news.ycombinator.com/item?id=40719018"
-        }
-      },
-      {
-        "title": "BYD begins testing solid-state EV batteries in the Seal",
-        "url": "https://news.ycombinator.com/item?id=44332135",
-        "snippet": "&gt; BYD’s solid-state batteries have an energy density of 400 Wh&#x2F;kg, or nearly twice that of current lithium-ion batteries.<p>I thought the big issue with solid-state (besides dendrites) was a lower energy density than Li-ion? What happened?",
-        "engine": "hackernews",
-        "source_type": "platform",
-        "score": 0.1,
-        "published": "2025-06-20T21:10:14Z",
-        "extra": {
-          "hn_id": "44332135",
-          "author": "majorchord",
-          "points": null,
-          "num_comments": null,
-          "hn_item_url": "https://news.ycombinator.com/item?id=44332135"
-        }
-      },
-      {
-        "title": "TDK claims solid state battery breakthrough",
-        "url": "https://news.ycombinator.com/item?id=40709467",
-        "snippet": "Actual TDK press release.[1]<p>Older TDK story from 2020.[2]<p>TDK claims &quot;a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.&quot; Their &quot;conventional solid state battery&quot; is a tiny thing used in meat thermometers, a ceramic device with, like most ceramic",
-        "engine": "hackernews",
-        "source_type": "platform",
-        "score": 0.1,
-        "published": "2024-06-17T18:46:05Z",
-        "extra": {
-          "hn_id": "40709467",
-          "author": "Animats",
-          "points": null,
-          "num_comments": null,
-          "hn_item_url": "https://news.ycombinator.com/item?id=40709467"
-        }
-      },
-      {
-        "title": "TDK claims solid state battery breakthrough",
-        "url": "https://news.ycombinator.com/item?id=40705081",
-        "snippet": "&gt; TDK Corporation successfully developed a material for CeraCharge, a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.<p>So, that energy density is 100 times greater than whatever TDK&#x27;s previous solid-state battery was, not necessarily 100 times other battery tec",
-        "engine": "hackernews",
-        "source_type": "platform",
-        "score": 0.1,
-        "published": "2024-06-17T12:48:06Z",
-        "extra": {
-          "hn_id": "40705081",
-          "author": "loudmax",
-          "points": null,
-          "num_comments": null,
-          "hn_item_url": "https://news.ycombinator.com/item?id=40705081"
-        }
-      },
-      {
-        "title": "Overview of Early Electric Cars",
-        "url": "https://news.ycombinator.com/item?id=26444170",
-        "snippet": "The problem is the same as its always been: the batteries still aren&#x27;t quite good enough. Batteries still need to become cheaper, safer, more energy dense, more durable, and faster charging.<p>But the good news is that batteries are improving year by year. Probably by 2025 there will be large scale production of EVs with solid-state batteries with better energy density, safety, and charging s",
-        "engine": "hackernews",
-        "source_type": "platform",
-        "score": 0.1,
-        "published": "2021-03-13T05:13:57Z",
-        "extra": {
-          "hn_id": "26444170",
-          "author": "clouddrover",
-          "points": null,
-          "num_comments": null,
-          "hn_item_url": "https://news.ycombinator.com/item?id=26444170"
-        }
-      },
-      {
-        "title": "Jaguar and Audi SUVs Fail to Dent Tesla’s Electric-Car Dominance",
-        "url": "https://news.ycombinator.com/item?id=20735172",
-        "snippet": "&gt; <i>People don&#x27;t buy ICE cars based purely on MPG</i><p>Because range typically isn&#x27;t a problem with ICE cars.<p>I really like the Honda e. It looks good and has good features:<p><a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0\" rel=\"nofollow\">https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0</a><p>But its number one problem is lack of range. Solid-state b",
-        "engine": "hackernews",
-        "source_type": "platform",
-        "score": 0.1,
-        "published": "2019-08-19T05:40:29Z",
-        "extra": {
-          "hn_id": "20735172",
-          "author": "clouddrover",
-          "points": null,
-          "num_comments": null,
-          "hn_item_url": "https://news.ycombinator.com/item?id=20735172"
-        }
-      }
-    ],
+    "hackernews": [],
     "mastodon": []
   },
-  "extracted_pages": [],
+  "extracted_pages": [
+    {
+      "url": "https://github.com/ollama/ollama/issues/581",
+      "method": "playwright",
+      "text": "Repository navigation Description From #318 (comment), I see num_predict exists, and am trying to figure out how to use it. Where are the docs on parameters like this? More specifically, I am trying to figure out how to specify num_predict (and similar parameters) to the Ollama server process and/or /generate API calls. Activity - Hello @jamesbraza! Had a look around - looks like the docs for these parameters are in llama.cpp. For instance, here's the doc for n_predict: https://github.com/ggerganov/llama.cpp/tree/master/examples/main#number-of-tokens-to-predict. I found these types for the parameters https://github.com/jmorganca/ollama/blob/main/llm/llama.go#L378 - it looks like these are out-of-sync with the ones in https://github.com/jmorganca/ollama/blob/main/api/types.go#L161? I don't see num_predict used outside types.go. Does this help? Reacted by James Braza - This parameter tells the LLM the maximum number of tokens it is allowed to generate. It's not exposed in the CLI at the moment, but you can define it directly in the body of requests make to the API at the /generate endpoint. Here is an example of that, setting the num_predict to 1. Requestcurl --request POST \\ --url http://localhost:11434/api/generate \\ --header \"Content-Type: application/json\" \\ --data '{ \"prompt\": \"hi\", \"model\": \"llama2\", \"options\": { \"num_predict\": 1 } }' Response Stream{ \"model\": \"llama2\", \"created_at\": \"2023-09-25T14:32:13.093801Z\", \"response\": \" Hello\", \"done\": false } { \"model\": \"llama2\","
+    },
+    {
+      "url": "https://docs.ollama.com/gpu",
+      "method": "playwright",
+      "text": "Nvidia Ollama supports Nvidia GPUs with compute capability 5.0+ and driver version 550 and newer. Nvidia GPUs with compute capability 5.0 through 6.2 require driver version 570 or newer. Check your compute compatibility to see if your card is supported: https://developer.nvidia.com/cuda-gpus For building locally to support older GPUs, see development. GPU Selection If you have multiple NVIDIA GPUs in your system and want to limit Ollama to use a subset, you can setCUDA_VISIBLE_DEVICES to a comma separated list of GPUs. Numeric IDs may be used, however ordering may vary, so UUIDs are more reliable. You can discover the UUID of your GPUs by running nvidia-smi -L If you want to ignore the GPUs and force CPU usage, use an invalid GPU ID (e.g., “-1”) Linux Suspend Resume On linux, after a suspend/resume cycle, sometimes Ollama will fail to discover your NVIDIA GPU, and fallback to running on the CPU. You can workaround this driver bug by reloading the NVIDIA UVM driver withsudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm AMD Radeon Ollama supports the following AMD GPUs via the ROCm library: NOTE: Additional AMD GPU support is provided by the Vulkan Library - see below. Linux Support Ollama requires the AMD ROCm v7 driver on Linux. You can install or upgrade using theamdgpu-install utility from AMD’s ROCm documentation. Windows Support Ollama requires an AMD ROCm v7 / HIP7-capable driver stack on Windows. Overrides on Linux Ollama leverages the AMD ROCm library, which does not su"
+    },
+    {
+      "url": "https://github.com/open-webui/open-webui/discussions/8348",
+      "method": "playwright",
+      "text": "You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert I finally managed to make Open WebUI work perfectly through the official Docker container with CUDA support, using Ollama on Host. I had to difficulties at all to make this setup WORK on Ubuntu 22 Server. But it took a lot of time to make it WORK WELL (with a fair performance). It was using little to nothing GPU and A LOT of machine RAM, Swap to disk and, of course, all CPU cores, taking a huge amount of time just for the model to answer \"Hello!\" when I asked for just a simple greeting as a test. My setup is a dual RTX 3090 GPU machine (and yes, with Ollama I can seamlessly break my big 44GB model between both GPU VRAMs, works like a charm) but I have a 14th gen i3 CPU and just 16GB of RAM, not intended (both) to be used for LLM processing. Reading a lot of posts on other channels I found an issue on another system with a GPU number setting slider which the answer gave me a SPARK... and, at least for me, applying the same to Open WebUI settings WORKED: I was setting num_gpu (Ollama) parameter as 2, because I have 2 RTX 3090 GPU boards. Don't know if I am too dumb to have made this inference... but it seems that this number has to do, ACTUALLY, with the number of LAYERS YOUR MODEL WILL USE ON GPU (which, in my case, is 64). As soon as I cha"
+    }
+  ],
   "discourse": {
-    "sentiment": "positive",
-    "stance": "for",
-    "synthesis": "17 posts analysed — avg sentiment +0.44, stance leaning 'for'.",
-    "spam_flags": 0,
+    "sentiment": "mixed",
+    "stance": "neutral",
+    "synthesis": "Users seek guidance on configuring Ollama's num_predict parameter and managing GPU saturation during inference, while several off-topic posts about GPU scheduling, OLAP systems, and data caps are unrelated to the core issue.",
+    "spam_flags": 4,
     "misinformation_flags": 0,
-    "method": "deterministic+vader",
-    "analyzed_at": "2026-12-18T15:14:19+00:00"
+    "method": "jasper-brain+fallback",
+    "analyzed_at": "2026-12-18T19:14:11+00:00"
   },
   "discourse_per_item": [
     {
-      "text": "conventional batteries. Theoretically, solid-state batteries offer much higher energy density than the typical lithium-ion or lithium polymer batteries. While",
-      "compound": 0.273,
+      "text": "Sep 23, 2023 · From #318 (comment), I see num_predict exists, and am trying to figure out how to use it. Where are the docs on parameters like this? More specifically, I am trying to figure out how to specify num_predict (and similar parame",
+      "compound": 0.361,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "Superconductivity is one of the most amazing properties that metallic conductors exhibit. Electrical resistance is completely eliminated below the critical temperature (Tc), which is the most important parameter in superconductivity. Since ",
-      "compound": 0.742,
+      "text": "If you have an unsupported AMD GPU you can experiment using the list of supported types below. If you have multiple GPUs with different GFX versions, append the numeric device number to the environment variable to set them individually.",
+      "compound": -0.026,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "Compared to other rechargeable battery types, they generally have higher specific energy, energy density, and energy efficiency and a longer cycle life",
-      "compound": 0.778,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "SoLid is a neutrino experiment at very-short baseline searching for active-to-sterile oscillations of reactor antineutrinos. The detection principle is based on the pairing of two types of solid scintillators: polyvinyl toluene and $^6$Li:Z",
-      "compound": 0.765,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "aprotic, aqueous, solid-state and mixed aqueous–aprotic. A major market driver for batteries is the automotive sector. The energy density of gasoline is",
-      "compound": 0.273,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "2019 — cited 0x",
+      "text": "Jan 5, 2025 · GPU used soared to almost 100%, there is still some CPU usage but marginal compared to what it was and generation was quite fast. I think the hint when you hover the mouse over this setting parameter (num_gpu (Ollama)) should ",
       "compound": 0.0,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "We investigate the possibility of generating and studying turbulence in plasma by means of high-energy density laser-driven experiments. Our focus is to create supersonic, self-magnetized turbulence with characteristics that resemble those ",
-      "compound": -0.128,
+      "text": "Nov 21, 2026 · num_predict is the Ollama option that caps how many tokens a model may generate in one response. It counts output tokens only, so the prompt is never charged against it.",
+      "compound": 0.151,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "2019 — cited 163x",
-      "compound": 0.0,
+      "text": "With the rapid advancement of Artificial Intelligence, the Graphics Processing Unit (GPU) has become increasingly essential across a growing number of safety-critical application domains. Applying a GPU is indispensable for parallel computi",
+      "compound": 0.026,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "We describe the Dark Energy Survey (DES), a proposed optical-near infrared survey of 5000 sq. deg of the South Galactic Cap to ~24th magnitude in SDSS griz, that would use a new 3 sq. deg CCD camera to be mounted on the Blanco 4-m telescope",
-      "compound": 0.527,
+      "text": "Modern OLAP systems have mitigated I/O bottlenecks via storage-compute separation and columnar layouts, but CPU costs in the execution layer (especially Top-K selection and join probe) are emerging as new bottlenecks at scale. This paper pr",
+      "compound": 0.421,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "2021 — cited 73x",
-      "compound": 0.0,
+      "text": "Experience replay allows a reinforcement learning agent to train on samples from a large amount of the most recent experiences. A simple in-RAM experience replay stores these most recent experiences in a list in RAM, and then copies sampled",
+      "compound": 0.84,
       "spam": false,
       "misinformation_flag": false
     },
     {
-      "text": "This white paper describes the LSST Dark Energy Science Collaboration (DESC), whose goal is the study of dark energy and related topics in fundamental physics with data from the Large Synoptic Survey Telescope (LSST). It provides an overvie",
-      "compound": 0.869,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "2024 — cited 90x",
-      "compound": 0.0,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "&gt; BYD’s solid-state batteries have an energy density of 400 Wh&#x2F;kg, or nearly twice that of current lithium-ion batteries.<p>I thought the big issue with solid-state (besides dendrites) was a lower energy density than Li-ion? What ha",
-      "compound": 0.331,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "Actual TDK press release.[1]<p>Older TDK story from 2020.[2]<p>TDK claims &quot;a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional s",
-      "compound": 0.832,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "&gt; TDK Corporation successfully developed a material for CeraCharge, a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-stat",
-      "compound": 0.91,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "The problem is the same as its always been: the batteries still aren&#x27;t quite good enough. Batteries still need to become cheaper, safer, more energy dense, more durable, and faster charging.<p>But the good news is that batteries are im",
-      "compound": 0.953,
-      "spam": false,
-      "misinformation_flag": false
-    },
-    {
-      "text": "&gt; <i>People don&#x27;t buy ICE cars based purely on MPG</i><p>Because range typically isn&#x27;t a problem with ICE cars.<p>I really like the Honda e. It looks good and has good features:<p><a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F",
-      "compound": 0.372,
+      "text": "Internet services are traditionally priced at flat rates; however, many Internet service providers (ISPs) have recently shifted towards two-part tariffs where a data cap is imposed to restrain data demand from heavy users. Although the two-",
+      "compound": 0.717,
       "spam": false,
       "misinformation_flag": false
     }
   ],
   "claims": [
     {
-      "claim": "Solid-state battery",
+      "claim": "How to use `num_predict`? · Issue #581 · ollama/ollama - GitHub",
+      "verified": false,
+      "confidence": 0.182,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T19:14:11+00:00",
+      "sources": [
+        {
+          "title": "How to use `num_predict`? · Issue #581 · ollama/ollama - GitHub",
+          "url": "https://github.com/ollama/ollama/issues/581",
+          "snippet": "Sep 23, 2023 · From #318 (comment), I see num_predict exists, and am trying to figure out how to use it. Where are the docs on parameters like this? More specifically, I am trying to figure out how to specify num_predict (and similar parameters) to the Ollama server process and/or /generate API calls.",
+          "engine": "duckduckgo",
+          "source_type": "web",
+          "score": 1.0,
+          "published": "",
+          "extra": {}
+        }
+      ]
+    },
+    {
+      "claim": "Hardware support - Ollama",
+      "verified": false,
+      "confidence": 0.182,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T19:14:11+00:00",
+      "sources": [
+        {
+          "title": "Hardware support - Ollama",
+          "url": "https://docs.ollama.com/gpu",
+          "snippet": "If you have an unsupported AMD GPU you can experiment using the list of supported types below. If you have multiple GPUs with different GFX versions, append the numeric device number to the environment variable to set them individually.",
+          "engine": "duckduckgo",
+          "source_type": "web",
+          "score": 0.99,
+          "published": "",
+          "extra": {}
+        }
+      ]
+    },
+    {
+      "claim": "num_gpu (Ollama) parameter in settings seems to be poorly ...",
       "verified": false,
       "confidence": 0.115,
       "reasons": [
@@ -453,24 +280,45 @@
         "timestamps: 0/1 sources carry a publication time",
         "wayback: 0/1 sources archived on archive.org"
       ],
-      "checked_at": "2026-12-18T15:14:19+00:00",
+      "checked_at": "2026-12-18T19:14:12+00:00",
       "sources": [
         {
-          "title": "Solid-state battery",
-          "url": "https://en.wikipedia.org/wiki/Solid-state_battery",
-          "snippet": "conventional batteries. Theoretically, solid-state batteries offer much higher energy density than the typical lithium-ion or lithium polymer batteries. While",
-          "engine": "wikipedia",
+          "title": "num_gpu (Ollama) parameter in settings seems to be poorly ...",
+          "url": "https://github.com/open-webui/open-webui/discussions/8348",
+          "snippet": "Jan 5, 2025 · GPU used soared to almost 100%, there is still some CPU usage but marginal compared to what it was and generation was quite fast. I think the hint when you hover the mouse over this setting parameter (num_gpu (Ollama)) should be rewritten to reflect this reality.",
+          "engine": "duckduckgo",
           "source_type": "web",
-          "score": 0.9,
+          "score": 0.98,
           "published": "",
-          "extra": {
-            "wiki_ts": "2026-12-05T08:29:49Z"
-          }
+          "extra": {}
         }
       ]
     },
     {
-      "claim": "Introduction to High-Temperature Superconductivity for Solid State Chemists",
+      "claim": "Ollama num_predict: cap the output length · SSD Nodes",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T19:14:12+00:00",
+      "sources": [
+        {
+          "title": "Ollama num_predict: cap the output length · SSD Nodes",
+          "url": "https://www.ssdnodes.com/learn/ollama-num-predict-explained",
+          "snippet": "Nov 21, 2026 · num_predict is the Ollama option that caps how many tokens a model may generate in one response. It counts output tokens only, so the prompt is never charged against it.",
+          "engine": "duckduckgo",
+          "source_type": "web",
+          "score": 0.97,
+          "published": "",
+          "extra": {}
+        }
+      ]
+    },
+    {
+      "claim": "Exploiting Dependency and Parallelism: Real-Time Scheduling and Analysis for GPU Tasks",
       "verified": false,
       "confidence": 0.265,
       "reasons": [
@@ -478,52 +326,31 @@
         "timestamps: 1/1 sources carry a publication time",
         "wayback: 0/1 sources archived on archive.org"
       ],
-      "checked_at": "2026-12-18T15:14:19+00:00",
+      "checked_at": "2026-12-18T19:14:12+00:00",
       "sources": [
         {
-          "title": "Introduction to High-Temperature Superconductivity for Solid State Chemists",
-          "url": "https://arxiv.org/abs/2602.12608v2",
-          "snippet": "Superconductivity is one of the most amazing properties that metallic conductors exhibit. Electrical resistance is completely eliminated below the critical temperature (Tc), which is the most important parameter in superconductivity. Since the discovery of copper oxide superconductors 39 years ago, many solid state chemists have made significant contributions to the field by discovering new compounds and producing high-quality samples for physical measurements. However, superconductivity researc",
+          "title": "Exploiting Dependency and Parallelism: Real-Time Scheduling and Analysis for GPU Tasks",
+          "url": "https://arxiv.org/abs/2602.20826v2",
+          "snippet": "With the rapid advancement of Artificial Intelligence, the Graphics Processing Unit (GPU) has become increasingly essential across a growing number of safety-critical application domains. Applying a GPU is indispensable for parallel computing; however, the complex data dependencies and resource contention across kernels within a GPU task may unpredictably delay its execution time. To address these problems, this paper presents a scheduling and analysis method for Directed Acyclic Graph (DAG)-str",
           "engine": "arxiv",
           "source_type": "paper",
           "score": 0.85,
-          "published": "2026-02-13T04:27:46Z",
+          "published": "2026-02-24T12:01:57Z",
           "extra": {
             "authors": [
-              "Zenji Hiroi"
+              "Yuanhai Zhang",
+              "Songyang He",
+              "Ruizhe Gou",
+              "Mingyue Cui",
+              "Boyang Li"
             ],
-            "arxiv_id": "http://arxiv.org/abs/2602.12608v2"
+            "arxiv_id": "http://arxiv.org/abs/2602.20826v2"
           }
         }
       ]
     },
     {
-      "claim": "Lithium-ion battery",
-      "verified": false,
-      "confidence": 0.115,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 0/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:19+00:00",
-      "sources": [
-        {
-          "title": "Lithium-ion battery",
-          "url": "https://en.wikipedia.org/wiki/Lithium-ion_battery",
-          "snippet": "Compared to other rechargeable battery types, they generally have higher specific energy, energy density, and energy efficiency and a longer cycle life",
-          "engine": "wikipedia",
-          "source_type": "web",
-          "score": 0.85,
-          "published": "",
-          "extra": {
-            "wiki_ts": "2026-12-18T14:51:44Z"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Electromagnetic energy calibration of the SoLid detector with horizontal muons",
+      "claim": "GPU-Augmented OLAP Execution Engine: GPU Offloading",
       "verified": false,
       "confidence": 0.332,
       "reasons": [
@@ -531,435 +358,79 @@
         "timestamps: 1/1 sources carry a publication time",
         "wayback: 1/1 sources archived on archive.org"
       ],
-      "checked_at": "2026-12-18T15:14:19+00:00",
+      "checked_at": "2026-12-18T19:14:13+00:00",
       "sources": [
         {
-          "title": "Electromagnetic energy calibration of the SoLid detector with horizontal muons",
-          "url": "https://arxiv.org/abs/2507.05180v4",
-          "snippet": "SoLid is a neutrino experiment at very-short baseline searching for active-to-sterile oscillations of reactor antineutrinos. The detection principle is based on the pairing of two types of solid scintillators: polyvinyl toluene and $^6$Li:ZnS(Ag), which is a new technology used in this field of Physics. In addition to good neutron-gamma discrimination, this setup allows the detector to be highly segmented; the basic detection unit is a 5 cm cube. High segmentation provides numerous advantages in",
+          "title": "GPU-Augmented OLAP Execution Engine: GPU Offloading",
+          "url": "https://arxiv.org/abs/2601.19911v1",
+          "snippet": "Modern OLAP systems have mitigated I/O bottlenecks via storage-compute separation and columnar layouts, but CPU costs in the execution layer (especially Top-K selection and join probe) are emerging as new bottlenecks at scale. This paper proposes a hybrid architecture that augments existing vectorized execution by selectively offloading only high-impact primitives to the GPU. To reduce data movement, we use key-only transfer (keys and pointers) with late materialization. We further introduce a R",
           "engine": "arxiv",
           "source_type": "paper",
           "score": 0.82,
-          "published": "2025-07-07T16:35:32Z",
+          "published": "2025-12-24T04:47:28Z",
           "extra": {
             "authors": [
-              "SoLid collaboration"
+              "Ilsun Chang"
             ],
-            "arxiv_id": "http://arxiv.org/abs/2507.05180v4"
+            "arxiv_id": "http://arxiv.org/abs/2601.19911v1"
           }
         }
       ]
     },
     {
-      "claim": "Lithium–air battery",
+      "claim": "Deep In-GPU Experience Replay",
       "verified": false,
-      "confidence": 0.115,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 0/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:20+00:00",
-      "sources": [
-        {
-          "title": "Lithium–air battery",
-          "url": "https://en.wikipedia.org/wiki/Lithium%E2%80%93air_battery",
-          "snippet": "aprotic, aqueous, solid-state and mixed aqueous–aprotic. A major market driver for batteries is the automotive sector. The energy density of gasoline is",
-          "engine": "wikipedia",
-          "source_type": "web",
-          "score": 0.8,
-          "published": "",
-          "extra": {
-            "wiki_ts": "2026-12-08T03:14:13Z"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "(Invited) Solid State Batteries: Energy Density, Cycle- and Manufacturability",
-      "verified": false,
-      "confidence": 0.115,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 0/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:20+00:00",
-      "sources": [
-        {
-          "title": "(Invited) Solid State Batteries: Energy Density, Cycle- and Manufacturability",
-          "url": "https://doi.org/10.1149/ma2019-02/40/1811",
-          "snippet": "2019 — cited 0x",
-          "engine": "openalex",
-          "source_type": "paper",
-          "score": 0.8,
-          "published": "",
-          "extra": {
-            "doi": "https://doi.org/10.1149/ma2019-02/40/1811",
-            "authors": [
-              "Grigorii L. Soloveichik"
-            ],
-            "openalex_id": "https://openalex.org/W4254788277"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Prospects of Turbulence Studies in High-Energy Density Laser-Generated Plasma: Numerical Investigations in Two Dimensions",
-      "verified": false,
-      "confidence": 0.265,
+      "confidence": 0.332,
       "reasons": [
         "REJECTED: only 1 independent source(s) (< 2)",
         "timestamps: 1/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
+        "wayback: 1/1 sources archived on archive.org"
       ],
-      "checked_at": "2026-12-18T15:14:20+00:00",
+      "checked_at": "2026-12-18T19:14:13+00:00",
       "sources": [
         {
-          "title": "Prospects of Turbulence Studies in High-Energy Density Laser-Generated Plasma: Numerical Investigations in Two Dimensions",
-          "url": "https://arxiv.org/abs/1312.3555v1",
-          "snippet": "We investigate the possibility of generating and studying turbulence in plasma by means of high-energy density laser-driven experiments. Our focus is to create supersonic, self-magnetized turbulence with characteristics that resemble those found in the interstellar medium (ISM). We consider a target made of a spherical core surrounded by a shell made of denser material. The shell is irradiated by a sequence of laser pulses sending inward-propagating shocks that convert the inner core into plasma",
+          "title": "Deep In-GPU Experience Replay",
+          "url": "https://arxiv.org/abs/1801.03138v1",
+          "snippet": "Experience replay allows a reinforcement learning agent to train on samples from a large amount of the most recent experiences. A simple in-RAM experience replay stores these most recent experiences in a list in RAM, and then copies sampled batches to the GPU for training. I moved this list to the GPU, thus creating an in-GPU experience replay, and a training step that no longer has inputs copied from the CPU. I trained an agent to play Super Smash Bros. Melee, using internal game memory values ",
           "engine": "arxiv",
           "source_type": "paper",
           "score": 0.79,
-          "published": "2013-12-12T17:27:25Z",
+          "published": "2018-01-09T20:52:33Z",
           "extra": {
             "authors": [
-              "Timothy Handy",
-              "Tomasz Plewa",
-              "R. Paul Drake",
-              "Andrey Zhiglo"
+              "Ben Parr"
             ],
-            "arxiv_id": "http://arxiv.org/abs/1312.3555v1"
+            "arxiv_id": "http://arxiv.org/abs/1801.03138v1"
           }
         }
       ]
     },
     {
-      "claim": "Practical evaluation of energy densities for sulfide solid-state batteries",
+      "claim": "The Role of Data Cap in Optimal Two-part Network Pricing",
       "verified": false,
-      "confidence": 0.115,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 0/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:20+00:00",
-      "sources": [
-        {
-          "title": "Practical evaluation of energy densities for sulfide solid-state batteries",
-          "url": "https://doi.org/10.1016/j.etran.2019.100010",
-          "snippet": "2019 — cited 163x",
-          "engine": "openalex",
-          "source_type": "paper",
-          "score": 0.77,
-          "published": "",
-          "extra": {
-            "doi": "https://doi.org/10.1016/j.etran.2019.100010",
-            "authors": [
-              "Lilu Liu",
-              "Jieru Xu",
-              "Shuo Wang",
-              "Fan Wu",
-              "Hong Li"
-            ],
-            "openalex_id": "https://openalex.org/W2965688420"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "The Dark Energy Survey",
-      "verified": false,
-      "confidence": 0.332,
+      "confidence": 0.265,
       "reasons": [
         "REJECTED: only 1 independent source(s) (< 2)",
         "timestamps: 1/1 sources carry a publication time",
-        "wayback: 1/1 sources archived on archive.org"
+        "wayback: 0/1 sources archived on archive.org"
       ],
-      "checked_at": "2026-12-18T15:14:21+00:00",
+      "checked_at": "2026-12-18T19:14:14+00:00",
       "sources": [
         {
-          "title": "The Dark Energy Survey",
-          "url": "https://arxiv.org/abs/astro-ph/0510346v1",
-          "snippet": "We describe the Dark Energy Survey (DES), a proposed optical-near infrared survey of 5000 sq. deg of the South Galactic Cap to ~24th magnitude in SDSS griz, that would use a new 3 sq. deg CCD camera to be mounted on the Blanco 4-m telescope at Cerro Telolo Inter-American Observatory (CTIO). The survey data will allow us to measure the dark energy and dark matter densities and the dark energy equation of state through four independent methods: galaxy clusters, weak gravitational lensing tomograph",
+          "title": "The Role of Data Cap in Optimal Two-part Network Pricing",
+          "url": "https://arxiv.org/abs/1503.01514v6",
+          "snippet": "Internet services are traditionally priced at flat rates; however, many Internet service providers (ISPs) have recently shifted towards two-part tariffs where a data cap is imposed to restrain data demand from heavy users. Although the two-part tariff could generally increase the revenue for ISPs and has been supported by the US FCC, the role of data cap and its optimal pricing structures are not well understood. In this article, we study the impact of data cap on the optimal two-part pricing sc",
           "engine": "arxiv",
           "source_type": "paper",
           "score": 0.76,
-          "published": "2005-10-12T13:33:59Z",
+          "published": "2015-03-05T02:24:35Z",
           "extra": {
             "authors": [
-              "The Dark Energy Survey Collaboration"
+              "Xin Wang",
+              "Richard T. B. Ma",
+              "Yinlong Xu"
             ],
-            "arxiv_id": "http://arxiv.org/abs/astro-ph/0510346v1"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Understanding implications of cathode architecture on energy density of solid-state batteries",
-      "verified": false,
-      "confidence": 0.115,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 0/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:22+00:00",
-      "sources": [
-        {
-          "title": "Understanding implications of cathode architecture on energy density of solid-state batteries",
-          "url": "https://doi.org/10.1016/j.ensm.2021.05.001",
-          "snippet": "2021 — cited 73x",
-          "engine": "openalex",
-          "source_type": "paper",
-          "score": 0.74,
-          "published": "",
-          "extra": {
-            "doi": "https://doi.org/10.1016/j.ensm.2021.05.001",
-            "authors": [
-              "Marm B. Dixit",
-              "Anand Parejiya",
-              "Nitin Muralidharan",
-              "Rachid Essehli",
-              "Ruhul Amin"
-            ],
-            "openalex_id": "https://openalex.org/W3163626734"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Large Synoptic Survey Telescope: Dark Energy Science Collaboration",
-      "verified": false,
-      "confidence": 0.332,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 1/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:23+00:00",
-      "sources": [
-        {
-          "title": "Large Synoptic Survey Telescope: Dark Energy Science Collaboration",
-          "url": "https://arxiv.org/abs/1211.0310v1",
-          "snippet": "This white paper describes the LSST Dark Energy Science Collaboration (DESC), whose goal is the study of dark energy and related topics in fundamental physics with data from the Large Synoptic Survey Telescope (LSST). It provides an overview of dark energy science and describes the current and anticipated state of the field. It makes the case for the DESC by laying out a robust analytical framework for dark energy science that has been defined by its members and the comprehensive three-year work",
-          "engine": "arxiv",
-          "source_type": "paper",
-          "score": 0.73,
-          "published": "2012-11-01T21:23:33Z",
-          "extra": {
-            "authors": [
-              "LSST Dark Energy Science Collaboration"
-            ],
-            "arxiv_id": "http://arxiv.org/abs/1211.0310v1"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Silicon Solid State Battery: The Solid‐State Compatibility, Particle Size, and Carbon Compositing for High Energy Density",
-      "verified": false,
-      "confidence": 0.115,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 0/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:24+00:00",
-      "sources": [
-        {
-          "title": "Silicon Solid State Battery: The Solid‐State Compatibility, Particle Size, and Carbon Compositing for High Energy Density",
-          "url": "https://doi.org/10.1002/adfm.202314822",
-          "snippet": "2024 — cited 90x",
-          "engine": "openalex",
-          "source_type": "paper",
-          "score": 0.71,
-          "published": "",
-          "extra": {
-            "doi": "https://doi.org/10.1002/adfm.202314822",
-            "authors": [
-              "Farshad Boorboor Ajdari",
-              "Parnaz Asghari",
-              "Ali Molaei Aghdam",
-              "Fereshteh Abbasi",
-              "Rayavarapu Prasada Rao"
-            ],
-            "openalex_id": "https://openalex.org/W4394808471"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Solid-state battery with 100x energy density could be used in Apple devices",
-      "verified": false,
-      "confidence": 0.332,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 1/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:24+00:00",
-      "sources": [
-        {
-          "title": "Solid-state battery with 100x energy density could be used in Apple devices",
-          "url": "https://9to5mac.com/2024/06/18/solid-state-battery-tdk/",
-          "snippet": "",
-          "engine": "hackernews",
-          "source_type": "platform",
-          "score": 0.26,
-          "published": "2024-06-18T15:33:34Z",
-          "extra": {
-            "hn_id": "40719018",
-            "author": "ricc",
-            "points": 16,
-            "num_comments": 12,
-            "hn_item_url": "https://news.ycombinator.com/item?id=40719018"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "BYD begins testing solid-state EV batteries in the Seal",
-      "verified": false,
-      "confidence": 0.332,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 1/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:25+00:00",
-      "sources": [
-        {
-          "title": "BYD begins testing solid-state EV batteries in the Seal",
-          "url": "https://news.ycombinator.com/item?id=44332135",
-          "snippet": "&gt; BYD’s solid-state batteries have an energy density of 400 Wh&#x2F;kg, or nearly twice that of current lithium-ion batteries.<p>I thought the big issue with solid-state (besides dendrites) was a lower energy density than Li-ion? What happened?",
-          "engine": "hackernews",
-          "source_type": "platform",
-          "score": 0.1,
-          "published": "2025-06-20T21:10:14Z",
-          "extra": {
-            "hn_id": "44332135",
-            "author": "majorchord",
-            "points": null,
-            "num_comments": null,
-            "hn_item_url": "https://news.ycombinator.com/item?id=44332135"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "TDK claims solid state battery breakthrough",
-      "verified": false,
-      "confidence": 0.265,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:25+00:00",
-      "sources": [
-        {
-          "title": "TDK claims solid state battery breakthrough",
-          "url": "https://news.ycombinator.com/item?id=40709467",
-          "snippet": "Actual TDK press release.[1]<p>Older TDK story from 2020.[2]<p>TDK claims &quot;a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.&quot; Their &quot;conventional solid state battery&quot; is a tiny thing used in meat thermometers, a ceramic device with, like most ceramic",
-          "engine": "hackernews",
-          "source_type": "platform",
-          "score": 0.1,
-          "published": "2024-06-17T18:46:05Z",
-          "extra": {
-            "hn_id": "40709467",
-            "author": "Animats",
-            "points": null,
-            "num_comments": null,
-            "hn_item_url": "https://news.ycombinator.com/item?id=40709467"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "TDK claims solid state battery breakthrough",
-      "verified": false,
-      "confidence": 0.332,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 1/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:26+00:00",
-      "sources": [
-        {
-          "title": "TDK claims solid state battery breakthrough",
-          "url": "https://news.ycombinator.com/item?id=40705081",
-          "snippet": "&gt; TDK Corporation successfully developed a material for CeraCharge, a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.<p>So, that energy density is 100 times greater than whatever TDK&#x27;s previous solid-state battery was, not necessarily 100 times other battery tec",
-          "engine": "hackernews",
-          "source_type": "platform",
-          "score": 0.1,
-          "published": "2024-06-17T12:48:06Z",
-          "extra": {
-            "hn_id": "40705081",
-            "author": "loudmax",
-            "points": null,
-            "num_comments": null,
-            "hn_item_url": "https://news.ycombinator.com/item?id=40705081"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Overview of Early Electric Cars",
-      "verified": false,
-      "confidence": 0.265,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:26+00:00",
-      "sources": [
-        {
-          "title": "Overview of Early Electric Cars",
-          "url": "https://news.ycombinator.com/item?id=26444170",
-          "snippet": "The problem is the same as its always been: the batteries still aren&#x27;t quite good enough. Batteries still need to become cheaper, safer, more energy dense, more durable, and faster charging.<p>But the good news is that batteries are improving year by year. Probably by 2025 there will be large scale production of EVs with solid-state batteries with better energy density, safety, and charging s",
-          "engine": "hackernews",
-          "source_type": "platform",
-          "score": 0.1,
-          "published": "2021-03-13T05:13:57Z",
-          "extra": {
-            "hn_id": "26444170",
-            "author": "clouddrover",
-            "points": null,
-            "num_comments": null,
-            "hn_item_url": "https://news.ycombinator.com/item?id=26444170"
-          }
-        }
-      ]
-    },
-    {
-      "claim": "Jaguar and Audi SUVs Fail to Dent Tesla’s Electric-Car Dominance",
-      "verified": false,
-      "confidence": 0.265,
-      "reasons": [
-        "REJECTED: only 1 independent source(s) (< 2)",
-        "timestamps: 1/1 sources carry a publication time",
-        "wayback: 0/1 sources archived on archive.org"
-      ],
-      "checked_at": "2026-12-18T15:14:26+00:00",
-      "sources": [
-        {
-          "title": "Jaguar and Audi SUVs Fail to Dent Tesla’s Electric-Car Dominance",
-          "url": "https://news.ycombinator.com/item?id=20735172",
-          "snippet": "&gt; <i>People don&#x27;t buy ICE cars based purely on MPG</i><p>Because range typically isn&#x27;t a problem with ICE cars.<p>I really like the Honda e. It looks good and has good features:<p><a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0\" rel=\"nofollow\">https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0</a><p>But its number one problem is lack of range. Solid-state b",
-          "engine": "hackernews",
-          "source_type": "platform",
-          "score": 0.1,
-          "published": "2019-08-19T05:40:29Z",
-          "extra": {
-            "hn_id": "20735172",
-            "author": "clouddrover",
-            "points": null,
-            "num_comments": null,
-            "hn_item_url": "https://news.ycombinator.com/item?id=20735172"
+            "arxiv_id": "http://arxiv.org/abs/1503.01514v6"
           }
         }
       ]
@@ -970,7 +441,7 @@
   "verification_policy": ">=2 independent sources required; single-post claims rejected",
   "memory": {
     "stored": true,
-    "id": "33a4e3b8cf35d2fe",
+    "id": "917b3a3e69aeab8a",
     "deduplicated": false,
     "backend": "chromadb"
   }

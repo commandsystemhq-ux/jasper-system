@@ -37,7 +37,8 @@ TOOLS = [
  {"type": "function", "function": {"name": "web_search", "description": "Search the web via DuckDuckGo", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}}},
  {"type": "function", "function": {"name": "fetch_url", "description": "Fetch plain text from a URL", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
  {"type": "function", "function": {"name": "build_and_deploy", "description": "Run npm run build in web_ui; if OK, git commit and push to origin main", "parameters": {"type": "object", "properties": {"commit_message": {"type": "string"}}, "required": ["commit_message"]}}},
- {"type": "function", "function": {"name": "run_humanity_lab", "description": "Section 17 Synthetic Humanity Lab: 8 persona-driven generative agents (Mesa collective + SimPy traffic bottleneck), isolated staging server, Playwright chaos journeys, and the Gate 17 'What Broke the Synthetic Humans' report.", "parameters": {"type": "object", "properties": {"personas": {"type": "array", "items": {"type": "string"}, "description": "Optional persona subset; default = all 8"}, "chaos_rounds": {"type": "integer", "description": "Chaos rounds per persona (default 1)"}, "viewport": {"type": "string", "enum": ["desktop", "laptop", "tablet", "mobile", "legacy_mobile"], "description": "Viewport matrix entry (default desktop)"}, "run_browser": {"type": "boolean", "description": "False = collective+traffic gates only (fast)"}}, "required": []}}}
+ {"type": "function", "function": {"name": "run_humanity_lab", "description": "Section 17 Synthetic Humanity Lab: 8 persona-driven generative agents (Mesa collective + SimPy traffic bottleneck), isolated staging server, Playwright chaos journeys, and the Gate 17 'What Broke the Synthetic Humans' report.", "parameters": {"type": "object", "properties": {"personas": {"type": "array", "items": {"type": "string"}, "description": "Optional persona subset; default = all 8"}, "chaos_rounds": {"type": "integer", "description": "Chaos rounds per persona (default 1)"}, "viewport": {"type": "string", "enum": ["desktop", "laptop", "tablet", "mobile", "legacy_mobile"], "description": "Viewport matrix entry (default desktop)"}, "run_browser": {"type": "boolean", "description": "False = collective+traffic gates only (fast)"}}, "required": []}}},
+ {"type": "function", "function": {"name": "computer_control", "description": "Section 18: Full Mouse, Keyboard & Vision Control. Atomic Observe->Plan->Execute->Verify loop over Playwright/CDP DOM, Xvfb-sandboxed PyAutoGUI/xdotool, and local jasper-brain vision grid locating. SAFE BY DEFAULT (dry_run=True, URL allowlist, sensitive-content blocker, kill switch, immutable JSONL audit ledger).", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["status", "kill", "unkill", "run_actions", "screenshot", "locate", "navigate", "click", "type_text"], "description": "status=controller status+audit tail; kill=engage instant kill switch; unkill=disarm; run_actions=execute an atomic action plan JSON; screenshot=capture sandbox; locate=vision-locate a target on the current screen; navigate/click/type_text=single browser-layer op"}, "dry_run": {"type": "boolean", "description": "Default true: simulate + audit only. Must be explicitly false to actuate."}, "actions_json": {"type": "string", "description": "JSON array of atomic actions for run_actions: [{kind,reason,selector,url,text,key_combo,x,y,amount,reversibility,verify_contains}]"}, "target": {"type": "string", "description": "For locate: natural-language target, e.g. the Submit button"}, "url": {"type": "string", "description": "For navigate: URL (allowlist + sensitive blocker enforced)"}}, "required": ["action"]}}}
 ]
 
 CUSTOM_TOOL_MAP = {}
@@ -496,6 +497,70 @@ const cfg = JSON.parse(process.env.PW_CFG);
                     f"\nreport: /home/ubuntu/jasper/logs/humanity_lab_report.json"
                     f"\nper_persona: {json.dumps([{'p': r['persona'], 'ok': r['success'], 't': r['time_on_task_s'], 'err': r['console_errors']} for r in g.get('per_persona', [])], ensure_ascii=False)[:2500]}"
                     f"\nfindings: {json.dumps(g.get('findings', [])[:8], ensure_ascii=False)[:2000]}")
+        if name == "computer_control":
+            from jasper_core.computer_control import (
+                ComputerController, AtomicAction, trip_kill_switch, clear_kill_switch,
+                read_audit_tail, AUDIT_LEDGER)
+            act = str(args.get("action", "status")).lower()
+            if act == "kill":
+                return trip_kill_switch(str(args.get("target", "agent request")))
+            if act == "unkill":
+                return clear_kill_switch()
+            dry = bool(args.get("dry_run", True))
+            cc = ComputerController(dry_run=dry)
+            if act == "status":
+                st = cc.status()
+                return ("COMPUTER CONTROL STATUS — " + json.dumps({k: v for k, v in st.items() if k != "last_records"}, ensure_ascii=False)
+                        + f"\naudit_ledger: {AUDIT_LEDGER}\nlast_records: {json.dumps(st['last_records'][-3:], ensure_ascii=False)[:2000]}")
+            if act == "screenshot":
+                p = cc.screenshot(f"tool_{int(time.time()*1000)}.png")
+                return f"SCREENSHOT SAVED: {p}"
+            if act == "locate":
+                xy = cc.locate_on_screen(str(args.get("target", "")))
+                return f"VISION LOCATE {args.get('target')!r} -> {xy}" if xy else "VISION LOCATE: target not found (returned NONE)"
+            if act == "navigate":
+                cc.open_browser(headless=True)
+                cc._enforce(__import__("jasper_core.computer_control", fromlist=["AtomicAction"]).AtomicAction(kind="navigate", reason="agent navigate", url=str(args.get("url", ""))))
+                cc.browser.navigate(str(args.get("url", "")))
+                return f"NAVIGATED OK: {args.get('url')}"
+            if act in ("click", "type_text"):
+                cc.open_browser(headless=True)
+                from jasper_core.computer_control import AtomicAction as _AA
+                if act == "click":
+                    cc._execute_atomic(_AA(kind="click", reason="agent click", selector=str(args.get("target", "")), reversibility="undoable"))
+                else:
+                    cc._execute_atomic(_AA(kind="type", reason="agent type", selector=str(args.get("target", "")), text=str(args.get("url", "")), reversibility="undoable"))
+                return f"{act.upper()} OK"
+            if act == "run_actions":
+                raw = args.get("actions_json", "[]")
+                items = json.loads(raw) if isinstance(raw, str) else raw
+                plan = []
+                for it in items:
+                    plan.append(AtomicAction(
+                        kind=str(it.get("kind", "")), reason=str(it.get("reason", "")),
+                        selector=it.get("selector"), url=it.get("url"), text=it.get("text"),
+                        key_combo=it.get("key_combo"), x=it.get("x"), y=it.get("y"),
+                        amount=it.get("amount"), reversibility=str(it.get("reversibility", "unknown")),
+                        verify_contains=it.get("verify_contains")))
+                if not plan:
+                    return "NO ACTIONS PROVIDED"
+                # Sandbox enforcement: OS-layer actions get an isolated Xvfb display.
+                need_os = any(a.kind in ("click", "double_click", "type", "key", "scroll") and not a.selector for a in plan)
+                need_browser = any(a.kind == "navigate" or (a.selector and a.kind in ("click", "type", "key")) for a in plan)
+                if need_os:
+                    cc.open_sandbox_display()
+                if need_browser:
+                    cc.open_browser(headless=True)
+                try:
+                    lr = cc.run_atomic_actions(plan)
+                finally:
+                    cc.close()
+                return ("ATOMIC LOOP RESULT — complete=" + str(lr.complete) +
+                        f" executed={len(lr.executed)} blocked={len(lr.blocked)} corrected={len(lr.corrected)}"
+                        f"\nblocked: {json.dumps(lr.blocked[:5], ensure_ascii=False)}"
+                        f"\nexecuted: {json.dumps([{'kind': e['kind'], 'verified': e['verified']} for e in lr.executed], ensure_ascii=False)}"
+                        f"\naudit_ledger: {AUDIT_LEDGER}")
+            return f"Unknown computer_control action: {act}"
         if name == "web_search":
             from ddgs import DDGS
             hits = DDGS().text(args["query"], max_results=int(args.get("max_results", 5)))

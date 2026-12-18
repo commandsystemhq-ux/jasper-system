@@ -1729,6 +1729,30 @@ def humanity_lab_run(body: HumanityLabReq, req: Request):
     threading.Thread(target=_work, daemon=True).start()
     return {"ok": True, "job_id": jid, "message": "Humanity Lab running in background, Sir."}
 
+@app.get("/api/computer-control/status")
+def computer_control_status(req: Request):
+    """Section 18 — computer control status: dry-run flag, kill-switch state,
+    allowlist, audit-ledger tail, X11 tool availability."""
+    check_auth(req)
+    try:
+        from jasper_core.computer_control import ComputerController
+        cc = ComputerController(dry_run=True)
+        return cc.status()
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/api/computer-control/kill")
+def computer_control_kill(req: Request, body: dict = {}):
+    """Section 18 — instant kill switch: engages the /tmp sentinel + in-memory
+    abort flag.  body: {"confirm": "kill"} to disarm (unkill)."""
+    check_auth(req)
+    from jasper_core.computer_control import trip_kill_switch, clear_kill_switch
+    if str(body.get("confirm", "")).lower() == "kill":
+        return {"ok": True, "message": clear_kill_switch()}
+    return {"ok": True, "message": trip_kill_switch(str(body.get("reason", "api request")))}
+
+
 @app.get("/api/humanity-lab/report")
 def humanity_lab_report():
     """Return the latest Gate 17 'What Broke the Synthetic Humans' report."""

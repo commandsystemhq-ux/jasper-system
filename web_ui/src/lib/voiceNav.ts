@@ -67,11 +67,22 @@ function stripOpenPrefix(norm: string): string {
   return norm;
 }
 
+/**
+ * Whole-word / whole-phrase matching: the alias must appear as complete
+ * space-delimited tokens, never as a loose substring inside another word
+ * (e.g. "backspace" no longer matches "back"). Works for both English and
+ * Arabic because Arabic tokens are also space-delimited.
+ */
+function containsWord(haystack: string, needle: string): boolean {
+  return (` ${haystack} `).includes(` ${needle} `);
+}
+
 function matchModule(norm: string): string | null {
   const stripped = stripOpenPrefix(norm);
+  const candidates = stripped === norm ? [norm] : [norm, stripped];
   for (const [id, aliases] of Object.entries(MODULE_ALIASES)) {
     for (const alias of aliases) {
-      if (stripped === alias || stripped.includes(alias) || norm.includes(alias)) {
+      if (candidates.some((h) => containsWord(h, alias))) {
         return id;
       }
     }
@@ -80,11 +91,11 @@ function matchModule(norm: string): string | null {
 }
 
 function matchClose(norm: string): boolean {
-  return CLOSE_ALIASES.some((a) => norm === a || norm.includes(a));
+  return CLOSE_ALIASES.some((a) => containsWord(norm, a));
 }
 
 function matchTerminal(norm: string): boolean {
-  return TERMINAL_ALIASES.some((a) => norm === a || norm.includes(a));
+  return TERMINAL_ALIASES.some((a) => containsWord(norm, a));
 }
 
 /**
@@ -92,7 +103,12 @@ function matchTerminal(norm: string): boolean {
  * Returns a NavResult describing what to do, or null if no navigation intent.
  */
 export function tryLocalNavigationCommand(text: string): NavResult | null {
+  if (!text) return null;
   const norm = normalise(text);
+  // HARD GUARD: never hijack real prompts/questions. Only short, single-line
+  // spoken commands may navigate — multi-line text, long questions (>60 chars)
+  // or wordy sentences (>7 words) are always passed through to the chat model.
+  if (text.includes('\n') || text.trim().length > 60 || norm.split(' ').length > 7) return null;
   if (!norm) return null;
 
   // Close/back

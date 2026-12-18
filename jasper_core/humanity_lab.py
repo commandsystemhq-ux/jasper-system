@@ -179,7 +179,7 @@ INJECTION_PAYLOADS = [
 ]
 
 # Key app routes worth visiting during persona exploration (hash-router app).
-KEY_ROUTES = ["/", "/#/workshop", "/#/settings", "/#/analytics"]
+KEY_ROUTES = ["/", "/#/workshop", "/#/settings", "/#/memory"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -719,10 +719,12 @@ class ChaosRunner:
     @staticmethod
     def _page_is_quiet(prev: dict, cur: dict) -> bool:
         """Pure-data dead-end detector: the page/socket has ceased activity
-        iff the DOM fingerprint AND node count are unchanged between two
-        consecutive probes (zero bytes transferred, no DOM mutation)."""
+        iff the DOM fingerprint, node count AND url are all unchanged between
+        two consecutive probes (zero bytes transferred, no DOM mutation, no
+        navigation). A URL change means the SPA router navigated → alive."""
         return (prev["fingerprint"] == cur["fingerprint"]
                 and prev["nodes"] == cur["nodes"]
+                and prev["url"] == cur["url"]
                 and cur["fingerprint"] >= 0)
 
     def _wait_for_conscious_settle(self, page, probes: int = 5,
@@ -864,6 +866,14 @@ class ChaosRunner:
         gl = goal.lower()
         # route-first personas: crawler enumerates, adversarial probes routes
         if persona == "crawler_bot" or "404_probe" in behaviors:
+            for r in KEY_ROUTES:
+                if r not in visited:
+                    return f"route:{r}"
+        # multi-route goal personas (impatient_tapper, senior_zoomer, ...):
+        # they must actually traverse ≥2 routes to succeed, so once the
+        # current route is already visited, steer them to the next KEY_ROUTE
+        # instead of endlessly clicking controls on the same page.
+        if len(visited) >= 1 and persona not in ("adversarial_injector",):
             for r in KEY_ROUTES:
                 if r not in visited:
                     return f"route:{r}"
@@ -1087,6 +1097,7 @@ class ChaosRunner:
         gen = GenerativeAgent(persona, seed=self.seed)
         gen.make_plan()
         errors: list[str] = []
+        console_errors: list[str] = []
         dialogs_seen = 0
         rage_clicks = 0
         t0 = time.time()
@@ -1114,7 +1125,7 @@ class ChaosRunner:
                 browser = pw.chromium.launch(headless=True)
                 context = browser.new_context(viewport=vp)
                 page = context.new_page()
-                page.on("console", lambda m: errors.append(m.text)
+                page.on("console", lambda m: console_errors.append(m.text)
                         if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 # trap alert() BEFORE any app script runs (XSS detection)
@@ -1294,8 +1305,8 @@ class ChaosRunner:
             "xss_check": xss_check,
             "time_on_task_s": gen.time_on_task_s,
             "rage_clicks": gen.rage_clicks,
-            "console_errors": len(errors),
-            "error_samples": errors[:5],
+            "console_errors": len(console_errors),
+            "error_samples": (errors + console_errors)[:5],
             "comprehension_score": (sum(gen.comprehension_samples) /
                                     len(gen.comprehension_samples)) if gen.comprehension_samples else 0,
             "mood": gen.mood,

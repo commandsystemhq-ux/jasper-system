@@ -25,7 +25,7 @@ export default function LiveFeed() {
 
   return (
     <div
-      className="pointer-events-none fixed top-16 right-3 z-40 flex w-64 flex-col gap-1.5"
+      className="pointer-events-none fixed top-16 right-3 z-40 flex w-72 max-w-[calc(100vw-24px)] flex-col gap-1.5"
       aria-live="polite"
       aria-label="Live activity feed"
     >

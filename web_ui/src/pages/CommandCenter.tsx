@@ -1,6 +1,9 @@
 import { useRef, useEffect, useState } from 'react';
 import { Terminal, X, Send, Fingerprint, Image as ImageIcon } from 'lucide-react';
 import ArcReactor from '../components/jasper/ArcReactor';
+import OrbitalModules from '../components/jasper/OrbitalModules';
+import LiveFeed from '../components/jasper/LiveFeed';
+import SystemAudio from '../components/jasper/SystemAudio';
 import { SpatialHud } from '../components/jasper/SpatialHud';
 import { DeepSleepScene, WakeBloom, TypewriterLine, ErrorBoundary } from '../components/ui';
 import { useJasperStore } from '../stores/useJasperStore';
@@ -315,12 +318,16 @@ export default function CommandCenter() {
 
   const panelOpen = terminalVisible || !!diagramSubject || capsuleOpen;
   const hudSize = panelOpen ? 'min(52vw, 40vh, 380px)' : 'min(74vw, 62vh, 560px)';
+  const isAwake = useJasperStore((s) => s.isAwake);
 
   const send = async (e: React.FormEvent) => {
     e?.preventDefault();
     const clean = input.trim();
     if (!clean) return;
     setInput('');
+    // Gate 2.7: the issued command itself joins the Live Feed instantly…
+    useJasperStore.getState().pushFeedItem('chat', clean.slice(0, 90));
+    // …and the J.A.R.V.I.S. reply is pushed inside sendChat (store).
     const reply = await useJasperStore.getState().sendChat(clean);
     if (reply) {
       // The terminal ONLY opens on an explicit request
@@ -331,6 +338,11 @@ export default function CommandCenter() {
 
   return (
     <div className={`relative min-h-[calc(100vh-104px)] flex flex-col items-center px-4 py-4 ${panelOpen ? 'justify-start pt-6' : 'justify-center'}`}>
+      {/* Gate 2.3: system audio identity — boot chord + idle ambient hum */}
+      <SystemAudio />
+      {/* Gate 2.6: holographic live activity overlay (max 5, auto-dismiss) */}
+      <LiveFeed />
+      <div className="relative flex flex-col items-center">
       {/* ── THE ARC REACTOR — the only thing on a pure void screen ── */}
       <button
         type="button"
@@ -348,6 +360,25 @@ export default function CommandCenter() {
           />
         </SpatialHud>
       </button>
+
+      {/* Gate 2.4: the 8-module orbital ring — only when fully awake & no panel
+          is open; Pure Void translucency, brightens/expands on hover/tap. */}
+      {cinemaPhase === 'awake' && !panelOpen && (
+        <div
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+          style={{
+            width: `calc(${hudSize} * 1.42)`,
+            height: `calc(${hudSize} * 1.42)`,
+            opacity: isAwake ? 1 : 0,
+            transition: 'opacity 0.6s ease',
+          }}
+        >
+          <div className="pointer-events-auto h-full w-full transition-transform duration-500 hover:scale-[1.04] active:scale-[1.06]">
+            <OrbitalModules />
+          </div>
+        </div>
+      )}
+      </div>
 
       {/* Faint live listening indicator (the quiet "hearing" pulse) */}
       <div className="mt-3 flex items-center gap-2 opacity-70">

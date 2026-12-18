@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
-import { Cpu, Globe, Download } from 'lucide-react';
+import { Cpu, Globe, Download, Activity } from 'lucide-react';
 import { useJasperStore } from '../../stores/useJasperStore';
 import { tr } from '../../i18n/translations';
 
@@ -14,7 +14,7 @@ import { tr } from '../../i18n/translations';
  *  • Everything else is the Arc Reactor heart in the centre (CommandCenter).
  */
 export default function Layout() {
-  const { lang, toggleLang, wsConnected } = useJasperStore();
+  const { lang, toggleLang, wsConnected, systemStats, systemVersion } = useJasperStore();
   const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
@@ -47,6 +47,32 @@ export default function Layout() {
             <span className={`w-1 h-1 rounded-full ${wsConnected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
             {wsConnected ? tr(lang, 'online') : tr(lang, 'offline')}
           </span>
+
+          {/* Gate 2.5 — live backend CPU / RAM (from the WS telemetry stream) */}
+          <span
+            className="hidden sm:flex items-center gap-1.5 text-[9px] font-mono tabular-nums text-zinc-500"
+            title={lang === 'ar' ? 'معالج / ذاكرة الخادم' : 'Backend CPU / RAM'}
+          >
+            <Activity className="w-3 h-3 text-zinc-600" />
+            <span dir="ltr">
+              {systemStats.cpu_pct != null ? `CPU ${systemStats.cpu_pct.toFixed(0)}%` : 'CPU —'}
+            </span>
+            <span dir="ltr">
+              {systemStats.ram_pct != null ? `RAM ${systemStats.ram_pct.toFixed(0)}%` : 'RAM —'}
+            </span>
+          </span>
+
+          {/* Gate 2.5 — live date & time, ticking every second */}
+          <span className="hidden md:inline text-[9px] font-mono tabular-nums text-zinc-500" dir="ltr">
+            {now.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}
+          </span>
+
+          {/* Gate 2.5 — backend version badge */}
+          {systemVersion && (
+            <span className="hidden lg:inline text-[8px] font-mono tracking-[0.15em] text-zinc-600 border border-zinc-800/80 rounded px-1.5 py-px" dir="ltr">
+              {systemVersion}
+            </span>
+          )}
 
           <span className="flex-1" />
 

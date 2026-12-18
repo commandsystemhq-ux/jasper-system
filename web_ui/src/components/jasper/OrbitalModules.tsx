@@ -11,24 +11,23 @@
  * stay upright and clickable (rotating clickable targets is bad UX).
  */
 import { Link } from 'react-router-dom';
-import ArcReactor from './ArcReactor';
+import { useJasperStore } from '../../stores/useJasperStore';
 import { MODULES } from '../../data/modules';
 
 const RADIUS_PCT = 41; // distance of nodes from centre, in % of container
 
 export default function OrbitalModules({ modules = MODULES }: { modules?: typeof MODULES }) {
   const n = modules.length;
+  const isAwake = useJasperStore((s) => s.isAwake);
 
   return (
-    <div className="relative mx-auto aspect-square w-[min(88vw,76vh,680px)]">
+    <div className="relative mx-auto aspect-square h-full w-full">
       {/* decorative orbit rings */}
       <div className="absolute inset-[8%] animate-spin-slow rounded-full border border-dashed border-arc/30" />
       <div className="absolute inset-[16%] animate-spin-rev rounded-full border border-arc/20" />
 
-      {/* reactor in the centre */}
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-        <ArcReactor size="min(34vw, 30vh, 280px)" />
-      </div>
+      {/* (Gate 2.4) NO centre reactor here — CommandCenter already renders the
+          real ArcReactor at the ring's centre; duplicating it would double-glow. */}
 
       {/* connector spokes (SVG so lines scale with the container) */}
       <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 h-full w-full">
@@ -60,8 +59,8 @@ export default function OrbitalModules({ modules = MODULES }: { modules?: typeof
             key={m.id}
             to={m.path}
             title={m.label}
-            style={{ left: `${left}%`, top: `${top}%` }}
-            className="group absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 outline-none"
+            style={{ left: `${left}%`, top: `${top}%`, opacity: isAwake ? 1 : 0.25, transition: 'opacity 0.6s ease' }}
+            className="group absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 outline-none transition-transform duration-300 hover:z-10 hover:scale-110"
           >
             <span
               className={`flex h-12 w-12 items-center justify-center rounded-full border bg-void/90 text-xl transition

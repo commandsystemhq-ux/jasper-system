@@ -152,8 +152,26 @@
 }
 
 .reactor-talking {
-  animation: reactorPulse 0.35s ease-in-out infinite !important;
+  /* Gate 2.2: fast pulse + a subtle physical vibration while REAL audio plays.
+     Both animations are compositor-friendly (opacity/transform only). */
+  animation: reactorPulse 0.35s ease-in-out infinite, reactorJitter 0.18s linear infinite !important;
 }
+
+@keyframes reactorJitter {
+  0%   { transform: translate(0, 0) scale(1); }
+  20%  { transform: translate(0.7px, -0.5px) scale(1.006); }
+  40%  { transform: translate(-0.6px, 0.5px) scale(0.995); }
+  60%  { transform: translate(0.5px, 0.6px) scale(1.004); }
+  80%  { transform: translate(-0.5px, -0.4px) scale(0.997); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+/* Gate 2.6: Live Feed slide-in (transform/opacity only → no layout thrash) */
+@keyframes feedSlideIn {
+  from { opacity: 0; transform: translateX(28px) scale(0.97); }
+  to   { opacity: 1; transform: translateX(0) scale(1); }
+}
+.feed-item-in { animation: feedSlideIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 @keyframes particleOrbit {
   from {

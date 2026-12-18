@@ -64,6 +64,7 @@ export interface FeedItem {
   kind: string;
   text: string;
   ts: string;
+  local?: boolean; // Gate 2.6: client-originated entries (Quick Commands) auto-dismiss after 10 s
 }
 export const HOLOGRAMS: Record<string, HologramDef> = {
   workshop: { label: { ar: 'ورشة الهولوغرام', en: 'Hologram Workshop' }, icon: '◈' },
@@ -234,6 +235,7 @@ export interface GpuStats {
 export interface SystemStats {
   ram_pct: number | null;
   load_1m: number | null;
+  cpu_pct: number | null;
   gpu: GpuStats;
 }
 export interface TrainingState {
@@ -287,6 +289,7 @@ interface JasperState {
   moment: Moment | null;
   toasts: Toast[];
   feed: FeedItem[];
+  pushFeedItem: (kind: string, text: string) => void;
   chatLoading: boolean;
   // ── multi-tasking jobs ──
   activeJobs: JobInfo[];
@@ -313,6 +316,7 @@ interface JasperState {
   bootGreeting: () => Promise<void>;
   // ── live data ──
   systemStats: SystemStats;
+  systemVersion: string;
   training: TrainingState;
   sharedMemories: SharedMemory[];
   insideJokes: string[];
@@ -454,6 +458,16 @@ export const useJasperStore = create<JasperState>((set, get) => ({
   moment: null,
   toasts: [],
   feed: [],
+  // Gate 2.6 Live Feed: newest-first, capped at 5, each entry auto-dismisses after 10 s.
+  // Rock-solid keys: every entry carries a unique numeric id; removal is by id only.
+  pushFeedItem: (kind, text) => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    const item: FeedItem = { id, kind, text, ts: new Date().toLocaleTimeString().slice(0, 5), local: true };
+    set((s) => ({ feed: [item, ...s.feed].slice(0, 5) }));
+    setTimeout(() => {
+      set((s) => ({ feed: s.feed.filter((f) => f.id !== id) }));
+    }, 10000);
+  },
   chatLoading: false,
   // ── True multi-tasking: live background jobs ──
   activeJobs: [],
@@ -552,8 +566,10 @@ export const useJasperStore = create<JasperState>((set, get) => ({
   systemStats: {
     ram_pct: null,
     load_1m: null,
+    cpu_pct: null,
     gpu: { name: 'N/A', temp_c: null, vram_used_mb: null, vram_total_mb: null, util_pct: null },
   },
+  systemVersion: '',
   training: { running: false, stage: 'idle', progress: 0, ready_samples: 0, verified_samples: 0, last_report: {} },
   sharedMemories: [],
   insideJokes: [],
@@ -780,6 +796,13 @@ export const useJasperStore = create<JasperState>((set, get) => ({
         try {
           const msg = JSON.parse(ev.data as string) as Record<string, unknown>;
           if (msg.system) set({ systemStats: msg.system as SystemStats });
+          if (typeof msg.version === 'string') set({ systemVersion: msg.version });
+          // Gate 2.6: instant feed broadcast — prepend, cap at 5, auto-dismiss after 10 s.
+          if (msg.type === 'feed_item' && msg.item) {
+            const item = msg.item as FeedItem;
+            set((s) => (s.feed.some((f) => f.id === item.id) ? s : { feed: [item, ...s.feed].slice(0, 5) }));
+            setTimeout(() => set((s) => ({ feed: s.feed.filter((f) => f.id !== item.id) })), 10000);
+          }
           if (msg.state) {
             const state = msg.state as {
               reactor?: string;
@@ -1017,6 +1040,7 @@ export const useJasperStore = create<JasperState>((set, get) => ({
         reactorState: 'idle',
         voiceState: 'idle',
       }));
+      get().pushFeedItem('chat', reply.slice(0, 90));
       return reply;
     } catch {
       const err = liveLine('offline', 'Server unreachable.');
@@ -1026,6 +1050,7 @@ export const useJasperStore = create<JasperState>((set, get) => ({
         reactorState: 'idle',
         voiceState: 'idle',
       }));
+      get().pushFeedItem('offline', err);
       return err;
     }
   },

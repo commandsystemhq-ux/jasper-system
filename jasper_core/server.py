@@ -37,8 +37,32 @@ WS_IDLE_GRACE_S = 2000 * 3600  # never kill active jobs if laptop sleeps/tabs di
 WS_STATE = {"cleanup_task": None}
 _CPU_PREV = None
 
-def push_feed(kind: str, text: str):
-    STATE["feed"] = ([{"id": int(time.time()*1000), "kind": kind, "text": text, "ts": datetime.now().strftime("%H:%M:%S")}] + STATE["feed"])[:12]
+async def push_feed(kind: str, text: str):
+    """Gate 2.6 — thread-safe feed broadcast.
+
+    Records the entry AND schedules the WS broadcast onto the RUNNING asyncio
+    loop when called from sync code (FastAPI runs sync endpoints in a worker
+    thread pool, where asyncio.get_running_loop() raises). Never blocks, never
+    raises: a dead WS client is silently discarded.
+    """
+    item = {"id": int(time.time() * 1000), "kind": kind, "text": text, "ts": datetime.now().strftime("%H:%M:%S")}
+    STATE["feed"] = ([item] + STATE["feed"])[:12]
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        # Sync context (worker thread) — hop onto the main event loop.
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            loop = None
+    if loop is not None and loop.is_running():
+        try:
+            loop.call_soon_threadsafe(
+                lambda: asyncio.ensure_future(broadcast({"type": "feed_item", "item": item}))
+            )
+        except RuntimeError:
+            pass
+
 
 async def push_feed_broadcast(kind: str, text: str):
     """Gate 2.6: record a feed entry AND instantly broadcast it to every WS client."""

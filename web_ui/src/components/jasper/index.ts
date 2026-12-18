@@ -7,6 +7,8 @@
 export { default as ArcReactor } from './ArcReactor';
 export { SpatialHud } from './SpatialHud';
 export { default as OrbitalModules } from './OrbitalModules';
+export { default as LiveFeed } from './LiveFeed';
+export { default as SystemAudio } from './SystemAudio';
 export { default as ScanlineOverlay } from './ScanlineOverlay';
 export { default as Layout } from './Layout';
 export { default as HudPanel } from './HudPanel';

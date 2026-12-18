@@ -1761,3 +1761,31 @@ def humanity_lab_report():
     if rep is None:
         return {"ok": False, "message": "No humanity lab report yet — POST /api/humanity-lab/run first"}
     return {"ok": True, "report": rep}
+
+
+# ── Section 19: Global Search, Verification & Research Memory ──────────────
+@app.post("/api/research/global")
+def api_research_global(req: Request, body: dict = {}):
+    """Section 19 — verified multi-source global research.
+    body: {"action": "search|collect_platform|verify|remember|recall|status",
+           "query": str, "platform": hn|reddit|mastodon|youtube|rss|all,
+           "url": str, "subreddit": str, "instance": str,
+           "max_results": int, "persist": bool, "kind": str, "text": str}"""
+    check_auth(req)
+    try:
+        from jasper_core.global_search import global_search_dispatch
+        out = global_search_dispatch(
+            action=str(body.get("action", "search")),
+            query=body.get("query") or "",
+            limit=int(body.get("max_results", 8)),
+            platform=body.get("platform") or "all",
+            url=body.get("url") or "",
+            subreddit=body.get("subreddit") or "",
+            instance=body.get("instance") or "",
+            persist=bool(body.get("persist", True)),
+            kind=body.get("kind") or "claim",
+            text=body.get("text") or "",
+        )
+        return out
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

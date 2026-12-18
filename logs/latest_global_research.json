@@ -1,0 +1,977 @@
+{
+  "section": 19,
+  "query": "solid state battery energy density",
+  "generated_at": "2026-12-18T15:14:26+00:00",
+  "latency_ms": 69428,
+  "search": {
+    "query": "solid state battery energy density",
+    "ts": "2026-12-18T15:13:18+00:00",
+    "latency_ms": 1449,
+    "engine_status": {
+      "rss": {
+        "ok": true,
+        "count": 0
+      },
+      "searxng": {
+        "ok": true,
+        "count": 0
+      },
+      "arxiv": {
+        "ok": true,
+        "count": 5
+      },
+      "wikipedia": {
+        "ok": true,
+        "count": 3
+      },
+      "openalex": {
+        "ok": true,
+        "count": 5
+      },
+      "duckduckgo": {
+        "ok": true,
+        "count": 0
+      }
+    },
+    "results": [
+      {
+        "title": "Solid-state battery",
+        "url": "https://en.wikipedia.org/wiki/Solid-state_battery",
+        "snippet": "conventional batteries. Theoretically, solid-state batteries offer much higher energy density than the typical lithium-ion or lithium polymer batteries. While",
+        "engine": "wikipedia",
+        "source_type": "web",
+        "score": 0.9,
+        "published": "",
+        "extra": {
+          "wiki_ts": "2026-12-05T08:29:49Z"
+        }
+      },
+      {
+        "title": "Introduction to High-Temperature Superconductivity for Solid State Chemists",
+        "url": "https://arxiv.org/abs/2602.12608v2",
+        "snippet": "Superconductivity is one of the most amazing properties that metallic conductors exhibit. Electrical resistance is completely eliminated below the critical temperature (Tc), which is the most important parameter in superconductivity. Since the discovery of copper oxide superconductors 39 years ago, many solid state chemists have made significant contributions to the field by discovering new compounds and producing high-quality samples for physical measurements. However, superconductivity researc",
+        "engine": "arxiv",
+        "source_type": "paper",
+        "score": 0.85,
+        "published": "2026-02-13T04:27:46Z",
+        "extra": {
+          "authors": [
+            "Zenji Hiroi"
+          ],
+          "arxiv_id": "http://arxiv.org/abs/2602.12608v2"
+        }
+      },
+      {
+        "title": "Lithium-ion battery",
+        "url": "https://en.wikipedia.org/wiki/Lithium-ion_battery",
+        "snippet": "Compared to other rechargeable battery types, they generally have higher specific energy, energy density, and energy efficiency and a longer cycle life",
+        "engine": "wikipedia",
+        "source_type": "web",
+        "score": 0.85,
+        "published": "",
+        "extra": {
+          "wiki_ts": "2026-12-18T14:51:44Z"
+        }
+      },
+      {
+        "title": "Electromagnetic energy calibration of the SoLid detector with horizontal muons",
+        "url": "https://arxiv.org/abs/2507.05180v4",
+        "snippet": "SoLid is a neutrino experiment at very-short baseline searching for active-to-sterile oscillations of reactor antineutrinos. The detection principle is based on the pairing of two types of solid scintillators: polyvinyl toluene and $^6$Li:ZnS(Ag), which is a new technology used in this field of Physics. In addition to good neutron-gamma discrimination, this setup allows the detector to be highly segmented; the basic detection unit is a 5 cm cube. High segmentation provides numerous advantages in",
+        "engine": "arxiv",
+        "source_type": "paper",
+        "score": 0.82,
+        "published": "2025-07-07T16:35:32Z",
+        "extra": {
+          "authors": [
+            "SoLid collaboration"
+          ],
+          "arxiv_id": "http://arxiv.org/abs/2507.05180v4"
+        }
+      },
+      {
+        "title": "Lithium–air battery",
+        "url": "https://en.wikipedia.org/wiki/Lithium%E2%80%93air_battery",
+        "snippet": "aprotic, aqueous, solid-state and mixed aqueous–aprotic. A major market driver for batteries is the automotive sector. The energy density of gasoline is",
+        "engine": "wikipedia",
+        "source_type": "web",
+        "score": 0.8,
+        "published": "",
+        "extra": {
+          "wiki_ts": "2026-12-08T03:14:13Z"
+        }
+      },
+      {
+        "title": "(Invited) Solid State Batteries: Energy Density, Cycle- and Manufacturability",
+        "url": "https://doi.org/10.1149/ma2019-02/40/1811",
+        "snippet": "2019 — cited 0x",
+        "engine": "openalex",
+        "source_type": "paper",
+        "score": 0.8,
+        "published": "",
+        "extra": {
+          "doi": "https://doi.org/10.1149/ma2019-02/40/1811",
+          "authors": [
+            "Grigorii L. Soloveichik"
+          ],
+          "openalex_id": "https://openalex.org/W4254788277"
+        }
+      },
+      {
+        "title": "Prospects of Turbulence Studies in High-Energy Density Laser-Generated Plasma: Numerical Investigations in Two Dimensions",
+        "url": "https://arxiv.org/abs/1312.3555v1",
+        "snippet": "We investigate the possibility of generating and studying turbulence in plasma by means of high-energy density laser-driven experiments. Our focus is to create supersonic, self-magnetized turbulence with characteristics that resemble those found in the interstellar medium (ISM). We consider a target made of a spherical core surrounded by a shell made of denser material. The shell is irradiated by a sequence of laser pulses sending inward-propagating shocks that convert the inner core into plasma",
+        "engine": "arxiv",
+        "source_type": "paper",
+        "score": 0.79,
+        "published": "2013-12-12T17:27:25Z",
+        "extra": {
+          "authors": [
+            "Timothy Handy",
+            "Tomasz Plewa",
+            "R. Paul Drake",
+            "Andrey Zhiglo"
+          ],
+          "arxiv_id": "http://arxiv.org/abs/1312.3555v1"
+        }
+      },
+      {
+        "title": "Practical evaluation of energy densities for sulfide solid-state batteries",
+        "url": "https://doi.org/10.1016/j.etran.2019.100010",
+        "snippet": "2019 — cited 163x",
+        "engine": "openalex",
+        "source_type": "paper",
+        "score": 0.77,
+        "published": "",
+        "extra": {
+          "doi": "https://doi.org/10.1016/j.etran.2019.100010",
+          "authors": [
+            "Lilu Liu",
+            "Jieru Xu",
+            "Shuo Wang",
+            "Fan Wu",
+            "Hong Li"
+          ],
+          "openalex_id": "https://openalex.org/W2965688420"
+        }
+      },
+      {
+        "title": "The Dark Energy Survey",
+        "url": "https://arxiv.org/abs/astro-ph/0510346v1",
+        "snippet": "We describe the Dark Energy Survey (DES), a proposed optical-near infrared survey of 5000 sq. deg of the South Galactic Cap to ~24th magnitude in SDSS griz, that would use a new 3 sq. deg CCD camera to be mounted on the Blanco 4-m telescope at Cerro Telolo Inter-American Observatory (CTIO). The survey data will allow us to measure the dark energy and dark matter densities and the dark energy equation of state through four independent methods: galaxy clusters, weak gravitational lensing tomograph",
+        "engine": "arxiv",
+        "source_type": "paper",
+        "score": 0.76,
+        "published": "2005-10-12T13:33:59Z",
+        "extra": {
+          "authors": [
+            "The Dark Energy Survey Collaboration"
+          ],
+          "arxiv_id": "http://arxiv.org/abs/astro-ph/0510346v1"
+        }
+      },
+      {
+        "title": "Understanding implications of cathode architecture on energy density of solid-state batteries",
+        "url": "https://doi.org/10.1016/j.ensm.2021.05.001",
+        "snippet": "2021 — cited 73x",
+        "engine": "openalex",
+        "source_type": "paper",
+        "score": 0.74,
+        "published": "",
+        "extra": {
+          "doi": "https://doi.org/10.1016/j.ensm.2021.05.001",
+          "authors": [
+            "Marm B. Dixit",
+            "Anand Parejiya",
+            "Nitin Muralidharan",
+            "Rachid Essehli",
+            "Ruhul Amin"
+          ],
+          "openalex_id": "https://openalex.org/W3163626734"
+        }
+      },
+      {
+        "title": "Large Synoptic Survey Telescope: Dark Energy Science Collaboration",
+        "url": "https://arxiv.org/abs/1211.0310v1",
+        "snippet": "This white paper describes the LSST Dark Energy Science Collaboration (DESC), whose goal is the study of dark energy and related topics in fundamental physics with data from the Large Synoptic Survey Telescope (LSST). It provides an overview of dark energy science and describes the current and anticipated state of the field. It makes the case for the DESC by laying out a robust analytical framework for dark energy science that has been defined by its members and the comprehensive three-year work",
+        "engine": "arxiv",
+        "source_type": "paper",
+        "score": 0.73,
+        "published": "2012-11-01T21:23:33Z",
+        "extra": {
+          "authors": [
+            "LSST Dark Energy Science Collaboration"
+          ],
+          "arxiv_id": "http://arxiv.org/abs/1211.0310v1"
+        }
+      },
+      {
+        "title": "Silicon Solid State Battery: The Solid‐State Compatibility, Particle Size, and Carbon Compositing for High Energy Density",
+        "url": "https://doi.org/10.1002/adfm.202314822",
+        "snippet": "2024 — cited 90x",
+        "engine": "openalex",
+        "source_type": "paper",
+        "score": 0.71,
+        "published": "",
+        "extra": {
+          "doi": "https://doi.org/10.1002/adfm.202314822",
+          "authors": [
+            "Farshad Boorboor Ajdari",
+            "Parnaz Asghari",
+            "Ali Molaei Aghdam",
+            "Fereshteh Abbasi",
+            "Rayavarapu Prasada Rao"
+          ],
+          "openalex_id": "https://openalex.org/W4394808471"
+        }
+      }
+    ]
+  },
+  "platforms": {
+    "youtube": [],
+    "reddit": [],
+    "hackernews": [
+      {
+        "title": "Solid-state battery with 100x energy density could be used in Apple devices",
+        "url": "https://9to5mac.com/2024/06/18/solid-state-battery-tdk/",
+        "snippet": "",
+        "engine": "hackernews",
+        "source_type": "platform",
+        "score": 0.26,
+        "published": "2024-06-18T15:33:34Z",
+        "extra": {
+          "hn_id": "40719018",
+          "author": "ricc",
+          "points": 16,
+          "num_comments": 12,
+          "hn_item_url": "https://news.ycombinator.com/item?id=40719018"
+        }
+      },
+      {
+        "title": "BYD begins testing solid-state EV batteries in the Seal",
+        "url": "https://news.ycombinator.com/item?id=44332135",
+        "snippet": "&gt; BYD’s solid-state batteries have an energy density of 400 Wh&#x2F;kg, or nearly twice that of current lithium-ion batteries.<p>I thought the big issue with solid-state (besides dendrites) was a lower energy density than Li-ion? What happened?",
+        "engine": "hackernews",
+        "source_type": "platform",
+        "score": 0.1,
+        "published": "2025-06-20T21:10:14Z",
+        "extra": {
+          "hn_id": "44332135",
+          "author": "majorchord",
+          "points": null,
+          "num_comments": null,
+          "hn_item_url": "https://news.ycombinator.com/item?id=44332135"
+        }
+      },
+      {
+        "title": "TDK claims solid state battery breakthrough",
+        "url": "https://news.ycombinator.com/item?id=40709467",
+        "snippet": "Actual TDK press release.[1]<p>Older TDK story from 2020.[2]<p>TDK claims &quot;a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.&quot; Their &quot;conventional solid state battery&quot; is a tiny thing used in meat thermometers, a ceramic device with, like most ceramic",
+        "engine": "hackernews",
+        "source_type": "platform",
+        "score": 0.1,
+        "published": "2024-06-17T18:46:05Z",
+        "extra": {
+          "hn_id": "40709467",
+          "author": "Animats",
+          "points": null,
+          "num_comments": null,
+          "hn_item_url": "https://news.ycombinator.com/item?id=40709467"
+        }
+      },
+      {
+        "title": "TDK claims solid state battery breakthrough",
+        "url": "https://news.ycombinator.com/item?id=40705081",
+        "snippet": "&gt; TDK Corporation successfully developed a material for CeraCharge, a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.<p>So, that energy density is 100 times greater than whatever TDK&#x27;s previous solid-state battery was, not necessarily 100 times other battery tec",
+        "engine": "hackernews",
+        "source_type": "platform",
+        "score": 0.1,
+        "published": "2024-06-17T12:48:06Z",
+        "extra": {
+          "hn_id": "40705081",
+          "author": "loudmax",
+          "points": null,
+          "num_comments": null,
+          "hn_item_url": "https://news.ycombinator.com/item?id=40705081"
+        }
+      },
+      {
+        "title": "Overview of Early Electric Cars",
+        "url": "https://news.ycombinator.com/item?id=26444170",
+        "snippet": "The problem is the same as its always been: the batteries still aren&#x27;t quite good enough. Batteries still need to become cheaper, safer, more energy dense, more durable, and faster charging.<p>But the good news is that batteries are improving year by year. Probably by 2025 there will be large scale production of EVs with solid-state batteries with better energy density, safety, and charging s",
+        "engine": "hackernews",
+        "source_type": "platform",
+        "score": 0.1,
+        "published": "2021-03-13T05:13:57Z",
+        "extra": {
+          "hn_id": "26444170",
+          "author": "clouddrover",
+          "points": null,
+          "num_comments": null,
+          "hn_item_url": "https://news.ycombinator.com/item?id=26444170"
+        }
+      },
+      {
+        "title": "Jaguar and Audi SUVs Fail to Dent Tesla’s Electric-Car Dominance",
+        "url": "https://news.ycombinator.com/item?id=20735172",
+        "snippet": "&gt; <i>People don&#x27;t buy ICE cars based purely on MPG</i><p>Because range typically isn&#x27;t a problem with ICE cars.<p>I really like the Honda e. It looks good and has good features:<p><a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0\" rel=\"nofollow\">https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0</a><p>But its number one problem is lack of range. Solid-state b",
+        "engine": "hackernews",
+        "source_type": "platform",
+        "score": 0.1,
+        "published": "2019-08-19T05:40:29Z",
+        "extra": {
+          "hn_id": "20735172",
+          "author": "clouddrover",
+          "points": null,
+          "num_comments": null,
+          "hn_item_url": "https://news.ycombinator.com/item?id=20735172"
+        }
+      }
+    ],
+    "mastodon": []
+  },
+  "extracted_pages": [],
+  "discourse": {
+    "sentiment": "positive",
+    "stance": "for",
+    "synthesis": "17 posts analysed — avg sentiment +0.44, stance leaning 'for'.",
+    "spam_flags": 0,
+    "misinformation_flags": 0,
+    "method": "deterministic+vader",
+    "analyzed_at": "2026-12-18T15:14:19+00:00"
+  },
+  "discourse_per_item": [
+    {
+      "text": "conventional batteries. Theoretically, solid-state batteries offer much higher energy density than the typical lithium-ion or lithium polymer batteries. While",
+      "compound": 0.273,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "Superconductivity is one of the most amazing properties that metallic conductors exhibit. Electrical resistance is completely eliminated below the critical temperature (Tc), which is the most important parameter in superconductivity. Since ",
+      "compound": 0.742,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "Compared to other rechargeable battery types, they generally have higher specific energy, energy density, and energy efficiency and a longer cycle life",
+      "compound": 0.778,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "SoLid is a neutrino experiment at very-short baseline searching for active-to-sterile oscillations of reactor antineutrinos. The detection principle is based on the pairing of two types of solid scintillators: polyvinyl toluene and $^6$Li:Z",
+      "compound": 0.765,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "aprotic, aqueous, solid-state and mixed aqueous–aprotic. A major market driver for batteries is the automotive sector. The energy density of gasoline is",
+      "compound": 0.273,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "2019 — cited 0x",
+      "compound": 0.0,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "We investigate the possibility of generating and studying turbulence in plasma by means of high-energy density laser-driven experiments. Our focus is to create supersonic, self-magnetized turbulence with characteristics that resemble those ",
+      "compound": -0.128,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "2019 — cited 163x",
+      "compound": 0.0,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "We describe the Dark Energy Survey (DES), a proposed optical-near infrared survey of 5000 sq. deg of the South Galactic Cap to ~24th magnitude in SDSS griz, that would use a new 3 sq. deg CCD camera to be mounted on the Blanco 4-m telescope",
+      "compound": 0.527,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "2021 — cited 73x",
+      "compound": 0.0,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "This white paper describes the LSST Dark Energy Science Collaboration (DESC), whose goal is the study of dark energy and related topics in fundamental physics with data from the Large Synoptic Survey Telescope (LSST). It provides an overvie",
+      "compound": 0.869,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "2024 — cited 90x",
+      "compound": 0.0,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "&gt; BYD’s solid-state batteries have an energy density of 400 Wh&#x2F;kg, or nearly twice that of current lithium-ion batteries.<p>I thought the big issue with solid-state (besides dendrites) was a lower energy density than Li-ion? What ha",
+      "compound": 0.331,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "Actual TDK press release.[1]<p>Older TDK story from 2020.[2]<p>TDK claims &quot;a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional s",
+      "compound": 0.832,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "&gt; TDK Corporation successfully developed a material for CeraCharge, a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-stat",
+      "compound": 0.91,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "The problem is the same as its always been: the batteries still aren&#x27;t quite good enough. Batteries still need to become cheaper, safer, more energy dense, more durable, and faster charging.<p>But the good news is that batteries are im",
+      "compound": 0.953,
+      "spam": false,
+      "misinformation_flag": false
+    },
+    {
+      "text": "&gt; <i>People don&#x27;t buy ICE cars based purely on MPG</i><p>Because range typically isn&#x27;t a problem with ICE cars.<p>I really like the Honda e. It looks good and has good features:<p><a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F",
+      "compound": 0.372,
+      "spam": false,
+      "misinformation_flag": false
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Solid-state battery",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:19+00:00",
+      "sources": [
+        {
+          "title": "Solid-state battery",
+          "url": "https://en.wikipedia.org/wiki/Solid-state_battery",
+          "snippet": "conventional batteries. Theoretically, solid-state batteries offer much higher energy density than the typical lithium-ion or lithium polymer batteries. While",
+          "engine": "wikipedia",
+          "source_type": "web",
+          "score": 0.9,
+          "published": "",
+          "extra": {
+            "wiki_ts": "2026-12-05T08:29:49Z"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Introduction to High-Temperature Superconductivity for Solid State Chemists",
+      "verified": false,
+      "confidence": 0.265,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:19+00:00",
+      "sources": [
+        {
+          "title": "Introduction to High-Temperature Superconductivity for Solid State Chemists",
+          "url": "https://arxiv.org/abs/2602.12608v2",
+          "snippet": "Superconductivity is one of the most amazing properties that metallic conductors exhibit. Electrical resistance is completely eliminated below the critical temperature (Tc), which is the most important parameter in superconductivity. Since the discovery of copper oxide superconductors 39 years ago, many solid state chemists have made significant contributions to the field by discovering new compounds and producing high-quality samples for physical measurements. However, superconductivity researc",
+          "engine": "arxiv",
+          "source_type": "paper",
+          "score": 0.85,
+          "published": "2026-02-13T04:27:46Z",
+          "extra": {
+            "authors": [
+              "Zenji Hiroi"
+            ],
+            "arxiv_id": "http://arxiv.org/abs/2602.12608v2"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Lithium-ion battery",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:19+00:00",
+      "sources": [
+        {
+          "title": "Lithium-ion battery",
+          "url": "https://en.wikipedia.org/wiki/Lithium-ion_battery",
+          "snippet": "Compared to other rechargeable battery types, they generally have higher specific energy, energy density, and energy efficiency and a longer cycle life",
+          "engine": "wikipedia",
+          "source_type": "web",
+          "score": 0.85,
+          "published": "",
+          "extra": {
+            "wiki_ts": "2026-12-18T14:51:44Z"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Electromagnetic energy calibration of the SoLid detector with horizontal muons",
+      "verified": false,
+      "confidence": 0.332,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:19+00:00",
+      "sources": [
+        {
+          "title": "Electromagnetic energy calibration of the SoLid detector with horizontal muons",
+          "url": "https://arxiv.org/abs/2507.05180v4",
+          "snippet": "SoLid is a neutrino experiment at very-short baseline searching for active-to-sterile oscillations of reactor antineutrinos. The detection principle is based on the pairing of two types of solid scintillators: polyvinyl toluene and $^6$Li:ZnS(Ag), which is a new technology used in this field of Physics. In addition to good neutron-gamma discrimination, this setup allows the detector to be highly segmented; the basic detection unit is a 5 cm cube. High segmentation provides numerous advantages in",
+          "engine": "arxiv",
+          "source_type": "paper",
+          "score": 0.82,
+          "published": "2025-07-07T16:35:32Z",
+          "extra": {
+            "authors": [
+              "SoLid collaboration"
+            ],
+            "arxiv_id": "http://arxiv.org/abs/2507.05180v4"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Lithium–air battery",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:20+00:00",
+      "sources": [
+        {
+          "title": "Lithium–air battery",
+          "url": "https://en.wikipedia.org/wiki/Lithium%E2%80%93air_battery",
+          "snippet": "aprotic, aqueous, solid-state and mixed aqueous–aprotic. A major market driver for batteries is the automotive sector. The energy density of gasoline is",
+          "engine": "wikipedia",
+          "source_type": "web",
+          "score": 0.8,
+          "published": "",
+          "extra": {
+            "wiki_ts": "2026-12-08T03:14:13Z"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "(Invited) Solid State Batteries: Energy Density, Cycle- and Manufacturability",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:20+00:00",
+      "sources": [
+        {
+          "title": "(Invited) Solid State Batteries: Energy Density, Cycle- and Manufacturability",
+          "url": "https://doi.org/10.1149/ma2019-02/40/1811",
+          "snippet": "2019 — cited 0x",
+          "engine": "openalex",
+          "source_type": "paper",
+          "score": 0.8,
+          "published": "",
+          "extra": {
+            "doi": "https://doi.org/10.1149/ma2019-02/40/1811",
+            "authors": [
+              "Grigorii L. Soloveichik"
+            ],
+            "openalex_id": "https://openalex.org/W4254788277"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Prospects of Turbulence Studies in High-Energy Density Laser-Generated Plasma: Numerical Investigations in Two Dimensions",
+      "verified": false,
+      "confidence": 0.265,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:20+00:00",
+      "sources": [
+        {
+          "title": "Prospects of Turbulence Studies in High-Energy Density Laser-Generated Plasma: Numerical Investigations in Two Dimensions",
+          "url": "https://arxiv.org/abs/1312.3555v1",
+          "snippet": "We investigate the possibility of generating and studying turbulence in plasma by means of high-energy density laser-driven experiments. Our focus is to create supersonic, self-magnetized turbulence with characteristics that resemble those found in the interstellar medium (ISM). We consider a target made of a spherical core surrounded by a shell made of denser material. The shell is irradiated by a sequence of laser pulses sending inward-propagating shocks that convert the inner core into plasma",
+          "engine": "arxiv",
+          "source_type": "paper",
+          "score": 0.79,
+          "published": "2013-12-12T17:27:25Z",
+          "extra": {
+            "authors": [
+              "Timothy Handy",
+              "Tomasz Plewa",
+              "R. Paul Drake",
+              "Andrey Zhiglo"
+            ],
+            "arxiv_id": "http://arxiv.org/abs/1312.3555v1"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Practical evaluation of energy densities for sulfide solid-state batteries",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:20+00:00",
+      "sources": [
+        {
+          "title": "Practical evaluation of energy densities for sulfide solid-state batteries",
+          "url": "https://doi.org/10.1016/j.etran.2019.100010",
+          "snippet": "2019 — cited 163x",
+          "engine": "openalex",
+          "source_type": "paper",
+          "score": 0.77,
+          "published": "",
+          "extra": {
+            "doi": "https://doi.org/10.1016/j.etran.2019.100010",
+            "authors": [
+              "Lilu Liu",
+              "Jieru Xu",
+              "Shuo Wang",
+              "Fan Wu",
+              "Hong Li"
+            ],
+            "openalex_id": "https://openalex.org/W2965688420"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "The Dark Energy Survey",
+      "verified": false,
+      "confidence": 0.332,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:21+00:00",
+      "sources": [
+        {
+          "title": "The Dark Energy Survey",
+          "url": "https://arxiv.org/abs/astro-ph/0510346v1",
+          "snippet": "We describe the Dark Energy Survey (DES), a proposed optical-near infrared survey of 5000 sq. deg of the South Galactic Cap to ~24th magnitude in SDSS griz, that would use a new 3 sq. deg CCD camera to be mounted on the Blanco 4-m telescope at Cerro Telolo Inter-American Observatory (CTIO). The survey data will allow us to measure the dark energy and dark matter densities and the dark energy equation of state through four independent methods: galaxy clusters, weak gravitational lensing tomograph",
+          "engine": "arxiv",
+          "source_type": "paper",
+          "score": 0.76,
+          "published": "2005-10-12T13:33:59Z",
+          "extra": {
+            "authors": [
+              "The Dark Energy Survey Collaboration"
+            ],
+            "arxiv_id": "http://arxiv.org/abs/astro-ph/0510346v1"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Understanding implications of cathode architecture on energy density of solid-state batteries",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:22+00:00",
+      "sources": [
+        {
+          "title": "Understanding implications of cathode architecture on energy density of solid-state batteries",
+          "url": "https://doi.org/10.1016/j.ensm.2021.05.001",
+          "snippet": "2021 — cited 73x",
+          "engine": "openalex",
+          "source_type": "paper",
+          "score": 0.74,
+          "published": "",
+          "extra": {
+            "doi": "https://doi.org/10.1016/j.ensm.2021.05.001",
+            "authors": [
+              "Marm B. Dixit",
+              "Anand Parejiya",
+              "Nitin Muralidharan",
+              "Rachid Essehli",
+              "Ruhul Amin"
+            ],
+            "openalex_id": "https://openalex.org/W3163626734"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Large Synoptic Survey Telescope: Dark Energy Science Collaboration",
+      "verified": false,
+      "confidence": 0.332,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:23+00:00",
+      "sources": [
+        {
+          "title": "Large Synoptic Survey Telescope: Dark Energy Science Collaboration",
+          "url": "https://arxiv.org/abs/1211.0310v1",
+          "snippet": "This white paper describes the LSST Dark Energy Science Collaboration (DESC), whose goal is the study of dark energy and related topics in fundamental physics with data from the Large Synoptic Survey Telescope (LSST). It provides an overview of dark energy science and describes the current and anticipated state of the field. It makes the case for the DESC by laying out a robust analytical framework for dark energy science that has been defined by its members and the comprehensive three-year work",
+          "engine": "arxiv",
+          "source_type": "paper",
+          "score": 0.73,
+          "published": "2012-11-01T21:23:33Z",
+          "extra": {
+            "authors": [
+              "LSST Dark Energy Science Collaboration"
+            ],
+            "arxiv_id": "http://arxiv.org/abs/1211.0310v1"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Silicon Solid State Battery: The Solid‐State Compatibility, Particle Size, and Carbon Compositing for High Energy Density",
+      "verified": false,
+      "confidence": 0.115,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 0/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:24+00:00",
+      "sources": [
+        {
+          "title": "Silicon Solid State Battery: The Solid‐State Compatibility, Particle Size, and Carbon Compositing for High Energy Density",
+          "url": "https://doi.org/10.1002/adfm.202314822",
+          "snippet": "2024 — cited 90x",
+          "engine": "openalex",
+          "source_type": "paper",
+          "score": 0.71,
+          "published": "",
+          "extra": {
+            "doi": "https://doi.org/10.1002/adfm.202314822",
+            "authors": [
+              "Farshad Boorboor Ajdari",
+              "Parnaz Asghari",
+              "Ali Molaei Aghdam",
+              "Fereshteh Abbasi",
+              "Rayavarapu Prasada Rao"
+            ],
+            "openalex_id": "https://openalex.org/W4394808471"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Solid-state battery with 100x energy density could be used in Apple devices",
+      "verified": false,
+      "confidence": 0.332,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:24+00:00",
+      "sources": [
+        {
+          "title": "Solid-state battery with 100x energy density could be used in Apple devices",
+          "url": "https://9to5mac.com/2024/06/18/solid-state-battery-tdk/",
+          "snippet": "",
+          "engine": "hackernews",
+          "source_type": "platform",
+          "score": 0.26,
+          "published": "2024-06-18T15:33:34Z",
+          "extra": {
+            "hn_id": "40719018",
+            "author": "ricc",
+            "points": 16,
+            "num_comments": 12,
+            "hn_item_url": "https://news.ycombinator.com/item?id=40719018"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "BYD begins testing solid-state EV batteries in the Seal",
+      "verified": false,
+      "confidence": 0.332,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:25+00:00",
+      "sources": [
+        {
+          "title": "BYD begins testing solid-state EV batteries in the Seal",
+          "url": "https://news.ycombinator.com/item?id=44332135",
+          "snippet": "&gt; BYD’s solid-state batteries have an energy density of 400 Wh&#x2F;kg, or nearly twice that of current lithium-ion batteries.<p>I thought the big issue with solid-state (besides dendrites) was a lower energy density than Li-ion? What happened?",
+          "engine": "hackernews",
+          "source_type": "platform",
+          "score": 0.1,
+          "published": "2025-06-20T21:10:14Z",
+          "extra": {
+            "hn_id": "44332135",
+            "author": "majorchord",
+            "points": null,
+            "num_comments": null,
+            "hn_item_url": "https://news.ycombinator.com/item?id=44332135"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "TDK claims solid state battery breakthrough",
+      "verified": false,
+      "confidence": 0.265,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:25+00:00",
+      "sources": [
+        {
+          "title": "TDK claims solid state battery breakthrough",
+          "url": "https://news.ycombinator.com/item?id=40709467",
+          "snippet": "Actual TDK press release.[1]<p>Older TDK story from 2020.[2]<p>TDK claims &quot;a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.&quot; Their &quot;conventional solid state battery&quot; is a tiny thing used in meat thermometers, a ceramic device with, like most ceramic",
+          "engine": "hackernews",
+          "source_type": "platform",
+          "score": 0.1,
+          "published": "2024-06-17T18:46:05Z",
+          "extra": {
+            "hn_id": "40709467",
+            "author": "Animats",
+            "points": null,
+            "num_comments": null,
+            "hn_item_url": "https://news.ycombinator.com/item?id=40709467"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "TDK claims solid state battery breakthrough",
+      "verified": false,
+      "confidence": 0.332,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 1/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:26+00:00",
+      "sources": [
+        {
+          "title": "TDK claims solid state battery breakthrough",
+          "url": "https://news.ycombinator.com/item?id=40705081",
+          "snippet": "&gt; TDK Corporation successfully developed a material for CeraCharge, a next-generation solid-state battery with an energy density of 1,000 Wh&#x2F;L, approximately 100 times greater than the energy density of TDK’s conventional solid-state battery.<p>So, that energy density is 100 times greater than whatever TDK&#x27;s previous solid-state battery was, not necessarily 100 times other battery tec",
+          "engine": "hackernews",
+          "source_type": "platform",
+          "score": 0.1,
+          "published": "2024-06-17T12:48:06Z",
+          "extra": {
+            "hn_id": "40705081",
+            "author": "loudmax",
+            "points": null,
+            "num_comments": null,
+            "hn_item_url": "https://news.ycombinator.com/item?id=40705081"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Overview of Early Electric Cars",
+      "verified": false,
+      "confidence": 0.265,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:26+00:00",
+      "sources": [
+        {
+          "title": "Overview of Early Electric Cars",
+          "url": "https://news.ycombinator.com/item?id=26444170",
+          "snippet": "The problem is the same as its always been: the batteries still aren&#x27;t quite good enough. Batteries still need to become cheaper, safer, more energy dense, more durable, and faster charging.<p>But the good news is that batteries are improving year by year. Probably by 2025 there will be large scale production of EVs with solid-state batteries with better energy density, safety, and charging s",
+          "engine": "hackernews",
+          "source_type": "platform",
+          "score": 0.1,
+          "published": "2021-03-13T05:13:57Z",
+          "extra": {
+            "hn_id": "26444170",
+            "author": "clouddrover",
+            "points": null,
+            "num_comments": null,
+            "hn_item_url": "https://news.ycombinator.com/item?id=26444170"
+          }
+        }
+      ]
+    },
+    {
+      "claim": "Jaguar and Audi SUVs Fail to Dent Tesla’s Electric-Car Dominance",
+      "verified": false,
+      "confidence": 0.265,
+      "reasons": [
+        "REJECTED: only 1 independent source(s) (< 2)",
+        "timestamps: 1/1 sources carry a publication time",
+        "wayback: 0/1 sources archived on archive.org"
+      ],
+      "checked_at": "2026-12-18T15:14:26+00:00",
+      "sources": [
+        {
+          "title": "Jaguar and Audi SUVs Fail to Dent Tesla’s Electric-Car Dominance",
+          "url": "https://news.ycombinator.com/item?id=20735172",
+          "snippet": "&gt; <i>People don&#x27;t buy ICE cars based purely on MPG</i><p>Because range typically isn&#x27;t a problem with ICE cars.<p>I really like the Honda e. It looks good and has good features:<p><a href=\"https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0\" rel=\"nofollow\">https:&#x2F;&#x2F;www.youtube.com&#x2F;watch?v=pEKq8jmckz0</a><p>But its number one problem is lack of range. Solid-state b",
+          "engine": "hackernews",
+          "source_type": "platform",
+          "score": 0.1,
+          "published": "2019-08-19T05:40:29Z",
+          "extra": {
+            "hn_id": "20735172",
+            "author": "clouddrover",
+            "points": null,
+            "num_comments": null,
+            "hn_item_url": "https://news.ycombinator.com/item?id=20735172"
+          }
+        }
+      ]
+    }
+  ],
+  "verified_claims": [],
+  "confidence": 0.166,
+  "verification_policy": ">=2 independent sources required; single-post claims rejected",
+  "memory": {
+    "stored": true,
+    "id": "33a4e3b8cf35d2fe",
+    "deduplicated": false,
+    "backend": "chromadb"
+  }
+}

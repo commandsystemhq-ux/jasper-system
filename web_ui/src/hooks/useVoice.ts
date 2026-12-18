@@ -1017,7 +1017,7 @@ async function dispatchVoiceCommand(txt: string) {
   const l = txt.toLowerCase();
 
   // ── Instant voice-driven module navigation (no LLM round-trip) ─────────────
-  if (/\b(open|show|go to|goto|view|launch|start)\b/i.test(l) || /افتح|وريني|روح ل|اعرض|شغل/.test(l)) {
+  if (/\b(open|show|go to|goto|view|launch|start|close|back|home|dismiss|exit)\b/i.test(l) || /افتح|وريني|روح ل|اعرض|شغل|اقفل|أغلق|اغلاق|ارجع|رجوع|الرئيسيه|الرئيسية/.test(l)) {
     const nav = tryLocalNavigationCommand(l);
     if (nav) {
       if (nav.isClose) {

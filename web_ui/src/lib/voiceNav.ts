@@ -28,12 +28,12 @@ const MODULE_ALIASES: Record<string, string[]> = {
   training:    ['training', 'train', 'تدريب', 'تدريبات'],
   swarm:       ['swarm', 'agents', 'سرب', 'وكلاء'],
   engineering: ['engineering', 'engineer', 'physics', 'مهندس', 'هندسة', 'فيزياء'],
-  night:       ['night', 'sleep', 'dream', 'ليل', 'نوم', 'أحلام', 'احلام'],
+  'night-shift': ['night', 'sleep', 'dream', 'night shift', 'ليل', 'نوم', 'أحلام', 'احلام', 'وردية'],
   voice:       ['voice', 'audio', 'صوت', 'الصوت', 'مايك'],
   skills:      ['skills', 'skill', 'مهارات', 'مهاره'],
   analytics:   ['analytics', 'stats', 'تحليلات', 'تحليل'],
   logs:        ['logs', 'log', 'سجلات', 'سجل'],
-  ios:         ['ios', 'apple', 'ايبوس', 'آيفون', 'iphone'],
+  iphone:      ['ios', 'iphone', 'apple', 'ايفون', 'آيفون', 'ايبوس', 'جسر'],
 };
 
 // ─── Close/back aliases ───────────────────────────────────────────────────────

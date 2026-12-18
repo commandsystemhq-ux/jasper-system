@@ -1,4 +1,4 @@
-import os, sys, json, re, base64, subprocess, requests, time, threading
+import os, sys, json, re, base64, subprocess, requests, time, threading, hashlib
 from pathlib import Path
 
 ROOT = Path("/home/ubuntu/jasper").resolve()
@@ -19,7 +19,8 @@ TOOLS = [
  {"type": "function", "function": {"name": "cancel_job", "description": "Immediately and safely stop a running background job by job_id.", "parameters": {"type": "object", "properties": {"job_id": {"type": "string"}}, "required": ["job_id"]}}},
  {"type": "function", "function": {"name": "list_files", "description": "List files in a folder", "parameters": {"type": "object", "properties": {"subdir": {"type": "string"}}}}},
  {"type": "function", "function": {"name": "search_in_code", "description": "Fast VS Code grep search across files", "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "subdir": {"type": "string"}}, "required": ["pattern"]}}},
- {"type": "function", "function": {"name": "read_file", "description": "Read up to 1000 lines (40,000 chars) from any file in one shot", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}}, "required": ["path"]}}},
+ {"type": "function", "function": {"name": "read_file", "description": "Read up to 250 lines (~12,000 chars) per call from any file, with line numbers. Use start/end to page through long files in focused slices.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}}, "required": ["path"]}}},
+  {"type": "function", "function": {"name": "update_plan", "description": "Working Plan / Checklist tracker for multi-part tasks. Append or update plan items {step, status: pending|done|verified}. Call it when starting a task, after each milestone, and before the final report so nothing is skipped or forgotten mid-run.", "parameters": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {"step": {"type": "string"}, "status": {"type": "string", "enum": ["pending", "done", "verified"]}}, "required": ["step", "status"]}}, "note": {"type": "string"}}, "required": ["items"]}}},
  {"type": "function", "function": {"name": "patch_file", "description": "Replace exact old_text with new_text in a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}}, "required": ["path", "old_text", "new_text"]}}},
  {"type": "function", "function": {"name": "write_file", "description": "Create or overwrite a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
  {"type": "function", "function": {"name": "lint_and_test", "description": "Run Vite build in web_ui or Ruff/Pytest on Python code", "parameters": {"type": "object", "properties": {"target": {"type": "string", "enum": ["web_ui", "python", "all"]}}, "required": ["target"]}}},
@@ -48,6 +49,17 @@ try:
     _load_custom(TOOLS, CUSTOM_TOOL_MAP)
 except Exception:
     pass
+
+ARCH_MAP_PROMPT = (
+    "PERMANENT REPO ARCHITECTURE MAP (verified ground truth — never waste steps guessing infrastructure): "
+    "Frontend: /home/ubuntu/jasper/web_ui/ (React + TypeScript + Vite). Deployed automatically via `git push origin main` → Cloudflare Pages (jas.command-system.online). There is NO local nginx/apache serving web_ui on port 80/443 — do not probe for one. "
+    "Backend: /home/ubuntu/jasper/jasper_core/server.py (FastAPI, jasper-api.service, port 8000, tunneled to api.command-system.online). "
+    "Agent harness (this runner): /home/ubuntu/jasper/jasper_core/agent_tools.py — tool schemas, system prompt, anti-loop guard, verification gate all live here. "
+    "Model: 100% local jasper-brain on Ollama + AWS L40S — zero external AI APIs, zero HF_TOKEN. "
+    "CODING DISCIPLINE: Always prefer `patch_file` over python3 inline string-replace scripts inside run_shell. NEVER re-patch an already applied change (grep/read the file first to confirm current state). NEVER run the same shell command twice. "
+    "VERIFICATION GATE (mandatory before any final report): NO coding task may claim success unless verified with ACTUAL tool output — (a) `git diff --name-only` / `git status --short` showing the real modified files; (b) real syntax/build check (`python3 -m py_compile` for every modified .py; `cd web_ui && npm run build` or `tsc --noEmit` for frontend); (c) symbol/import wiring check confirming any new component is actually imported and rendered, not dead code. NEVER report an item as [EXISTS & WIRED] unless verified directly from file reads/grep AFTER the final edit. "
+    "PLAN DISCIPLINE: For multi-part tasks, maintain an explicit checklist via `update_plan` (items {step, status: pending|done|verified}) — set all items pending at task start, flip to done/verified as each completes, and ensure ZERO pending items remain before the final report. "
+)
 
 SYS_PROMPT = (
     "You are J.A.S.P.E.R. (Just A Slightly Perfect Electronic Robot), the autonomous genius AI system built by Youssef Nagy. "
@@ -223,8 +235,38 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             return (r.stdout or "No matches")[:12000]
         if name == "read_file":
             ls = _p(args["path"]).read_text(encoding="utf-8", errors="ignore").splitlines()
-            s = max(1, int(args.get("start", 1))) - 1; e = min(len(ls), int(args.get("end", s + 1000)), s + 1000)
-            return "\n".join(f"{i+1}: {ls[i]}" for i in range(s, e))[:40000]
+            s = max(1, int(args.get("start", 1))) - 1
+            e = min(len(ls), int(args.get("end", s + 250)), s + 250)
+            body = "\n".join(f"{i+1}: {ls[i]}" for i in range(s, e))
+            if len(body) > 12000:
+                body = body[:12000] + f"\n[...truncated at 12,000 chars — file has {len(ls)} lines; call read_file with start={e+1} to continue...]"
+            return body
+        if name == "update_plan":
+            items = args.get("items") or []
+            plan = think_state.setdefault("plan", []) if think_state is not None else []
+            if isinstance(plan, list):
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    step_txt = str(it.get("step", "")).strip()
+                    status = str(it.get("status", "pending")).lower()
+                    if status not in ("pending", "done", "verified"):
+                        status = "pending"
+                    if not step_txt:
+                        continue
+                    for existing in plan:
+                        if existing.get("step") == step_txt:
+                            existing["status"] = status
+                            break
+                    else:
+                        plan.append({"step": step_txt, "status": status})
+                if args.get("note"):
+                    think_state["plan_note"] = str(args["note"])[:500] if think_state is not None else ""
+                done_n = sum(1 for p in plan if p.get("status") in ("done", "verified"))
+                pend_n = sum(1 for p in plan if p.get("status") == "pending")
+                return f"PLAN UPDATED: {len(plan)} items ({done_n} done/verified, {pend_n} pending).\n" + "\n".join(
+                    f"  [{'x' if p.get('status') in ('done','verified') else ' '}] {p.get('step')}" for p in plan)
+            return "ERROR: update_plan expects items=[{step,status}]"
         if name == "patch_file":
             p = _p(args["path"]); t = p.read_text(encoding="utf-8")
             if args["old_text"] not in t: return f"ERROR: old_text not found in {args['path']}"
@@ -310,7 +352,12 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             if cancelled:
                 return "CANCELLED: command stopped safely by user."
             rc = p.returncode if p.returncode is not None else -9
-            return f"EXIT={rc}\n{text[-20000:]}"
+            # Expanded tool vision: keep HEAD (first 1,800) + TAIL (last 2,200)
+            # chars so tracebacks AND final results are never lost.
+            if len(text) > 4000:
+                omitted = len(text) - 4000
+                text = text[:1800] + f"\n[...{omitted} chars omitted — head+tail window...]\n" + text[-2200:]
+            return f"EXIT={rc}\n{text}"
         if name in CUSTOM_TOOL_MAP:
             return str(CUSTOM_TOOL_MAP[name](**(args or {})))
         if name == "invoke_swarm":
@@ -708,8 +755,13 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     think_state = {"level": init_think}
     recalled = _auto_recall(user_msg)
     enriched_user = f"{user_msg}\n\n[AUTO-RECALLED MEMORY & CAPABILITIES]\n{recalled}" if recalled else user_msg
-    msgs = [{"role": "system", "content": SYS_PROMPT}, {"role": "user", "content": enriched_user}]
+    msgs = [{"role": "system", "content": SYS_PROMPT + "\n\n" + ARCH_MAP_PROMPT}, {"role": "user", "content": enriched_user}]
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
+    # ── Cycle-Aware Anti-Loop Guard state ──
+    call_window = []          # rolling window of last 15 (tool, normalized_args) hashes
+    last_mod_step = 0         # step index of the last SUCCESSFUL file-modifying tool
+    sig_fail_counts = {}      # per-call-signature failure count (cap identical failures at 2)
+    identical_shell_errors = {}  # run_shell error fingerprints → consecutive repeats
     last_done_reason = None
     action_required = _needs_action(user_msg)
     def _cancelled():
@@ -845,15 +897,51 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 try: ta = json.loads(ta)
                 except Exception: ta = {}
             sig = f"{tn}:{json.dumps(ta, sort_keys=True, ensure_ascii=False)}"
+            sig_hash = hashlib.md5(sig.encode("utf-8")).hexdigest()
+            # ── Cycle-Aware Anti-Loop Guard: rolling window of last 15 calls ──
+            # A successful file edit at step S legitimises re-running any check whose
+            # last execution predates S, so purge stale window entries first.
+            if last_mod_step > 0:
+                call_window[:] = [(w_hash, w_step) for w_hash, w_step in call_window if w_step <= last_mod_step]
+            call_window.append((sig_hash, step_idx))
+            if len(call_window) > 15:
+                del call_window[:-15]
+            prior_hits = [w_step for w_hash, w_step in call_window[:-1] if w_hash == sig_hash]
+            loop_blocked = False
+            if prior_hits:
+                # Blocked only if NO file-modifying tool succeeded since that call —
+                # i.e. the agent is cycling A→B→C→A→B→C without advancing the repo.
+                if last_mod_step == 0 or prior_hits[-1] > last_mod_step:
+                    res = (f"LOOP GUARD: Identical call already ran at step #{prior_hits[0]} without changing files. "
+                           f"Do NOT retry. Inspect surrounding lines or advance to the next remaining task.")
+                    loop_blocked = True
+                    st = {"tool": tn, "args": ta, "result": res[:350]}
+                    steps.append(st)
+                    if cb: cb(st)
+                    msgs.append({"role": "tool", "content": res})
+                    continue
+            # Legacy naive guard retained as a backstop for read-only spam.
             seen_calls[sig] = seen_calls.get(sig, 0) + 1
-            if seen_calls[sig] > 25 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
+            if not loop_blocked and seen_calls[sig] > 25 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
                 res = f"DUPLICATE CALL BLOCKED: Already ran {tn} with same args. Move to writing/patching!"
-            else:
+                loop_blocked = True
+            if not loop_blocked:
                 res = exec_tool(tn, ta, think_state, cancel_event)
+            # ── Per-call failure cap: identical failing call max 2x before strategy change ──
+            if _is_failure(tn, res) and not loop_blocked:
+                sig_fail_counts[sig] = sig_fail_counts.get(sig, 0) + 1
+                if sig_fail_counts[sig] >= 2:
+                    res = (f"FAILURE CAP: identical {tn} call has now failed {sig_fail_counts[sig]}x. "
+                           f"Forcing strategy change — diagnose root cause, do NOT repeat this call.")
+                    if tn == "run_shell":
+                        fp = hashlib.md5(str(res[:200]).encode("utf-8")).hexdigest()
+                        identical_shell_errors[fp] = identical_shell_errors.get(fp, 0) + 1
             if tn == "build_and_deploy" and "DEPLOYED EXIT=0" in res:
                 did_deploy = True
             if tn in ("patch_file", "write_file") or (tn == "run_shell" and any(k in str(ta.get("cmd","")) for k in (">", "tee", "git commit", "pip install"))):
                 did_modify = True
+                if tn in ("patch_file", "write_file") and not _is_failure(tn, res):
+                    last_mod_step = step_idx  # successful edit legitimises re-running checks
             # A successful edit resets the duplicate-call guard so re-running
             # checks/builds after edits is never blocked.
             if tn in ("write_file", "patch_file") and not _is_failure(tn, res):

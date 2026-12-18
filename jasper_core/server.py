@@ -26,7 +26,8 @@ API_KEY = os.getenv("JASPER_API_KEY", "")
 
 app = FastAPI(title="J.A.R.V.I.S. Self-Builder", version="3.3")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], max_age=86400)
-STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"running": False, "stage": "idle", "progress": 0}, "feed": []}
+STATE = {"status": "online", "reactor": "idle", "mood": "friend", "training": {"running": False, "stage": "idle", "progress": 0}, "feed": [], "version": "J.A.R.V.I.S. v3.4"}
+JASPER_VERSION = "J.A.R.V.I.S. v3.4"  # single source of truth for the Status Bar (Gate 2.5)
 CLIENTS = set()
 JOBS = {}
 BOOT_TS = time.time()  # server boot time → uptime_s for /api/ping & capabilities
@@ -34,9 +35,18 @@ BOOT_TS = time.time()  # server boot time → uptime_s for /api/ping & capabilit
 JOB_TIMEOUT_S = 2000 * 3600  # 2000h ceiling (manual cancel anytime)
 WS_IDLE_GRACE_S = 2000 * 3600  # never kill active jobs if laptop sleeps/tabs disconnect
 WS_STATE = {"cleanup_task": None}
+_CPU_PREV = None
 
 def push_feed(kind: str, text: str):
     STATE["feed"] = ([{"id": int(time.time()*1000), "kind": kind, "text": text, "ts": datetime.now().strftime("%H:%M:%S")}] + STATE["feed"])[:12]
+
+async def push_feed_broadcast(kind: str, text: str):
+    """Gate 2.6: record a feed entry AND instantly broadcast it to every WS client."""
+    push_feed(kind, text)
+    try:
+        await broadcast({"type": "feed_item", "item": STATE["feed"][0]})
+    except Exception:
+        pass
 
 async def broadcast(payload: dict):
     for ws in list(CLIENTS):
@@ -87,7 +97,23 @@ def sys_stats():
             if l.startswith("MemTotal:"): mt = int(l.split()[1])
             elif l.startswith("MemAvailable:"): ma = int(l.split()[1])
     except Exception: pass
-    return {"ram_pct": round((1 - ma / max(mt, 1)) * 100, 1), "load_1m": round(os.getloadavg()[0], 2), "gpu": gpu}
+    cpu_pct = None
+    try:
+        # CPU% via /proc/stat delta (no psutil dependency, ~instant)
+        def _cpu_snapshot():
+            with open("/proc/stat") as f:
+                parts = f.readline().split()[1:]
+            vals = [int(x) for x in parts]
+            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+            total = sum(vals)
+            return idle, total
+        i1, t1 = _CPU_PREV if _CPU_PREV else _cpu_snapshot()
+        i2, t2 = _cpu_snapshot()
+        _CPU_PREV = (i2, t2)
+        dt = t2 - t1
+        cpu_pct = round((1 - (i2 - i1) / max(dt, 1)) * 100, 1) if dt > 0 else 0.0
+    except Exception: pass
+    return {"ram_pct": round((1 - ma / max(mt, 1)) * 100, 1), "load_1m": round(os.getloadavg()[0], 2), "cpu_pct": cpu_pct, "gpu": gpu}
 
 def check_auth(req: Request):
     if API_KEY and req.headers.get("x-jasper-key") != API_KEY: raise HTTPException(401, "Invalid key")
@@ -249,7 +275,7 @@ def get_status():
     ok = False
     try: ok = requests.get("http://127.0.0.1:11434/api/tags", timeout=1.5).ok
     except Exception: pass
-    return {"ok": True, "version": "J.A.R.V.I.S. v3.3", "ollama": ok, "model": MODEL_NAME, "state": STATE, "system": sys_stats()}
+    return {"ok": True, "version": JASPER_VERSION, "ollama": ok, "model": MODEL_NAME, "state": STATE, "system": sys_stats()}
 
 @app.post("/api/mood")
 async def set_mood(body: MoodReq, req: Request):
@@ -1544,11 +1570,11 @@ async def ws_endpoint(ws: WebSocket):
         task.cancel()
     WS_STATE["cleanup_task"] = None
     try:
-        await ws.send_json({"type": "init", "state": STATE, "system": sys_stats()})
+        await ws.send_json({"type": "init", "state": STATE, "system": sys_stats(), "version": JASPER_VERSION})
         while True:
             await asyncio.sleep(2.5)
             stats = sys_stats()
-            await ws.send_json({"type": "telemetry", "state": STATE, "system": stats})
+            await ws.send_json({"type": "telemetry", "state": STATE, "system": stats, "version": JASPER_VERSION})
             # ── Proactive consciousness: drain the alert bus → hologram + voice ──
             try:
                 from jasper_core import proactive as _proactive

@@ -860,6 +860,9 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             # Mission Verification Gate: did the explicitly requested items actually run and succeed?
             missing = _missing_mission_checks(user_msg, steps, did_modify, did_deploy)
             first_pass_gap = action_required and not did_modify
+            # v3.4.1: PLAN EXIT GATE — refuse premature exit while update_plan items are pending.
+            pending_plan = [p.get("step", "?") for p in (think_state.get("plan") or [])
+                            if isinstance(p, dict) and str(p.get("status", "pending")).lower() == "pending"]
             if last_done_reason == "length":
                 # Unlimited auto-continuation: reply was cut off at the token limit —
                 # keep going EXACTLY where it stopped. No cap, no premature_nudge spend.
@@ -867,10 +870,14 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 nudge = "Your previous reply was cut off at the token limit (done_reason=length). Continue EXACTLY where you stopped and finish the mission with tool calls."
                 msgs.append({"role": "user", "content": nudge})
                 continue
-            if (is_narrating_future or missing or first_pass_gap) and premature_nudges < 100:
+            if (is_narrating_future or missing or first_pass_gap or pending_plan) and premature_nudges < 100:
                 premature_nudges += 1
                 msgs.append(msg)
-                if missing:
+                if pending_plan:
+                    nudge = ("PLAN EXIT GATE FAILED — your update_plan checklist still has PENDING items: "
+                             + "; ".join(str(s) for s in pending_plan[:8])
+                             + ". Do NOT exit: finish every pending step via tool calls, mark each done/verified, then report only verified results.")
+                elif missing:
                     nudge = ("MISSION VERIFICATION GATE FAILED — the following explicitly requested items did NOT run or did not succeed: "
                              + "; ".join(missing[:6])
                              + ". Execute the missing steps NOW via tool calls, then report only verified results.")
@@ -899,10 +906,11 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             sig = f"{tn}:{json.dumps(ta, sort_keys=True, ensure_ascii=False)}"
             sig_hash = hashlib.md5(sig.encode("utf-8")).hexdigest()
             # ── Cycle-Aware Anti-Loop Guard: rolling window of last 15 calls ──
-            # A successful file edit at step S legitimises re-running any check whose
-            # last execution predates S, so purge stale window entries first.
+            # v3.4.1: purge ONLY stale PRE-edit entries (w_step <= last_mod_step). The old
+            # `<=` comparator kept the stale window and dropped post-edit calls, which
+            # silently disabled the guard after the first edit — A→B→A→B loops sailed through.
             if last_mod_step > 0:
-                call_window[:] = [(w_hash, w_step) for w_hash, w_step in call_window if w_step <= last_mod_step]
+                call_window[:] = [(w_hash, w_step) for w_hash, w_step in call_window if w_step > last_mod_step]
             call_window.append((sig_hash, step_idx))
             if len(call_window) > 15:
                 del call_window[:-15]
@@ -925,6 +933,12 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             if not loop_blocked and seen_calls[sig] > 25 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
                 res = f"DUPLICATE CALL BLOCKED: Already ran {tn} with same args. Move to writing/patching!"
                 loop_blocked = True
+            # v3.4.1: pre-exec FAILURE CAP — block BEFORE exec_tool runs so a call that
+            # already failed twice is never executed a 3rd time (was post-exec only).
+            if not loop_blocked and sig_fail_counts.get(sig, 0) >= 2:
+                loop_blocked = True
+                res = (f"FAILURE CAP: identical {tn} call has already failed 2x — execution blocked pre-run. "
+                       f"Do NOT retry it; change the approach entirely.")
             if not loop_blocked:
                 res = exec_tool(tn, ta, think_state, cancel_event)
             # ── Per-call failure cap: identical failing call max 2x before strategy change ──
@@ -946,6 +960,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             # checks/builds after edits is never blocked.
             if tn in ("write_file", "patch_file") and not _is_failure(tn, res):
                 seen_calls.clear()
+                sig_fail_counts.clear()  # v3.4.1: a successful edit also resets the failure cap
             if tn not in ("list_files", "read_file", "search_in_code", "set_thinking_level", "memory_tool") and not (tn == "run_shell" and _is_read_shell(ta.get("cmd", ""))):
                 turn_read_only = False
             if not _is_failure(tn, res):

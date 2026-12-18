@@ -7,7 +7,7 @@
  */
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
   theme: {
     extend: {
       colors: {
@@ -20,13 +20,17 @@ export default {
           glow: '#7df3ff',
         },
 
-        ok: '#22e58b',
-        warn: '#ffb020',
-        danger: '#ff3b4e',
+        ok: '#00ff88',
+        warn: '#ffaa00',
+        danger: '#ff3366',
+        philosopher: '#aa00ff',
       },
       fontFamily: {
-        // Orbitron = headings / HUD labels, Share Tech Mono = data & code.
-        hud: ['Orbitron', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // Orbitron = headings / HUD labels, Rajdhani = secondary display,
+        // Inter/Cairo = body, Share Tech Mono = data & code.
+        hud: ['Orbitron', 'Rajdhani', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['Rajdhani', 'Orbitron', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        body: ['Inter', 'Cairo', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['"Share Tech Mono"', 'ui-monospace', 'monospace'],
       },
       boxShadow: {

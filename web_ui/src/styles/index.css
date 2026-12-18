@@ -100,6 +100,23 @@
   .vignette {
     background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.75) 100%);
   }
+  /* Frosted-glass panel: translucent fill + blur + a soft inner highlight. */
+  .glassmorphism {
+    background: rgba(10, 14, 18, 0.55);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid rgba(0, 217, 255, 0.18);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      0 10px 40px rgba(0, 0, 0, 0.5);
+  }
+  /* Faint blueprint grid — a reusable surface pattern for panels / hero areas. */
+  .grid-pattern {
+    background-image:
+      linear-gradient(rgba(0, 217, 255, 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 217, 255, 0.08) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
 }
 
 /*
@@ -169,6 +186,80 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/*
+ * ── Shared utility keyframes (Phase A §1.5 / §1.7) ─────────────────────────
+ *  .pulse         → gentle opacity + scale heartbeat (generic).
+ *  .fadeIn        → fade in from transparent.
+ *  .slideIn       → slide up + fade in (panels / toasts).
+ *  .particleFloat → slow vertical drift for ambient particles.
+ *  .reactorSpin   → continuous rotation for the Arc Reactor rings.
+ *  .corePulse     → the glowing core breathing (LoadingScreen / reactor).
+ */
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes particleFloat {
+  0% {
+    transform: translateY(0) translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-120px) translateX(12px);
+    opacity: 0;
+  }
+}
+@keyframes reactorSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes corePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
   }
 }
 

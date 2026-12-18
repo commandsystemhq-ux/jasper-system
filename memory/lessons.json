@@ -65,5 +65,9 @@
   {
     "topic": "general",
     "lesson": "CadQuery→STL pipeline (verified 2026-12-17): (1) cq.Compound.makeCompound needs SHAPES, not Workplanes — pass [wp.val() for wp in parts.values()]. (2) In trimesh 5.2.5, m.triangles returns FLOAT64 (cannot index with it) — use m.faces (int64) or np.int64(m.triangles) for fancy indexing. (3) matplotlib 3D ax.plot has no 's' kwarg — use ax.scatter for points. (4) inspect_image CANNOT reliably judge 3D geometry from sparse point-cloud/edge projections (known limitation) — trust trimesh stats (is_watertight, split() body count, extents, volume) as the authoritative verification. (5) Working env: /home/ubuntu/jasper/.venv/bin/python has cadquery 2.8.0 + trimesh 5.2.5 + matplotlib; system python3 does NOT. (6) Planetary mesh math: module m, sun 12T/planet 18T/ring 48T → carrier radius 30mm, clearances 0.5mm all around — assertions in /home/ubuntu/jasper/scripts/build_planetary_gearbox.py."
+  },
+  {
+    "topic": "general",
+    "lesson": "Phase A Gate 1 verified & deployed (commit cbdcb91). Key bug: Three.js rAF callbacks registered as bare method refs (`requestAnimationFrame(this._tick)`) lose `this` in strict-mode ES modules → \"Cannot read properties of undefined (reading '_disposed')\" under React StrictMode double-mount. Fix: always wrap in arrow `(ts) => this._tick(ts)`. Also: backend push_feed sends {id,kind,text,ts} objects — UI store must type feed as FeedItem[], not string[], or React error #31 on /#/logs. /api/workspace/models 401 without x-jasper-key is EXPECTED (JASPER_API_KEY set in jasper-api.service); UI degrades gracefully to HOLO·SUIT fallback."
   }
 ]

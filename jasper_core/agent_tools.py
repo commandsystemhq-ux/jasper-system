@@ -36,7 +36,8 @@ TOOLS = [
  {"type": "function", "function": {"name": "independent_review", "description": "Run an independent strict code reviewer on recent git changes before deploy", "parameters": {"type": "object", "properties": {"goal": {"type": "string"}}, "required": ["goal"]}}},
  {"type": "function", "function": {"name": "web_search", "description": "Search the web via DuckDuckGo", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}}},
  {"type": "function", "function": {"name": "fetch_url", "description": "Fetch plain text from a URL", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
- {"type": "function", "function": {"name": "build_and_deploy", "description": "Run npm run build in web_ui; if OK, git commit and push to origin main", "parameters": {"type": "object", "properties": {"commit_message": {"type": "string"}}, "required": ["commit_message"]}}}
+ {"type": "function", "function": {"name": "build_and_deploy", "description": "Run npm run build in web_ui; if OK, git commit and push to origin main", "parameters": {"type": "object", "properties": {"commit_message": {"type": "string"}}, "required": ["commit_message"]}}},
+ {"type": "function", "function": {"name": "run_humanity_lab", "description": "Section 17 Synthetic Humanity Lab: 8 persona-driven generative agents (Mesa collective + SimPy traffic bottleneck), isolated staging server, Playwright chaos journeys, and the Gate 17 'What Broke the Synthetic Humans' report.", "parameters": {"type": "object", "properties": {"personas": {"type": "array", "items": {"type": "string"}, "description": "Optional persona subset; default = all 8"}, "chaos_rounds": {"type": "integer", "description": "Chaos rounds per persona (default 1)"}, "viewport": {"type": "string", "enum": ["desktop", "laptop", "tablet", "mobile", "legacy_mobile"], "description": "Viewport matrix entry (default desktop)"}, "run_browser": {"type": "boolean", "description": "False = collective+traffic gates only (fast)"}}, "required": []}}}
 ]
 
 CUSTOM_TOOL_MAP = {}
@@ -479,6 +480,22 @@ const cfg = JSON.parse(process.env.PW_CFG);
             prompt = f"You are an independent strict code reviewer. Goal: {args.get('goal','')}\nInspect git status and diff. List ONLY concrete bugs, missing requirements, mock/fake data, or broken imports. If solid, write CLEAN.\n\n{diff}"
             resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": -1, "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": prompt}]}, timeout=600)
             return resp.json().get("message", {}).get("content", "Review failed")[:4000]
+        if name == "run_humanity_lab":
+            from jasper_core.humanity_lab import run_humanity_lab as _hlab
+            personas = args.get("personas") or None
+            rounds = int(args.get("chaos_rounds", 1) or 1)
+            viewport = args.get("viewport", "desktop") or "desktop"
+            run_browser = bool(args.get("run_browser", True))
+            rep = _hlab(personas=personas, chaos_rounds=rounds,
+                        viewport=viewport, run_browser=run_browser)
+            g = rep.get("gate17", {})
+            summary = {k: g.get(k) for k in ("task_success_rate", "rage_clicks",
+                       "error_rate", "funnel_dropoff", "comprehension_score")}
+            return ("HUMANITY LAB GATE 17 — " + rep.get("verdict", "") +
+                    f"\nmetrics: {json.dumps(summary, ensure_ascii=False)}"
+                    f"\nreport: /home/ubuntu/jasper/logs/humanity_lab_report.json"
+                    f"\nper_persona: {json.dumps([{'p': r['persona'], 'ok': r['success'], 't': r['time_on_task_s'], 'err': r['console_errors']} for r in g.get('per_persona', [])], ensure_ascii=False)[:2500]}"
+                    f"\nfindings: {json.dumps(g.get('findings', [])[:8], ensure_ascii=False)[:2000]}")
         if name == "web_search":
             from ddgs import DDGS
             hits = DDGS().text(args["query"], max_results=int(args.get("max_results", 5)))
@@ -653,8 +670,15 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                     break
         if _cancelled():
             return _cancel_reply()
-        def _compact_msgs(all_m, keep_recent=20, max_chars=130000):
-            if len(all_m) <= 2 + keep_recent and sum(len(str(x.get("content", ""))) for x in all_m) <= max_chars:
+        def _msg_size(x):
+            """FULL serialized size of one message — content + tool_calls + name,
+            so the 65K ctx ceiling can never jam on long missions."""
+            try:
+                return len(json.dumps(x, ensure_ascii=False))
+            except Exception:
+                return len(str(x.get("content", ""))) + 64
+        def _compact_msgs(all_m, keep_recent=20, max_chars=85000):
+            if len(all_m) <= 2 + keep_recent and sum(_msg_size(x) for x in all_m) <= max_chars:
                 return all_m
             head = all_m[:2]
             tail_start = max(2, len(all_m) - keep_recent)
@@ -667,20 +691,20 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                     mc["content"] = str(mc["content"])[:360] + "... [compacted]"
                 mid.append(mc)
             res = head + mid + all_m[tail_start:]
-            while len(res) > 6 and sum(len(str(x.get("content", ""))) for x in res) > max_chars:
+            while len(res) > 6 and sum(_msg_size(x) for x in res) > max_chars:
                 drop_idx = 2
                 res.pop(drop_idx)
                 while drop_idx < len(res) and res[drop_idx].get("role") == "tool":
                     res.pop(drop_idx)
             return res
-        req_msgs = _compact_msgs(msgs, keep_recent=20, max_chars=130000)
+        req_msgs = _compact_msgs(msgs, keep_recent=20, max_chars=85000)
         cur = think_state["level"]
         fallbacks = []
         for t in (cur, "medium", "low", False):
             if t not in fallbacks: fallbacks.append(t)
         msg, last_err = {}, ""
         for idx_fb, think_mode in enumerate(fallbacks):
-            use_msgs = req_msgs if idx_fb < 2 else _compact_msgs(msgs, keep_recent=10, max_chars=70000)
+            use_msgs = req_msgs if idx_fb < 2 else _compact_msgs(msgs, keep_recent=10, max_chars=50000)
             payload = {
                 "model": model, "messages": use_msgs, "tools": TOOLS,
                 "think": think_mode, "keep_alive": -1,

@@ -1679,3 +1679,61 @@ async def modify_cad_live(body: CadModifyReq, req: Request):
         import traceback
         traceback.print_exc()
         raise HTTPException(500, f"Live CAD modification failed: {str(e)}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Section 17 — Synthetic Humanity Lab API
+# ─────────────────────────────────────────────────────────────────────────────
+class HumanityLabReq(BaseModel):
+    personas: Optional[list] = None
+    chaos_rounds: Optional[int] = 1
+    viewport: Optional[str] = "desktop"
+    run_browser: Optional[bool] = True
+
+@app.post("/api/humanity-lab/run")
+def humanity_lab_run(body: HumanityLabReq, req: Request):
+    """Run the Synthetic Humanity Lab (Section 17) in a background thread and
+    return a job id; poll GET /api/humanity-lab/report for the Gate 17 result."""
+    check_auth(req)
+    jid = uuid.uuid4().hex[:12]
+    JOBS[jid] = {"id": jid, "status": "running", "steps": [], "step_count": 0,
+                  "last_tool": "run_humanity_lab", "summary": "humanity lab running",
+                  "created": time.time()}
+    def _on_step(st):
+        j = JOBS.get(jid)
+        if j is not None:
+            j["steps"].append(st)
+            j["step_count"] = len(j["steps"])
+            j["last_tool"] = str(st.get("stage", ""))[:40]
+            j["summary"] = f"humanity_lab: {st.get('stage','')}"
+        push_feed("tool", f"humanity_lab: {st.get('stage','')}")
+    def _work():
+        try:
+            from jasper_core.humanity_lab import run_humanity_lab
+            rep = run_humanity_lab(personas=body.personas,
+                                   chaos_rounds=int(body.chaos_rounds or 1),
+                                   viewport=body.viewport or "desktop",
+                                   run_browser=bool(body.run_browser),
+                                   progress_cb=_on_step)
+            j = JOBS.get(jid)
+            if j is not None:
+                j["status"] = "done"
+                j["summary"] = rep.get("verdict", "done")
+            push_feed("tool", f"humanity_lab done: {rep.get('verdict','')[:80]}")
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            j = JOBS.get(jid)
+            if j is not None:
+                j["status"] = "error"
+                j["summary"] = f"humanity_lab failed: {str(e)[:200]}"
+    threading.Thread(target=_work, daemon=True).start()
+    return {"ok": True, "job_id": jid, "message": "Humanity Lab running in background, Sir."}
+
+@app.get("/api/humanity-lab/report")
+def humanity_lab_report():
+    """Return the latest Gate 17 'What Broke the Synthetic Humans' report."""
+    from jasper_core.humanity_lab import latest_report
+    rep = latest_report()
+    if rep is None:
+        return {"ok": False, "message": "No humanity lab report yet — POST /api/humanity-lab/run first"}
+    return {"ok": True, "report": rep}

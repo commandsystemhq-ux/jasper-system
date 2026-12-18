@@ -1,0 +1,14 @@
+{
+  "seed": 17,
+  "personas": [
+    "adversarial_injector",
+    "crawler_bot",
+    "impatient_tapper",
+    "legacy_mobile_user",
+    "playful_kid",
+    "screen_reader_user",
+    "senior_zoomer",
+    "slow_network_user"
+  ],
+  "purpose": "synthetic humanity lab staging \u2014 isolated, non-production"
+}

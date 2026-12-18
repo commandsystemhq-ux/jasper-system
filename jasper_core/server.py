@@ -642,11 +642,16 @@ def _is_casual_chat(message: str, web_search: bool = False) -> bool:
         return False
     return True
 
-def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str]:
+def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "", use_history: bool = True) -> Optional[str]:
     """Sub-second conversational reply using jasper-brain (think=False, keep_alive=-1).
     Smart Voice Token Scaling: quick small talk → ~90 tokens (sub-second snappiness);
     deep questions (explain / how / why / compare / theory / material / physics / CAD /
-    analysis) → up to 450 tokens so Sir receives unclipped, articulate British explanations."""
+    analysis) → up to 450 tokens so Sir receives unclipped, articulate British explanations.
+
+    use_history=False: used ONLY for the 'Shall I proceed, Sir?' plan proposal. It skips
+    loading old conversations.jsonl history AND skips rag_search_memory so J.A.R.V.I.S.
+    NEVER echoes an old task's proposal when summarizing a large new directive. It also
+    allows num_predict=140 so the fresh plan is fully articulated without stale context."""
     mood_desc = {
         "serious": "firm, direct, concise",
         "friend": "warm, friendly, lively — like Youssef's brother in the workshop",
@@ -656,7 +661,11 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
 
     # ── Smart Voice Token Scaling ──
     deep = bool(_DEEP_QUESTION_RE.search(message or ""))
-    num_predict = 450 if deep else 90
+    if not use_history:
+        # Plan-proposal path: fresh, self-contained, no stale history bleed.
+        num_predict = 140
+    else:
+        num_predict = 450 if deep else 90
     style_len = (
         "three to five articulate, well-structured sentences — unclipped, precise, and genuinely informative"
         if deep
@@ -664,18 +673,19 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     )
 
     history = []
-    try:
-        conv_p = MEM_DIR / "conversations.jsonl"
-        if conv_p.exists():
-            lines = [l for l in conv_p.read_text(encoding="utf-8", errors="ignore").splitlines()[-8:] if l.strip()]
-            for l in lines:
-                row = json.loads(l)
-                asst = str(row.get("assistant") or "").strip()
-                if len(asst) >= 8 and row.get("user"):
-                    history.append({"role": "user", "content": str(row["user"])[:200]})
-                    history.append({"role": "assistant", "content": asst[:240]})
-    except Exception:
-        pass
+    if use_history:
+        try:
+            conv_p = MEM_DIR / "conversations.jsonl"
+            if conv_p.exists():
+                lines = [l for l in conv_p.read_text(encoding="utf-8", errors="ignore").splitlines()[-8:] if l.strip()]
+                for l in lines:
+                    row = json.loads(l)
+                    asst = str(row.get("assistant") or "").strip()
+                    if len(asst) >= 8 and row.get("user"):
+                        history.append({"role": "user", "content": str(row["user"])[:200]})
+                        history.append({"role": "assistant", "content": asst[:240]})
+        except Exception:
+            pass
 
     sys_prompt = (
         "You are J.A.R.V.I.S., Youssef Nagy's personal AI on an NVIDIA L40S server. "
@@ -687,7 +697,8 @@ def _fast_voice_chat(message: str, mood: str, mem_ctx: str = "") -> Optional[str
     )
     # ── Deep memory: recall Youssef's preferences & context for the fast voice path ──
     # Greetings / short commands (<=3 words) SKIP the RAG round-trip → max speed.
-    if not mem_ctx and len((message or "").split()) > 2:
+    # Plan-proposal path (use_history=False) ALWAYS skips RAG → no stale proposal echo.
+    if use_history and not mem_ctx and len((message or "").split()) > 2:
         try:
             from jasper_core.deep_memory import rag_search_memory
             rag = rag_search_memory(message[:200], n_results=3)
@@ -903,7 +914,7 @@ async def chat(body: ChatReq, req: Request):
                 f"Sir asked: '{_msg}'. You have CadQuery, Blender, Trimesh, MuJoCo, PyBaMM, PySpice, NVIDIA Warp, Taichi, and local Python tools. "
                 f"Do NOT run tools yet. In 1-2 short, natural British English sentences, state specifically what you will build/run/check for him (mentioning the exact engine or output, e.g. a CadQuery STL saved to workspace/) and end by asking: 'Shall I proceed, Sir?'"
             )
-            _prop = await asyncio.to_thread(_fast_voice_chat, _plan_prompt, body.mood or STATE.get("mood", "friend"), "")
+            _prop = await asyncio.to_thread(_fast_voice_chat, _plan_prompt, body.mood or STATE.get("mood", "friend"), "", False)
             if _prop:
                 with open(MEM_DIR / "conversations.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps({"ts": datetime.now().isoformat(), "user": _msg, "assistant": _prop, "steps": 0, "proposal": True}, ensure_ascii=False) + "\n")
@@ -1006,7 +1017,7 @@ async def chat(body: ChatReq, req: Request):
                     run_agent_chat, MODEL_NAME, "", body.message + web_ctx + jobs_ctx + mem_ctx, on_step,
                     JOBS[jid]["cancel_event"],
                 ),
-                timeout=2400,  # Constitution: 40-minute hard cap on any background job
+                timeout=None,  # Constitution: NO wall-clock cap — stop only on finish / manual STOP / 2h single-step stall
             )
         except asyncio.TimeoutError:
             # Hard cap hit → stop the agent loop safely and free the L40S.
@@ -1058,7 +1069,7 @@ async def chat(body: ChatReq, req: Request):
                         run_agent_chat, MODEL_NAME, "", wake_prompt, on_step,
                         JOBS[jid]["cancel_event"],
                     ),
-                    timeout=2400,
+                    timeout=None,
                 )
                 reply = reply2
                 steps = list(JOBS[jid]["steps"])

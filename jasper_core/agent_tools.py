@@ -630,7 +630,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
     last_done_reason = None
     action_required = _needs_action(user_msg)
-    deadline = time.time() + 3600  # 1h sliding stall guard (resets every step & cooldown)
+    deadline = time.time() + 7200  # 2h single-step stall guard (resets every step & cooldown)
     hard_deadline = time.time() + 2000 * 3600  # 2000h ceiling
     def _cancelled():
         return cancel_event is not None and cancel_event.is_set()
@@ -646,7 +646,9 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
         except Exception:
             return None
     try:
-      for step_idx in range(180):
+      step_idx = 0
+      while True:
+        step_idx += 1  # unbounded mission — stop only on finish / manual STOP / 2h single-step stall
         # ── Thermal Guard: pause smoothly at >=90°C until L40S cools <=70°C ──
         t_gpu = _gpu_temp()
         if t_gpu is not None and t_gpu >= 90:
@@ -655,7 +657,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             cool_start = time.time()
             while not _cancelled() and (time.time() - cool_start) < 600:
                 time.sleep(5)
-                deadline = time.time() + 3600
+                deadline = time.time() + 7200
                 cur_t = _gpu_temp()
                 if cur_t is not None and cur_t <= 70:
                     break
@@ -771,7 +773,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             steps.append(st)
             if cb: cb(st)
             msgs.append({"role": "tool", "content": res})
-            deadline = time.time() + 3600
+            deadline = time.time() + 7200
         read_streak = (read_streak + 1) if turn_read_only else 0
         consecutive_failures = (consecutive_failures + 1) if turn_failed else 0
         if consecutive_failures >= 6:
@@ -782,6 +784,5 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             msgs.append({"role": "user", "content": "CIRCUIT BREAKER: 3 consecutive failures (thinking=xhigh). Diagnose root cause and pivot!"})
         elif read_streak >= 8:
             msgs.append({"role": "user", "content": "STOP READING NOW: You have enough context—start patching/writing code IMMEDIATELY."})
-      return "Reached 180-step safety limit.", steps
     finally:
       pass

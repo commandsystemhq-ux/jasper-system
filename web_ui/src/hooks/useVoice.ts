@@ -1009,10 +1009,37 @@ function stopVadLoop() {
 // ─── Voice command dispatch (same rules as before, now async) ───────────────
 const WAKE_WORDS = ['جارفيس', 'يا جارفيس', 'jarvis', 'hey jarvis', 'hi jarvis', 'hello jarvis', 'wake up', 'wake', 'اصحى', 'قوم', 'يلا نبدأ'];
 
+import { tryLocalNavigationCommand } from '../lib/voiceNav';
+
 async function dispatchVoiceCommand(txt: string) {
   const st = useJasperStore.getState();
   const { lang, setRoutineModal, sendChat, openHologram, autoMood } = st;
   const l = txt.toLowerCase();
+
+  // ── Instant voice-driven module navigation (no LLM round-trip) ─────────────
+  if (/\b(open|show|go to|goto|view|launch|start)\b/i.test(l) || /افتح|وريني|روح ل|اعرض|شغل/.test(l)) {
+    const nav = tryLocalNavigationCommand(l);
+    if (nav) {
+      if (nav.isClose) {
+        window.history.pushState({}, '', '/');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        useJasperStore.getState().closeTerminal();
+        speakText(nav.confirmation, lang);
+        return;
+      }
+      if (nav.isTerminal) {
+        useJasperStore.getState().openTerminal();
+        speakText(nav.confirmation, lang);
+        return;
+      }
+      if (nav.path) {
+        window.history.pushState({}, '', nav.path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        speakText(nav.confirmation, lang);
+        return;
+      }
+    }
+  }
 
   // ── Gaze is NEVER required (voice works in the dark, without looking) ─────
   //  • Voice is always live: enrolled or not, facing or not, clap or not.

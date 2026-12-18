@@ -35,7 +35,7 @@ export default function Layout() {
     <div className="min-h-screen bg-void text-zinc-100 flex flex-col">
       {/* ── Ultra-thin, near-invisible top bar (Pure Void) ───────────────── */}
       <header className="sticky top-0 z-30 border-b border-white/5 bg-black/40 backdrop-blur-md">
-        <div className="mx-auto flex h-9 items-center gap-3 px-3 opacity-70 hover:opacity-100 transition">
+        <div className="mx-auto flex h-9 items-center gap-2 px-2 overflow-x-auto scrollbar-none opacity-70 hover:opacity-100 transition" style={{ flexWrap: 'nowrap', minWidth: 0 }}>
           {/* Brand */}
           <span className="flex items-center gap-2 font-bold tracking-[0.2em] accent-text" style={{ fontFamily: 'Orbitron, sans-serif' }}>
             <Cpu className="w-3.5 h-3.5" />

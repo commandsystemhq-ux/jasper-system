@@ -1,13 +1,15 @@
 import { useRef, useEffect, useState } from 'react';
 import { Terminal, X, Send, Fingerprint, Image as ImageIcon } from 'lucide-react';
 import ArcReactor from '../components/jasper/ArcReactor';
-import OrbitalModules from '../components/jasper/OrbitalModules';
+// OrbitalModules intentionally NOT rendered — Pure Void Spatial HUD restored.
 import LiveFeed from '../components/jasper/LiveFeed';
 import SystemAudio from '../components/jasper/SystemAudio';
 import { SpatialHud } from '../components/jasper/SpatialHud';
 import { DeepSleepScene, WakeBloom, TypewriterLine, ErrorBoundary } from '../components/ui';
+import { tryLocalNavigationCommand } from '../lib/voiceNav';
 import { useJasperStore } from '../stores/useJasperStore';
 import { speakText, speechSummary, recordCleanPcmWav, blobToB64 } from '../hooks/useVoice';
+import { useNavigate } from 'react-router-dom';
 
 /**
  * BiometricsCapsule — Youssef's REAL biometric identity (100% local, no cloud).
@@ -304,6 +306,7 @@ export default function CommandCenter() {
   const lang = useJasperStore((s) => s.lang);
   const terminalVisible = useJasperStore((s) => s.terminalVisible);
   const diagramSubject = useJasperStore((s) => s.diagramSubject);
+  const navigate = useNavigate();
   const [input, setInput] = useState('');
   const [capsuleOpen, setCapsuleOpen] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
@@ -318,7 +321,7 @@ export default function CommandCenter() {
 
   const panelOpen = terminalVisible || !!diagramSubject || capsuleOpen;
   const hudSize = panelOpen ? 'min(52vw, 40vh, 380px)' : 'min(74vw, 62vh, 560px)';
-  const isAwake = useJasperStore((s) => s.isAwake);
+  // isAwake intentionally unused here — Pure Void HUD uses cinemaPhase for visibility.
 
   const send = async (e: React.FormEvent) => {
     e?.preventDefault();
@@ -327,6 +330,28 @@ export default function CommandCenter() {
     setInput('');
     // Gate 2.7: the issued command itself joins the Live Feed instantly…
     useJasperStore.getState().pushFeedItem('chat', clean.slice(0, 90));
+
+    // ── Voice-driven module navigation (instant, no LLM round-trip) ──────────
+    const nav = tryLocalNavigationCommand(clean);
+    if (nav) {
+      if (nav.isClose) {
+        navigate('/');
+        useJasperStore.getState().closeTerminal();
+        speakText(nav.confirmation, lang);
+        return;
+      }
+      if (nav.isTerminal) {
+        useJasperStore.getState().openTerminal();
+        speakText(nav.confirmation, lang);
+        return;
+      }
+      if (nav.path) {
+        navigate(nav.path);
+        speakText(nav.confirmation, lang);
+        return;
+      }
+    }
+
     // …and the J.A.R.V.I.S. reply is pushed inside sendChat (store).
     const reply = await useJasperStore.getState().sendChat(clean);
     if (reply) {
@@ -361,23 +386,7 @@ export default function CommandCenter() {
         </SpatialHud>
       </button>
 
-      {/* Gate 2.4: the 8-module orbital ring — only when fully awake & no panel
-          is open; Pure Void translucency, brightens/expands on hover/tap. */}
-      {cinemaPhase === 'awake' && !panelOpen && (
-        <div
-          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={{
-            width: `calc(${hudSize} * 1.42)`,
-            height: `calc(${hudSize} * 1.42)`,
-            opacity: isAwake ? 1 : 0,
-            transition: 'opacity 0.6s ease',
-          }}
-        >
-          <div className="pointer-events-auto h-full w-full transition-transform duration-500 hover:scale-[1.04] active:scale-[1.06]">
-            <OrbitalModules />
-          </div>
-        </div>
-      )}
+      {/* Orbital ring removed — Pure Void Spatial HUD restored (voice-driven nav). */}
       </div>
 
       {/* Faint live listening indicator (the quiet "hearing" pulse) */}

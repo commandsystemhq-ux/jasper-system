@@ -50,7 +50,11 @@ export function playStartupChime(): void {
   if (!Ctx) return;
   if (!toneCtx) toneCtx = new Ctx();
   const ctx = toneCtx;
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  // Only mark as played AFTER the context is actually running — never while suspended.
+  if (ctx.state === 'suspended') {
+    ctx.resume().then(() => { chimePlayed = true; }).catch(() => {});
+    return; // bail out — don't schedule oscillators on a suspended context
+  }
   chimePlayed = true;
   const t0 = ctx.currentTime + 0.02;
   // [freq Hz, start offset s, peak gain, waveform]

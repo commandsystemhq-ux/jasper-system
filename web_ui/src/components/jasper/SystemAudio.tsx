@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useJasperStore } from '../../stores/useJasperStore';
 import { playStartupChime, setIdleHum } from '../../lib/hudTone';
 
@@ -16,10 +16,36 @@ import { playStartupChime, setIdleHum } from '../../lib/hudTone';
 export default function SystemAudio() {
   const isAwake = useJasperStore((s) => s.isAwake);
   const voiceState = useJasperStore((s) => s.voiceState);
+  const unlockedRef = useRef(false);
+
+  // One-time audio unlock on first user gesture (pointerdown or keydown).
+  useEffect(() => {
+    if (unlockedRef.current) return;
+    const unlock = () => {
+      if (unlockedRef.current) return;
+      unlockedRef.current = true;
+      // Resume any suspended AudioContext on the first gesture.
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) {
+        try {
+          const probe = new Ctx();
+          if (probe.state === 'suspended') probe.resume().catch(() => {});
+        } catch { /* noop */ }
+      }
+      // Now that the context is unlocked, fire the boot chord.
+      try { playStartupChime(); } catch { /* noop */ }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   // Boot chord once on wake / audio unlock.
   useEffect(() => {
-    if (isAwake) {
+    if (isAwake && unlockedRef.current) {
       try { playStartupChime(); } catch { /* audio blocked until gesture */ }
     }
   }, [isAwake]);

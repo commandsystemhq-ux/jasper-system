@@ -37,13 +37,13 @@ WS_IDLE_GRACE_S = 2000 * 3600  # never kill active jobs if laptop sleeps/tabs di
 WS_STATE = {"cleanup_task": None}
 _CPU_PREV = None
 
-async def push_feed(kind: str, text: str):
-    """Gate 2.6 — thread-safe feed broadcast.
+def push_feed(kind: str, text: str):
+    """Gate 2.6 — synchronous feed broadcast (safe from any thread).
 
     Records the entry AND schedules the WS broadcast onto the RUNNING asyncio
-    loop when called from sync code (FastAPI runs sync endpoints in a worker
-    thread pool, where asyncio.get_running_loop() raises). Never blocks, never
-    raises: a dead WS client is silently discarded.
+    loop via call_soon_threadsafe when called from sync code (FastAPI runs sync
+    endpoints in a worker thread pool, where asyncio.get_running_loop() raises).
+    Never blocks, never raises: a dead WS client is silently discarded.
     """
     item = {"id": int(time.time() * 1000), "kind": kind, "text": text, "ts": datetime.now().strftime("%H:%M:%S")}
     STATE["feed"] = ([item] + STATE["feed"])[:12]
@@ -64,12 +64,21 @@ async def push_feed(kind: str, text: str):
             pass
 
 
-async def push_feed_broadcast(kind: str, text: str):
-    """Gate 2.6: record a feed entry AND instantly broadcast it to every WS client."""
+def push_feed_broadcast(kind: str, text: str):
+    """Gate 2.6: record a feed entry AND instantly broadcast it to every WS client.
+
+    Synchronous wrapper — safe from any thread. Uses call_soon_threadsafe to
+    schedule the WS broadcast onto the running asyncio loop without blocking.
+    """
     push_feed(kind, text)
+    # push_feed already scheduled the broadcast via call_soon_threadsafe.
+    # If we're already on the event loop thread, fire-and-forget is fine.
     try:
-        await broadcast({"type": "feed_item", "item": STATE["feed"][0]})
-    except Exception:
+        loop = asyncio.get_running_loop()
+        loop.call_soon_threadsafe(
+            lambda: asyncio.ensure_future(broadcast({"type": "feed_item", "item": STATE["feed"][0]}))
+        )
+    except RuntimeError:
         pass
 
 async def broadcast(payload: dict):

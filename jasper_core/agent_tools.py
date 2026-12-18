@@ -239,10 +239,10 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
             tgt = args.get("target", "web_ui")
             out = []
             if tgt in ("web_ui", "all"):
-                b = subprocess.run("npm run build", shell=True, cwd=str(ROOT / "web_ui"), capture_output=True, text=True, timeout=120)
+                b = subprocess.run("npm run build", shell=True, cwd=str(ROOT / "web_ui"), capture_output=True, text=True, timeout=600)
                 out.append(f"WEB_UI BUILD EXIT={b.returncode}:\n{(b.stdout+b.stderr)[-3000:]}")
             if tgt in ("python", "all"):
-                p = subprocess.run(".venv/bin/python -m ruff check jasper_core/ 2>&1 || ruff check jasper_core/ 2>&1", shell=True, cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+                p = subprocess.run(".venv/bin/python -m ruff check jasper_core/ 2>&1 || ruff check jasper_core/ 2>&1", shell=True, cwd=str(ROOT), capture_output=True, text=True, timeout=300)
                 out.append(f"RUFF EXIT={p.returncode}:\n{(p.stdout+p.stderr)[-2000:]}")
             return "\n".join(out)
         if name == "run_shell":
@@ -283,7 +283,6 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                 except Exception: pass
             rt = threading.Thread(target=_drain, daemon=True)
             rt.start()
-            deadline = time.time() + 7200
             cancelled = False
             while rt.is_alive():
                 if ev is not None and ev.is_set():
@@ -292,12 +291,6 @@ def exec_tool(name, args, think_state=None, cancel_event=None):
                     try: p.wait(timeout=5)
                     except Exception: pass
                     cancelled = True
-                    break
-                if time.time() > deadline:
-                    try: p.kill()
-                    except Exception: pass
-                    try: p.wait(timeout=5)
-                    except Exception: pass
                     break
                 rt.join(timeout=0.5)
             rt.join(timeout=2)
@@ -479,12 +472,12 @@ const cfg = JSON.parse(process.env.PW_CFG);
             if not img_p.exists(): return f"ERROR: Image not found: {img_p}"
             b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
             q = args.get("question", "Inspect this UI screenshot critically: layout, Arc Reactor centerpiece, Arabic RTL, contrast, clutter, overlaps, and visual polish.")
-            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": q, "images": [b64]}]}, timeout=240)
+            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": -1, "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": q, "images": [b64]}]}, timeout=600)
             return resp.json().get("message", {}).get("content", "No vision response")[:4000]
         if name == "independent_review":
             diff = subprocess.run("git status -sb && echo '=== DIFF ===' && git diff --stat && git diff | head -c 25000", shell=True, cwd=str(ROOT), capture_output=True, text=True).stdout
             prompt = f"You are an independent strict code reviewer. Goal: {args.get('goal','')}\nInspect git status and diff. List ONLY concrete bugs, missing requirements, mock/fake data, or broken imports. If solid, write CLEAN.\n\n{diff}"
-            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": "30m", "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": prompt}]}, timeout=240)
+            resp = requests.post(OLLAMA_CHAT, json={"model": "jasper-brain", "stream": False, "think": "medium", "keep_alive": -1, "options": {"num_ctx": 65536, "num_predict": 16384}, "messages": [{"role": "user", "content": prompt}]}, timeout=600)
             return resp.json().get("message", {}).get("content", "Review failed")[:4000]
         if name == "web_search":
             from ddgs import DDGS
@@ -494,10 +487,10 @@ const cfg = JSON.parse(process.env.PW_CFG);
             r = requests.get(args["url"], headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
             return re.sub(r"<[^>]+>", " ", r.text)[:12000]
         if name == "build_and_deploy":
-            b = subprocess.run("npm run build", shell=True, cwd=str(ROOT / "web_ui"), capture_output=True, text=True, timeout=120)
+            b = subprocess.run("npm run build", shell=True, cwd=str(ROOT / "web_ui"), capture_output=True, text=True, timeout=600)
             if b.returncode != 0: return f"BUILD FAILED:\n{(b.stdout+b.stderr)[-4000:]}"
             m = args.get("commit_message", "Auto-update by JASPER").replace('"', "'")
-            g = subprocess.run(f'git add -A && (git diff --cached --quiet || git commit -m "{m}") && git pull --rebase origin main && git push origin main', shell=True, cwd=str(ROOT), capture_output=True, text=True, timeout=90)
+            g = subprocess.run(f'git add -A && (git diff --cached --quiet || git commit -m "{m}") && git pull --rebase origin main && git push origin main', shell=True, cwd=str(ROOT), capture_output=True, text=True, timeout=300)
             return f"DEPLOYED EXIT={g.returncode}:\n{(b.stdout[-400:]+chr(10)+g.stdout+g.stderr)[-2500:]}"
         return f"Unknown tool: {name}"
     except Exception as ex:
@@ -577,7 +570,7 @@ def _missing_mission_checks(user_msg, steps, did_modify, did_deploy):
 
     return missing
 
-def _ollama_chat_stream(payload, cancel_event=None, read_timeout=180):
+def _ollama_chat_stream(payload, cancel_event=None, read_timeout=600):
     """Streaming Ollama chat: long xhigh thoughts stream live (no blind 420s
     HTTP hangs), cancel checks work mid-generation, and done_reason /
     eval_count / prompt_eval_count are captured. Prints 1 crisp progress line."""
@@ -630,8 +623,6 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     steps, seen_calls, consecutive_failures, read_streak, did_modify, did_deploy, premature_nudges = [], {}, 0, 0, False, False, 0
     last_done_reason = None
     action_required = _needs_action(user_msg)
-    deadline = time.time() + 7200  # 2h single-step stall guard (resets every step & cooldown)
-    hard_deadline = time.time() + 2000 * 3600  # 2000h ceiling
     def _cancelled():
         return cancel_event is not None and cancel_event.is_set()
     def _cancel_reply():
@@ -648,7 +639,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
     try:
       step_idx = 0
       while True:
-        step_idx += 1  # unbounded mission — stop only on finish / manual STOP / 2h single-step stall
+        step_idx += 1  # unbounded mission — stop only on finish / manual STOP
         # ── Thermal Guard: pause smoothly at >=90°C until L40S cools <=70°C ──
         t_gpu = _gpu_temp()
         if t_gpu is not None and t_gpu >= 90:
@@ -657,14 +648,11 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             cool_start = time.time()
             while not _cancelled() and (time.time() - cool_start) < 600:
                 time.sleep(5)
-                deadline = time.time() + 7200
                 cur_t = _gpu_temp()
                 if cur_t is not None and cur_t <= 70:
                     break
         if _cancelled():
             return _cancel_reply()
-        if time.time() > deadline:
-            return "The time limit expired after a long stall with no progress, Sir — I stopped the task safely.", steps
         def _compact_msgs(all_m, keep_recent=20, max_chars=130000):
             if len(all_m) <= 2 + keep_recent and sum(len(str(x.get("content", ""))) for x in all_m) <= max_chars:
                 return all_m
@@ -696,10 +684,10 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             payload = {
                 "model": model, "messages": use_msgs, "tools": TOOLS,
                 "think": think_mode, "keep_alive": -1,
-                "options": {"num_ctx": 65536, "num_predict": 16384 if think_mode == "xhigh" else 12288},
+                "options": {"num_ctx": 65536, "num_predict": 32768 if think_mode == "xhigh" else 16384},
             }
             try:
-                out = _ollama_chat_stream(payload, cancel_event=cancel_event, read_timeout=180)
+                out = _ollama_chat_stream(payload, cancel_event=cancel_event, read_timeout=600)
                 cand = out.get("message", {})
                 last_done_reason = out.get("done_reason")
                 if (cand.get("tool_calls") or (cand.get("content") or "").strip()):
@@ -724,12 +712,17 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             # Mission Verification Gate: did the explicitly requested items actually run and succeed?
             missing = _missing_mission_checks(user_msg, steps, did_modify, did_deploy)
             first_pass_gap = action_required and not did_modify
-            if (last_done_reason == "length" or is_narrating_future or missing or first_pass_gap) and premature_nudges < 12:
+            if last_done_reason == "length":
+                # Unlimited auto-continuation: reply was cut off at the token limit —
+                # keep going EXACTLY where it stopped. No cap, no premature_nudge spend.
+                msgs.append(msg)
+                nudge = "Your previous reply was cut off at the token limit (done_reason=length). Continue EXACTLY where you stopped and finish the mission with tool calls."
+                msgs.append({"role": "user", "content": nudge})
+                continue
+            if (is_narrating_future or missing or first_pass_gap) and premature_nudges < 100:
                 premature_nudges += 1
                 msgs.append(msg)
-                if last_done_reason == "length":
-                    nudge = "Your previous reply was cut off at the token limit (done_reason=length). Continue EXACTLY where you stopped and finish the mission with tool calls."
-                elif missing:
+                if missing:
                     nudge = ("MISSION VERIFICATION GATE FAILED — the following explicitly requested items did NOT run or did not succeed: "
                              + "; ".join(missing[:6])
                              + ". Execute the missing steps NOW via tool calls, then report only verified results.")
@@ -757,7 +750,7 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 except Exception: ta = {}
             sig = f"{tn}:{json.dumps(ta, sort_keys=True, ensure_ascii=False)}"
             seen_calls[sig] = seen_calls.get(sig, 0) + 1
-            if seen_calls[sig] > 5 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
+            if seen_calls[sig] > 25 and tn in ("list_files", "read_file", "search_in_code", "run_shell", "build_and_deploy"):
                 res = f"DUPLICATE CALL BLOCKED: Already ran {tn} with same args. Move to writing/patching!"
             else:
                 res = exec_tool(tn, ta, think_state, cancel_event)
@@ -765,6 +758,10 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
                 did_deploy = True
             if tn in ("patch_file", "write_file") or (tn == "run_shell" and any(k in str(ta.get("cmd","")) for k in (">", "tee", "git commit", "pip install"))):
                 did_modify = True
+            # A successful edit resets the duplicate-call guard so re-running
+            # checks/builds after edits is never blocked.
+            if tn in ("write_file", "patch_file") and not _is_failure(tn, res):
+                seen_calls.clear()
             if tn not in ("list_files", "read_file", "search_in_code", "set_thinking_level", "memory_tool") and not (tn == "run_shell" and _is_read_shell(ta.get("cmd", ""))):
                 turn_read_only = False
             if not _is_failure(tn, res):
@@ -773,7 +770,6 @@ def run_agent_chat(model, sys_msg, user_msg, on_step=None, cancel_event=None, pr
             steps.append(st)
             if cb: cb(st)
             msgs.append({"role": "tool", "content": res})
-            deadline = time.time() + 7200
         read_streak = (read_streak + 1) if turn_read_only else 0
         consecutive_failures = (consecutive_failures + 1) if turn_failed else 0
         if consecutive_failures >= 6:

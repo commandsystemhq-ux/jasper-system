@@ -90,7 +90,7 @@ def _chat_stream(payload, read_timeout=600):
     return "".join(content_parts).strip(), tool_calls
 
 
-def _run_role(role_name, role_prompt, task, allowed_tools, max_steps=15,
+def _run_role(role_name, role_prompt, task, allowed_tools, max_steps=100,
               tools_schema=None, tool_map=None):
     """Run one swarm agent: chat ⇄ tool loop until it reports back."""
     tools_schema = jv3.TOOLS_SCHEMA if tools_schema is None else tools_schema
@@ -111,7 +111,7 @@ def _run_role(role_name, role_prompt, task, allowed_tools, max_steps=15,
         content, tool_calls = _chat_stream({
             "model": MODEL, "messages": messages, "tools": tools,
             "think": False, "stream": True,
-            "options": {"num_ctx": 16384, "num_predict": 4096},
+            "options": {"num_ctx": 65536, "num_predict": 16384},
         })
         print(f" ({time.time() - t0:.1f}s)")
         assistant_msg = {"role": "assistant", "content": content}
@@ -124,7 +124,7 @@ def _run_role(role_name, role_prompt, task, allowed_tools, max_steps=15,
                 messages.append({"role": "user", "content": "Write your final summary of this stage now."})
                 content, _ = _chat_stream(
                     {"model": MODEL, "messages": messages, "think": False, "stream": True},
-                    read_timeout=300,
+                    read_timeout=600,
                 )
             return content or "Done."
 
@@ -219,7 +219,7 @@ GENERAL_STAGES = [
         "task": ("CEO Goal: {goal}\nResearch the problem space, then write the brief into "
                  "workspace/swarm_stage1_research.md and summarize the 3 most important findings."),
         "tools": ["web_search", "list_files", "read_file", "write_file"],
-        "steps": 6,
+        "steps": 40,
     },
     {
         "key": "architecture",
@@ -230,7 +230,7 @@ GENERAL_STAGES = [
         "task": ("CEO Goal: {goal}\nRead the research brief, then write the spec into "
                  "workspace/swarm_spec.md (modules, files, data flow, acceptance criteria)."),
         "tools": ["read_file", "read_plan", "write_spec", "write_file", "save_plan"],
-        "steps": 6,
+        "steps": 40,
     },
     {
         "key": "engineering",
@@ -241,7 +241,7 @@ GENERAL_STAGES = [
                  "Keep it modular and readable."),
         "tools": ["list_files", "read_file", "read_file_lines", "search_in_code",
                   "write_file", "patch_file", "run_shell", "lint_and_test", "get_skill"],
-        "steps": 18,
+        "steps": 120,
     },
     {
         "key": "simulation",
@@ -251,7 +251,7 @@ GENERAL_STAGES = [
         "task": ("CEO Goal: {goal}\nVerify the build passes lint_and_test (ruff + pytest). "
                  "Fix until green, then report the final test output."),
         "tools": ["run_shell", "lint_and_test", "read_file", "patch_file", "save_lesson"],
-        "steps": 12,
+        "steps": 80,
     },
     {
         "key": "security",
@@ -262,7 +262,7 @@ GENERAL_STAGES = [
         "task": ("CEO Goal: {goal}\nAudit the workspace/ changes for security issues. "
                  "Patch criticals, re-run lint_and_test, and report the findings."),
         "tools": ["read_file", "search_in_code", "run_shell", "patch_file", "lint_and_test", "save_lesson"],
-        "steps": 10,
+        "steps": 70,
     },
     {
         "key": "truth_gate",
@@ -274,7 +274,7 @@ GENERAL_STAGES = [
                  "then save the verified training example + lesson."),
         "tools": ["read_file", "read_file_lines", "search_in_code",
                   "save_verified_training_example", "save_lesson", "save_fact"],
-        "steps": 8,
+        "steps": 50,
     },
     {
         "key": "inventor",
@@ -285,7 +285,7 @@ GENERAL_STAGES = [
         "task": ("CEO Goal: {goal}\nReview all stage outputs, propose 2 revolutionary upgrades, "
                  "call git_commit_step, and write the Executive Report addressing 'أستاذ يوسف'."),
         "tools": ["read_file", "save_lesson", "save_verified_training_example", "git_commit_step"],
-        "steps": 8,
+        "steps": 50,
     },
 ]
 
@@ -304,7 +304,7 @@ LAB_STAGES = [
                  "Write the brief into workspace/lab_research.md."),
         "tools": ["search_arxiv", "search_openalex", "search_patents", "web_search",
                   "rag_search_memory", "write_file"],
-        "steps": 8,
+        "steps": 50,
     },
     {
         "key": "physics",
@@ -315,7 +315,7 @@ LAB_STAGES = [
         "task": ("Goal: {goal}\nRead workspace/lab_research.md, run exact physics calculations with "
                  "solve_physics_math, and write quantitative results to workspace/lab_physics.md."),
         "tools": ["read_file", "solve_physics_math", "rag_search_memory", "write_file"],
-        "steps": 8,
+        "steps": 50,
     },
     {
         "key": "architecture",
@@ -326,7 +326,7 @@ LAB_STAGES = [
         "task": ("Goal: {goal}\nRead workspace/lab_physics.md and the project graph, then write the "
                  "spec into workspace/swarm_spec.md (CAD/code modules, data flow, acceptance criteria)."),
         "tools": ["get_project_graph", "read_file", "write_spec", "write_file", "save_plan"],
-        "steps": 6,
+        "steps": 40,
     },
     {
         "key": "engineering",
@@ -338,7 +338,7 @@ LAB_STAGES = [
                  "workspace/."),
         "tools": ["get_project_graph", "list_files", "read_file", "write_file", "patch_file",
                   "run_shell", "lint_and_test", "get_skill"],
-        "steps": 16,
+        "steps": 100,
     },
     {
         "key": "simulation",
@@ -348,7 +348,7 @@ LAB_STAGES = [
         "task": ("Goal: {goal}\nRun the simulation scripts and lint_and_test until passing. "
                  "If failure happens, log the root cause with save_lesson."),
         "tools": ["run_shell", "lint_and_test", "read_file", "patch_file", "save_lesson"],
-        "steps": 14,
+        "steps": 90,
     },
     {
         "key": "security_truth",
@@ -361,7 +361,7 @@ LAB_STAGES = [
         "tools": ["red_team_audit", "run_static_security_audit", "check_confidence_entropy",
                   "read_file", "patch_file", "lint_and_test", "save_lesson",
                   "save_verified_training_example"],
-        "steps": 12,
+        "steps": 80,
     },
     {
         "key": "inventor",
@@ -374,7 +374,7 @@ LAB_STAGES = [
                  "git_commit_step, and write the final report addressing 'أستاذ يوسف'."),
         "tools": ["read_file", "rag_search_memory", "save_lesson", "save_session_episode",
                   "save_verified_training_example", "git_commit_step"],
-        "steps": 10,
+        "steps": 70,
     },
 ]
 

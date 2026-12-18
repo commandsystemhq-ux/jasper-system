@@ -805,8 +805,7 @@ async def _startup_prewarm():
                 data.get("done")
                 or data.get("cancelled")
                 or data.get("intentional_restart")
-                or (time.time() - float(data.get("started_at", 0))) > 3600
-                or int(data.get("resume_count", 0)) >= 2
+                or int(data.get("resume_count", 0)) >= 20
             ):
                 return
             msg = (data.get("message") or "").strip()
@@ -822,7 +821,7 @@ async def _startup_prewarm():
                 "done": False,
             })
             push_feed("guardian", "Watchdog resumed interrupted job after restart")
-            print(f"[Guardian] Resuming interrupted job (resume {resume_count}/2)", flush=True)
+            print(f"[Guardian] Resuming interrupted job (resume {resume_count}/20)", flush=True)
             # Reuse the same chat pipeline to resume the mission in the background.
             resume_msg = (
                 "WATCHDOG GUARDIAN RESUME: The service restarted mid-mission. "
@@ -1040,7 +1039,7 @@ async def chat(body: ChatReq, req: Request):
             _missing_mission_checks is not None
             and not JOBS[jid]["cancel_event"].is_set()
             and not timed_out
-            and wake_attempt < 3
+            and wake_attempt < 20
         ):
             did_mod = any(s.get("tool") in ("write_file", "patch_file") for s in steps)
             did_dep = any(s.get("tool") == "build_and_deploy" and "DEPLOYED EXIT=0" in str(s.get("result", "")) for s in steps)
@@ -1058,7 +1057,7 @@ async def chat(body: ChatReq, req: Request):
             if JOBS[jid]["cancel_event"].is_set():
                 break
             wake_prompt = (
-                f"WATCHDOG GUARDIAN WAKE-UP (attempt {wake_attempt}/3): Inspect current disk state, "
+                f"WATCHDOG GUARDIAN WAKE-UP (attempt {wake_attempt}/20): Inspect current disk state, "
                 f"do NOT redo completed work, and finish ALL remaining items now. "
                 f"Original mission: {body.message}\n"
                 f"Missing / incomplete: " + ("; ".join(missing) if missing else "reply looked like an error/early stop") + "."

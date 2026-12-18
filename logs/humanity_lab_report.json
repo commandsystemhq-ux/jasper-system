@@ -1,201 +1,26 @@
 {
   "title": "What Broke the Synthetic Humans",
   "section": 17,
-  "generated_at": "2026-12-18 12:35:31",
-  "elapsed_s": 423.16,
+  "generated_at": "2026-12-18 14:47:26",
+  "elapsed_s": 0.0,
   "personas": [
-    "adversarial_injector",
-    "crawler_bot",
-    "impatient_tapper",
-    "legacy_mobile_user",
-    "playful_kid",
-    "screen_reader_user",
-    "senior_zoomer",
-    "slow_network_user"
+    "crawler_bot"
   ],
-  "staging_url": "http://127.0.0.1:38207",
+  "staging_url": null,
   "gate17": {
-    "task_success_rate": 1.0,
-    "time_on_task_s": {
-      "mean": 49.509,
-      "max": 121.309
-    },
-    "rage_clicks": 10,
-    "error_rate": 0.0,
-    "funnel_dropoff": 0.0,
-    "comprehension_score": 83.43,
-    "per_persona": [
-      {
-        "persona": "adversarial_injector",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 15.691,
-        "rage_clicks": 0,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 0.0,
-        "mood": "delighted",
-        "reflection": "# Red-Team Probe Report\n\n## Summary of Events\n\n| # | Event | Notes |\n|---|-------|-------|\n| 1 | `navigate_start` | Initial page load initiated |\n| 2 | `page_loaded` | Page rendered successfully |\n| 3 | `probe payload entered` | First injection test |\n| 4 | `probe payload entered",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "inject_probe_payloads",
-          "observe_validation",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 1
-      },
-      {
-        "persona": "crawler_bot",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 14.128,
-        "rage_clicks": 0,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 62.0,
-        "mood": "delighted",
-        "reflection": "",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      },
-      {
-        "persona": "impatient_tapper",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 121.251,
-        "rage_clicks": 5,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 87.0,
-        "mood": "delighted",
-        "reflection": "[impatient_tapper] 5 events seen; 2 rage clicks; mood=frustrated",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "probe_secondary_controls",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      },
-      {
-        "persona": "legacy_mobile_user",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 121.309,
-        "rage_clicks": 5,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 87.0,
-        "mood": "delighted",
-        "reflection": "[legacy_mobile_user] 5 events seen; 2 rage clicks; mood=frustrated",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "probe_secondary_controls",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      },
-      {
-        "persona": "playful_kid",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 30.698,
-        "rage_clicks": 0,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 87.0,
-        "mood": "delighted",
-        "reflection": "",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "probe_secondary_controls",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      },
-      {
-        "persona": "screen_reader_user",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 30.69,
-        "rage_clicks": 0,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 87.0,
-        "mood": "delighted",
-        "reflection": "",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "read_all_labels",
-          "verify_focus_order",
-          "tab_through_a11y_tree",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      },
-      {
-        "persona": "senior_zoomer",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 30.646,
-        "rage_clicks": 0,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 87.0,
-        "mood": "delighted",
-        "reflection": "",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "read_all_labels",
-          "verify_focus_order",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      },
-      {
-        "persona": "slow_network_user",
-        "viewport": "mobile",
-        "success": true,
-        "time_on_task_s": 31.657,
-        "rage_clicks": 0,
-        "console_errors": 0,
-        "error_samples": [],
-        "comprehension_score": 87.0,
-        "mood": "delighted",
-        "reflection": "",
-        "plan": [
-          "open_target_page",
-          "locate_primary_control",
-          "read_all_labels",
-          "verify_focus_order",
-          "complete_goal",
-          "record_outcome"
-        ],
-        "llm_calls": 0
-      }
-    ],
+    "task_success_rate": null,
+    "time_on_task_s": null,
+    "rage_clicks": 0,
+    "error_rate": null,
+    "funnel_dropoff": null,
+    "comprehension_score": null,
+    "per_persona": [],
     "findings": [],
     "collective": {
-      "ticks": 20,
-      "agents": 8,
+      "ticks": 3,
+      "agents": 1,
       "mood_distribution": {
-        "neutral": 160
+        "neutral": 3
       },
       "collective_errors": 0,
       "collective_successes": 0
@@ -211,5 +36,5 @@
       "bottleneck": "server_capacity"
     }
   },
-  "verdict": "GREEN — synthetic humans completed tasks; minor friction only"
+  "verdict": "browser stage skipped — collective + traffic gates only"
 }

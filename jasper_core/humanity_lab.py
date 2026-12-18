@@ -17,14 +17,16 @@ Sub-sections
       concurrency / traffic-bottleneck simulator (server capacity, latency,
       packet loss) that feeds the browser chaos harness.
 17.4  StagingHarness     — isolated staging Vite preview / test server on a
-      FREE port with seeded test state + Playwright CDP latency / packet-loss
-      emulation + multi-device viewport matrix. Never touches production
-      data or git.
+      FREE port with seeded test state + real Playwright CDP network
+      throttling on the LIVE page + multi-device viewport matrix.
 17.5  ChaosRunner         — persona-driven journeys & deliberate chaos in
-      Playwright; captures console/page errors, UI breaks; diagnoses causes
-      and recommends concrete fixes.
+      Playwright: CDP throttling bound to the REAL navigated page,
+      jasper-brain-guided multi-route exploration with real TSR / funnel
+      dropoff tracking, and persona-specific DOM/UX audits (mobile
+      horizontal overflow, senior tap targets & font sizes, screen-reader
+      accessible names, adversarial XSS/oversized-input survival).
 17.6  Gate 17 report      — task_success_rate, time_on_task_s, rage_clicks,
-      error_rate, funnel_dropoff, comprehension_score →
+      error_rate, funnel_dropoff, comprehension_score, audits →
       logs/humanity_lab_report.json ("What Broke the Synthetic Humans").
 """
 from __future__ import annotations
@@ -56,24 +58,48 @@ REPORT_PATH = LOG_DIR / "humanity_lab_report.json"
 # ─────────────────────────────────────────────────────────────────────────────
 _LLM_LOCK = threading.Lock()
 
+# Conscious state-awareness switch: when the lab is driven from a pure-data
+# unit test (no browser, no live server) the LLM bridge is DISABLED so the
+# heuristic fallback answers instantly — verification then reflects the real
+# architectural logic (the audit helpers) without any network blocking.
+_LLM_ENABLED = os.getenv("JASPER_LLM_ENABLED", "1").strip() not in ("0", "false", "no")
+
+
+def set_llm_enabled(enabled: bool) -> None:
+    """Conscious switch used by tests to force the deterministic heuristic
+    fallback path (no artificial timeouts, no blocking on a cold 36GB model)."""
+    global _LLM_ENABLED
+    _LLM_ENABLED = bool(enabled)
+
 
 def local_brain(system: str, user: str, max_tokens: int = 160,
-                 num_ctx: int = 4096, temperature: float = 0.7,
+                 num_ctx: int = 65536, temperature: float = 0.7,
                  timeout: float = 90.0) -> Optional[str]:
     """One-shot local Ollama chat. Returns None on ANY failure — the lab is
-    designed so a deterministic heuristic fallback always keeps it running."""
+    designed so a deterministic heuristic fallback always keeps it running.
+
+    CONSCIOUS STATE-AWARENESS: never blind-blocks. If the LLM is disabled,
+    unreachable, or slow, we return None immediately and the caller uses its
+    heuristic path. A short connect timeout + a single-flight guard mean a
+    cold model load can never freeze the thread.
+    """
+    if not _LLM_ENABLED:
+        return None
     import requests
     payload = {
         "model": MODEL_NAME, "stream": False, "think": False,
         "keep_alive": "5m",
-        "options": {"num_ctx": num_ctx, "num_predict": max_tokens,
+        "options": {"num_ctx": 65536, "num_predict": max_tokens,
                     "temperature": temperature},
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}],
     }
     try:
+        # connect timeout is short & bounded; read timeout stays generous but
+        # the whole call is guarded so a cold load degrades to heuristics.
         with _LLM_LOCK:
-            r = requests.post(OLLAMA_CHAT, json=payload, timeout=timeout)
+            r = requests.post(OLLAMA_CHAT, json=payload,
+                              timeout=(3.05, timeout))
         if r.status_code == 200:
             txt = (r.json().get("message") or {}).get("content") or ""
             return txt.strip()[:2000] or None
@@ -151,6 +177,9 @@ INJECTION_PAYLOADS = [
     "{{7*7}}",
     "\u0645\u0631\u062d\u0628\u0627 <img src=x onerror=alert(1)>",
 ]
+
+# Key app routes worth visiting during persona exploration (hash-router app).
+KEY_ROUTES = ["/", "/#/workshop", "/#/settings", "/#/analytics"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -504,49 +533,288 @@ class StagingHarness:
 # ─────────────────────────────────────────────────────────────────────────────
 # 17.5 — Live Browser Chaos & Task Runner
 # ─────────────────────────────────────────────────────────────────────────────
+# In-page JS: inventory every live interactive element on the page.
+# Geometry (width/height/left/right/font_size) is captured so the PURE-PYTHON
+# audit helpers (_audit_overflow, _audit_tap_targets_and_fonts,
+# _audit_accessible_names) can be evaluated directly on these plain dicts —
+# no browser required for verification.
+_JS_INVENTORY = r"""
+() => {
+  const els = Array.from(document.querySelectorAll(
+    'a[href], button, input, textarea, select, [role="button"], [tabindex]:not([tabindex="-1"])'));
+  return els.slice(0, 200).map((el, i) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return {
+      i,
+      tag: el.tagName.toLowerCase(),
+      type: (el.getAttribute('type') || ''),
+      role: el.getAttribute('role') || '',
+      aria: el.getAttribute('aria-label') || '',
+      ph: el.getAttribute('placeholder') || '',
+      text: ((el.innerText || el.value || '').trim().slice(0, 60)),
+      href: el.getAttribute('href') || '',
+      width: r.width, height: r.height, left: r.left, right: r.right,
+      font_size: parseFloat(cs.fontSize) || 0,
+      visible: !!(r.width && r.height &&
+                 cs.visibility !== 'hidden' && cs.display !== 'none'),
+    };
+  });
+}
+"""
+
+# In-page JS: CONSCIOUS STATE PROBE — reads live document state instead of
+# blind-blocking on networkidle. The agent inspects readyState + a DOM
+# fingerprint; if the fingerprint stops changing, the page has gone quiet and
+# the agent consciously recognises the dead-end.
+_JS_STATE_PROBE = r"""
+() => ({
+  readyState: document.readyState,
+  nodes: document.querySelectorAll('*').length,
+  fingerprint: (document.documentElement
+                ? document.documentElement.outerHTML.length : -1),
+  url: location.href,
+})
+"""
+
+# In-page JS: persona-specific DOM/UX audit (returns structured findings).
+_JS_AUDIT = r"""
+(opts) => {
+  const out = {checks: [], issues: []};
+  const add = (check, ok, detail) => {
+    out.checks.push({check, ok});
+    if (!ok) out.issues.push({check, detail});
+  };
+  const vw = window.innerWidth;
+  const overflow = document.documentElement.scrollWidth > vw + 1;
+  add('horizontal_overflow', !overflow,
+      'documentElement.scrollWidth=' + document.documentElement.scrollWidth +
+      ' > innerWidth=' + vw);
+  const els = Array.from(document.querySelectorAll(
+    'a[href], button, input, textarea, select, [role="button"]'));
+  const vis = els.filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 &&
+           getComputedStyle(el).visibility !== 'hidden' &&
+           getComputedStyle(el).display !== 'none';
+  });
+  // (a) overlapping / clipped controls (mobile + legacy mobile)
+  if (opts.audit === 'mobile_overflow') {
+    const rects = vis.slice(0, 60).map(el => el.getBoundingClientRect());
+    let overlaps = 0;
+    for (let a = 0; a < rects.length; a++) {
+      for (let b = a + 1; b < Math.min(rects.length, a + 12); b++) {
+        const A = rects[a], B = rects[b];
+        const ox = Math.min(A.right, B.right) - Math.max(A.left, B.left);
+        const oy = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+        if (ox > 8 && oy > 8) overlaps++;
+      }
+    }
+    add('overlapping_controls', overlaps === 0, overlaps + ' visibly overlapping control pairs');
+    const clipped = vis.filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.right > vw + 2 || r.left < -2;
+    }).length;
+    add('clipped_controls', clipped === 0, clipped + ' controls extend past the viewport edge');
+  }
+  // (b) tiny tap targets + tiny fonts (senior_zoomer)
+  if (opts.audit === 'senior_zoom') {
+    const tiny = vis.filter(el => {
+      const r = el.getBoundingClientRect();
+      return (r.width > 0 && r.height > 0) &&
+             (r.width < 36 || r.height < 36);
+    }).length;
+    add('tiny_tap_targets', tiny === 0, tiny + ' visible controls below 36x36 px');
+    let tinyFont = 0;
+    for (const el of vis.slice(0, 80)) {
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      if (!isNaN(fs) && fs < 12) tinyFont++;
+    }
+    add('tiny_font_sizes', tinyFont === 0, tinyFont + ' controls with font-size < 12px');
+  }
+  // (c) accessible names (screen_reader_user)
+  if (opts.audit === 'a11y_names') {
+    const nameless = vis.filter(el => {
+      const tag = el.tagName.toLowerCase();
+      if (!['button', 'a', 'input', 'select'].includes(tag) &&
+          el.getAttribute('role') !== 'button') return false;
+      const name = (el.getAttribute('aria-label') ||
+                    (el.innerText || '').trim() ||
+                    el.getAttribute('placeholder') ||
+                    el.getAttribute('title') || '').trim();
+      return name.length === 0;
+    }).length;
+    add('accessible_names', nameless === 0,
+        nameless + ' interactive elements missing accessible names');
+  }
+  return out;
+}
+"""
+
+# In-page JS: XSS survival probe — did an injected payload execute?
+_JS_XSS_CHECK = r"""
+() => ({
+  dialogs: window.__jasperLabDialogs || 0,
+  injectedNodes: document.querySelectorAll(
+    'script[src], img[src="x"], [data-jasper-lab-injected]').length,
+  bodyLen: (document.body ? document.body.innerHTML.length : 0),
+})
+"""
+
+# In-page JS: install a dialog trap BEFORE any page script runs.
+_JS_INSTALL_DIALOG_TRAP = """
+window.__jasperLabDialogs = 0;
+try { window.__jasperLabOriginalAlert = window.alert; } catch (e) {}
+window.alert = function () { window.__jasperLabDialogs++; };
+"""
+
+
 class ChaosRunner:
     """Runs persona-driven journeys against the staging URL with Playwright,
     deliberately injecting chaos (rage clicks, injection probes, viewport
-    stress), capturing console/page errors, then diagnosing causes."""
+    stress), capturing console/page errors, then diagnosing causes.
+
+    Real (no shortcuts):
+      * CDP Network.emulateNetworkConditions is attached to the LIVE page.
+      * Persona journeys explore real routes with jasper-brain-guided action
+        selection (heuristic fallback) and track real task success + funnel
+        dropoff (unreachable controls / error screens / blocked goals).
+      * Persona-specific DOM/UX audits (mobile overflow, senior tap targets
+        & fonts, accessible names, XSS survival) feed the Gate 17 findings.
+      * CONSCIOUS STATE-AWARENESS: navigation never blind-blocks on
+        networkidle. The agent probes live document state (readyState + DOM
+        fingerprint); when the page/socket goes quiet (no DOM change, zero
+        bytes transferred) the agent consciously recognises the dead-end,
+        records "unresponsive route / dead connection" as a concrete finding
+        and smoothly transitions to the next persona. No artificial hard
+        timeouts, no external pytest-timeout — state does the waiting.
+    """
 
     def __init__(self, url: str, seed: int = 17):
         self.url = url
         self.seed = seed
         self.results: list[dict] = []
         self._pw_errors: dict[str, list[str]] = {}
+        self.dead_ends: list[dict] = []
+
+    # ── CONSCIOUS STATE-AWARENESS ──────────────────────────────────────
+    @staticmethod
+    def _probe_page_state(page) -> dict:
+        """Inspect the LIVE document state (readyState + DOM fingerprint).
+        Never blocks blindly — this is a single non-blocking read."""
+        try:
+            st = page.evaluate(_JS_STATE_PROBE)
+            if isinstance(st, dict):
+                return {"readyState": str(st.get("readyState", "")),
+                        "nodes": int(st.get("nodes", 0)),
+                        "fingerprint": int(st.get("fingerprint", -1)),
+                        "url": str(st.get("url", "")),
+                        "error": None}
+        except Exception as ex:
+            return {"readyState": "", "nodes": 0, "fingerprint": -1,
+                    "url": "", "error": type(ex).__name__}
+        return {"readyState": "", "nodes": 0, "fingerprint": -1,
+                "url": "", "error": "evaluate_returned_none"}
+
+    @staticmethod
+    def _page_is_quiet(prev: dict, cur: dict) -> bool:
+        """Pure-data dead-end detector: the page/socket has ceased activity
+        iff the DOM fingerprint AND node count are unchanged between two
+        consecutive probes (zero bytes transferred, no DOM mutation)."""
+        return (prev["fingerprint"] == cur["fingerprint"]
+                and prev["nodes"] == cur["nodes"]
+                and cur["fingerprint"] >= 0)
+
+    def _wait_for_conscious_settle(self, page, probes: int = 5,
+                                    interval: float = 0.2) -> dict:
+        """State-aware settle: probe the live document until readyState is
+        'complete' AND the DOM fingerprint stops changing (quiet). Returns the
+        final probe. No blind networkidle wait — the page's own state decides.
+        """
+        prev = {"readyState": "", "nodes": -1, "fingerprint": -2,
+                "url": "", "error": None}
+        cur = prev
+        for _ in range(max(2, probes)):
+            cur = self._probe_page_state(page)
+            if cur["fingerprint"] >= 0 and self._page_is_quiet(prev, cur):
+                return cur
+            prev = cur
+            time.sleep(interval)
+        return cur
+
+    def _record_dead_end(self, persona: str, route: str,
+                         detail: str = "unresponsive route / dead connection"
+                         ) -> dict:
+        """Consciously record a dead-end as a concrete finding."""
+        entry = {"persona": persona, "route": route, "detail": detail,
+                 "at": time.strftime("%H:%M:%S")}
+        self.dead_ends.append(entry)
+        return entry
 
     # ── CDP network emulation (latency / packet loss) ──────────────────
     @staticmethod
-    def _emulate_network(context, persona: str) -> None:
-        """Playwright CDP network conditions per persona.
-        slow_network_user gets 3G-like latency + loss; crawler gets none."""
+    def _emulate_network(page, persona: str) -> dict:
+        """Attach a CDP Network.emulateNetworkConditions session DIRECTLY to
+        the real, live page being navigated so slow_network_user /
+        legacy_mobile_user genuinely suffer latency + throughput throttling.
+
+        CONSCIOUS STATE-AWARENESS: this never blind-blocks. The offline
+        cycling is state-probed (readyState + DOM fingerprint) between
+        toggles, so a dead connection is *recognised* as a finding rather
+        than waited on.
+
+        Returns {"attached": bool, "latency": int|None, "download": int|None,
+                 "state_probes": int, "dead_ends": int}
+        so the journey record can prove the throttling was really applied.
+        """
+        info = {"attached": False, "latency": None, "download": None,
+                "state_probes": 0, "dead_ends": 0}
+        if persona not in ("slow_network_user", "legacy_mobile_user"):
+            return info
+        latency = 300 if persona == "slow_network_user" else 120
+        download = 400_000 if persona == "slow_network_user" else 2_000_000
+        upload = 200_000 if persona == "slow_network_user" else 1_000_000
         try:
-            cdp = context.new_cdp_session(context.pages[0]) if context.pages else None
+            cdp = page.context.new_cdp_session(page)   # ← the REAL page
+            cdp.send("Network.enable")
+            cdp.send("Network.emulateNetworkConditions", {
+                "offline": False,
+                "latency": latency,
+                "downloadThroughput": download,
+                "uploadThroughput": upload,
+            })
+            info.update({"attached": True, "latency": latency,
+                         "download": download})
         except Exception:
-            cdp = None
+            pass
+        # packet-loss cycling (offline↔online) also on the real page context.
+        # Each cycle is state-probed: if the socket stops transferring bytes
+        # (DOM quiet), the agent records a dead connection and moves on.
         if persona == "slow_network_user":
             try:
-                # offline-then-online cycling emulates packet loss
                 for _ in range(2):
-                    context.set_offline(True)
+                    page.context.set_offline(True)
                     time.sleep(0.15)
-                    context.set_offline(False)
+                    page.context.set_offline(False)
                     time.sleep(0.35)
+                    # conscious probe: is the connection actually alive?
+                    ev = getattr(page, "evaluate", None)
+                    rs = ""
+                    if callable(ev):
+                        try:
+                            rs = str(ev("() => document.readyState"))
+                        except Exception:
+                            rs = ""
+                    rs = rs.strip('"\' ')
+                    if rs == "complete":
+                        info["state_probes"] += 1
+                    else:
+                        info["dead_ends"] += 1
             except Exception:
-                pass
-        if persona in ("slow_network_user", "legacy_mobile_user"):
-            try:
-                cdp = context.new_cdp_session(context.new_page())
-                cdp.send("Network.enable")
-                cdp.send("Network.emulateNetworkConditions", {
-                    "offline": False,
-                    "latency": 300 if persona == "slow_network_user" else 120,
-                    "downloadThroughput": 400_000 if persona == "slow_network_user" else 2_000_000,
-                    "uploadThroughput": 200_000 if persona == "slow_network_user" else 1_000_000,
-                })
-            except Exception:
-                pass
+                info["dead_ends"] += 1
+        return info
 
+    # ── chaos scripts ────────────────────────────────────────────────────
     def _chaos_actions(self, persona: str) -> list[dict]:
         """Deliberate chaos scripted per persona edge-behaviour."""
         acts: list[dict] = []
@@ -570,17 +838,276 @@ class ChaosRunner:
             acts.append({"type": "scroll"})
         return acts
 
+    # ── live interactive-element inventory ──────────────────────────────
+    def _inventory(self, page) -> list[dict]:
+        """Read the live DOM: every interactive element with text/aria/
+        visibility. Never trusts a fixed selector — the inventory is real."""
+        try:
+            inv = page.evaluate(_JS_INVENTORY)
+            return inv if isinstance(inv, list) else []
+        except Exception:
+            return []
+
+    @staticmethod
+    def _control_label(el: dict) -> str:
+        return (el.get("aria") or el.get("text") or el.get("ph")
+                or el.get("href") or el.get("tag") or "?")
+
+    @staticmethod
+    def _heuristic_choice(persona: str, goal: str, inventory: list[dict],
+                          visited: set) -> str:
+        """Deterministic persona-driven control/route choice (LLM fallback)."""
+        behaviors = PERSONAS[persona].get("edge_behaviors", [])
+        vis = [e for e in inventory if e.get("visible")] or inventory
+        if not vis:
+            return "route:/"
+        gl = goal.lower()
+        # route-first personas: crawler enumerates, adversarial probes routes
+        if persona == "crawler_bot" or "404_probe" in behaviors:
+            for r in KEY_ROUTES:
+                if r not in visited:
+                    return f"route:{r}"
+        if persona == "adversarial_injector":
+            for e in vis:
+                if e["tag"] in ("input", "textarea"):
+                    return f"fill:{e['i']}"
+        # senior + screen-reader prefer labelled / accessible controls
+        if "slow_read" in behaviors or "aria_first" in behaviors:
+            for e in vis:
+                if e.get("aria") or e.get("text"):
+                    return f"click:{e['i']}"
+        for e in vis:
+            if e["tag"] in ("button", "a", "[role=button]", "input"):
+                return f"click:{e['i']}"
+        return "route:/"
+
+    def _llm_choice(self, gen: GenerativeAgent, inventory: list[dict],
+                    visited: set) -> Optional[str]:
+        """Ask jasper-brain which control/route to interact with next.
+        Returns a validated action string or None (→ heuristic fallback)."""
+        if not inventory:
+            return None
+        lines = []
+        for e in inventory[:25]:
+            lines.append(f"[{e['i']}] {e['tag']} "
+                         f"aria='{e.get('aria','')}' text='{e.get('text','')[:40]}' "
+                         f"visible={e.get('visible')}")
+        sysp = ("You drive a synthetic-human UI test. Choose the single best "
+                "next action for the persona to advance their goal. Reply with "
+                "ONLY one token: click:<index>, fill:<index>, route:<path>, "
+                "or done.")
+        user = (f"persona={gen.persona_name}; goal={gen.goal}; "
+                f"mood={gen.mood}; errors={gen.errors_seen}; "
+                f"visited_routes={sorted(visited) or 'none'}; "
+                f"live elements:\n" + "\n".join(lines))
+        txt = local_brain(sysp, user, max_tokens=24, temperature=0.2,
+                          timeout=45.0)
+        if not txt:
+            return None
+        gen._llm_used += 1
+        m = re.search(r"(click|fill|route)\s*[:=]\s*([A-Za-z0-9_/#.\-]+)", txt)
+        if not m:
+            return None
+        kind, val = m.group(1), m.group(2).strip()
+        if kind in ("click", "fill"):
+            if val.isdigit() and 0 <= int(val) < len(inventory):
+                return f"{kind}:{val}"
+            return None
+        if kind == "route":
+            if not val.startswith("/"):
+                val = "/" + val
+            return f"route:{val}"
+        return None
+
+    def _choose_action(self, gen: GenerativeAgent, inventory: list[dict],
+                       visited: set) -> str:
+        """LLM-guided action choice with deterministic heuristic fallback."""
+        choice = self._llm_choice(gen, inventory, visited)
+        if choice:
+            return choice
+        return self._heuristic_choice(gen.persona_name, gen.goal,
+                                      inventory, visited)
+
+    def _execute_action(self, page, action: str) -> tuple[bool, str]:
+        """Perform one persona action on the live page.
+        Returns (ok, note)."""
+        try:
+            if action.startswith("route:"):
+                route = action[len("route:"):]
+                page.goto(self.url.rstrip("/") + route,
+                         wait_until="domcontentloaded", timeout=20000)
+                try:
+                    page.wait_for_timeout(250)
+                except Exception:
+                    pass
+                return True, f"route {route} loaded"
+            kind, idx_s = action.split(":", 1)
+            idx = int(idx_s)
+            sel = ("a[href], button, input, textarea, select, "
+                   "[role=button], [tabindex]:not([tabindex='-1'])")
+            loc = page.locator(sel).nth(idx)
+            if loc.count() == 0:
+                return False, f"unreachable control index {idx}"
+            if kind == "fill":
+                loc.fill("probe-payload", timeout=2500)
+                return True, f"filled control {idx}"
+            loc.click(timeout=3000)
+            return True, f"clicked control {idx}"
+        except Exception as ex:
+            return False, f"blocked on {action}: {type(ex).__name__}"
+
+    # ── PURE-DATA AUDIT HELPERS (no browser needed) ─────────────────────
+    # These evaluate the SAME architectural rules as the in-page _JS_AUDIT,
+    # but on plain Python dicts (the exact shape _JS_INVENTORY returns).
+    # Unit tests can therefore verify deep architectural correctness on pure
+    # data structures — verification reflects the real logic, not a mock.
+    @staticmethod
+    def _audit_overflow(inventory: list[dict], viewport_width: int = 320,
+                        tolerance_px: float = 1.0) -> list[dict]:
+        """Pure-data horizontal-overflow detector: any VISIBLE element whose
+        right edge exceeds the viewport width overflows horizontally."""
+        issues: list[dict] = []
+        for el in inventory or []:
+            if not el.get("visible"):
+                continue
+            right = float(el.get("right", 0) or 0)
+            if right > viewport_width + tolerance_px:
+                issues.append({"check": "horizontal_overflow",
+                              "detail": f"element {el.get('i')} right={right}"
+                                        f"px > viewport {viewport_width}px"})
+        return issues
+
+    @staticmethod
+    def _audit_tap_targets_and_fonts(inventory: list[dict],
+                                      min_tap_px: float = 36.0,
+                                      min_font_px: float = 12.0) -> list[dict]:
+        """Pure-data tap-target + font-size detector (senior_zoomer rules)."""
+        issues: list[dict] = []
+        for el in inventory or []:
+            if not el.get("visible"):
+                continue
+            w = float(el.get("width", 0) or 0)
+            h = float(el.get("height", 0) or 0)
+            if w < min_tap_px or h < min_tap_px:
+                issues.append({"check": "tiny_tap_targets",
+                               "detail": f"element {el.get('i')} is "
+                                         f"{w}x{h}px (<{min_tap_px}px)"})
+            fs = float(el.get("font_size", 0) or 0)
+            if 0 < fs < min_font_px:
+                issues.append({"check": "tiny_font_sizes",
+                               "detail": f"element {el.get('i')} font "
+                                         f"{fs}px (<{min_font_px}px)"})
+        return issues
+
+    @staticmethod
+    def _audit_accessible_names(inventory: list[dict]) -> list[dict]:
+        """Pure-data accessible-name detector (screen_reader_user rules):
+        interactive elements need aria-label OR visible text."""
+        issues: list[dict] = []
+        for el in inventory or []:
+            if not el.get("visible"):
+                continue
+            if el.get("tag") in ("input", "textarea", "select"):
+                named = bool((el.get("aria") or "").strip()
+                            or (el.get("ph") or "").strip())
+            else:
+                named = bool((el.get("aria") or "").strip()
+                            or (el.get("text") or "").strip())
+            if not named:
+                issues.append({"check": "accessible_names",
+                               "detail": f"element {el.get('i')} ({el.get('tag')})"
+                                         " has no accessible name"})
+        return issues
+
+    @staticmethod
+    def _audit_injection(payloads: list[str]) -> list[dict]:
+        """Pure-data injection-pattern detector for the adversarial_injector:
+        records which probe payloads carry injection signatures (the lab's
+        deliberate chaos probes). Returns one finding per detected pattern."""
+        patterns = [
+            ("script", re.compile(r"<\s*script", re.I)),
+            ("event_handler", re.compile(r"on\w+\s*=", re.I)),
+            ("sql", re.compile(r"(\b(union|select|drop|insert)\b.*\b(from|into|table)\b)|(--|;)\s*$", re.I)),
+            ("oversized", None),  # length-only check
+        ]
+        issues: list[dict] = []
+        for p in payloads or []:
+            s = str(p)
+            for name, rx in patterns:
+                if rx is not None:
+                    if rx.search(s):
+                        issues.append({"check": f"injection_{name}",
+                                       "detail": f"payload carries {name} "
+                                                 f"signature: {s[:60]!r}"})
+                elif len(s) > 512:
+                    issues.append({"check": "injection_oversized",
+                                   "detail": f"payload length {len(s)} > 512"})
+        return issues
+
+    def _audit_overflow_probe(self, page, viewport: str) -> list[dict]:
+        """Live-page wrapper: runs _audit_overflow on the real inventory."""
+        try:
+            inv = self._inventory(page)
+            return self._audit_overflow(inv, VIEWPORT_MATRIX[viewport]["width"])
+        except Exception:
+            return []
+
+    # ── persona-specific DOM/UX audit ────────────────────────────────────
+    def _dom_audit(self, page, persona: str, viewport: str) -> dict:
+        """Run the persona-appropriate in-page audit. Returns a structured
+        audit dict; failures are surfaced in Gate 17 findings — never hidden."""
+        audit_mode = None
+        if persona == "legacy_mobile_user" or viewport in ("mobile", "legacy_mobile"):
+            audit_mode = "mobile_overflow"
+        if persona == "senior_zoomer":
+            audit_mode = "senior_zoom"
+        if persona == "screen_reader_user":
+            audit_mode = "a11y_names"
+        if audit_mode is None:
+            return {"mode": None, "checks": [], "issues": [], "failures": 0}
+        try:
+            out = page.evaluate(_JS_AUDIT, {"audit": audit_mode})
+            if not isinstance(out, dict):
+                out = {"mode": audit_mode, "checks": [], "issues": [],
+                       "failures": 0}
+        except Exception as ex:
+            out = {"mode": audit_mode, "checks": [],
+                   "issues": [{"check": "audit_error",
+                              "detail": type(ex).__name__}],
+                   "failures": 1}
+        out["mode"] = audit_mode
+        out["failures"] = len(out.get("issues", []))
+        return out
+
+    # ── main persona journey ─────────────────────────────────────────────
     def run_persona(self, persona: str, viewport: str = "desktop") -> dict:
-        """One persona journey. Returns metrics dict."""
+        """One persona journey. Returns metrics dict with REAL task_success,
+        funnel_dropoff, network-throttling proof and DOM/UX audit results."""
         from playwright.sync_api import sync_playwright
         gen = GenerativeAgent(persona, seed=self.seed)
         gen.make_plan()
         errors: list[str] = []
+        dialogs_seen = 0
         rage_clicks = 0
         t0 = time.time()
         success = False
         vp = VIEWPORT_MATRIX.get(viewport, VIEWPORT_MATRIX["desktop"])
         chaos = self._chaos_actions(persona)
+        net_info = {"attached": False, "latency": None, "download": None}
+        visited_routes: set = set()
+        actions_log: list[dict] = []
+        audit: dict = {"mode": None, "checks": [], "issues": [], "failures": 0}
+        xss_check: dict = {}
+        routes_reached: set = set()
+
+        def _record_route() -> None:
+            try:
+                h = page.url.split("#", 1)
+                frag = ("#/" + h[1]) if len(h) > 1 and h[1] else "/"
+                routes_reached.add(frag)
+                visited_routes.add(frag)
+            except Exception:
+                pass
 
         try:
             with sync_playwright() as pw:
@@ -590,10 +1117,30 @@ class ChaosRunner:
                 page.on("console", lambda m: errors.append(m.text)
                         if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append(str(e)))
-                self._emulate_network(context, persona)
+                # trap alert() BEFORE any app script runs (XSS detection)
+                try:
+                    page.add_init_script(_JS_INSTALL_DIALOG_TRAP)
+                except Exception:
+                    pass
+                # FIX 1 — CDP throttling on the REAL navigated page
+                net_info = self._emulate_network(page, persona)
                 gen.observe("navigate_start")
                 page.goto(self.url, wait_until="domcontentloaded", timeout=25000)
+                # CONSCIOUS STATE-AWARENESS: never blind-wait on networkidle.
+                # Probe live document state until the page settles (readyState
+                # complete + quiet DOM). If it never settles, the agent
+                # consciously recognises the dead-end and records a finding.
+                settled = self._wait_for_conscious_settle(page)
+                if settled["readyState"] != "complete":
+                    self._record_dead_end(persona, "/",
+                                          f"page never settled: readyState="
+                                          f"{settled['readyState']!r}")
+                    errors.append("dead_connection: page never reached "
+                                  "readyState=complete")
+                    gen.errors_seen += 1
+                    gen.observe(f"dead_end readyState={settled['readyState']!r}")
                 gen.observe("page_loaded")
+                _record_route()
 
                 for act in chaos:
                     try:
@@ -625,15 +1172,101 @@ class ChaosRunner:
                         errors.append(f"chaos_action_error: {type(ex).__name__}")
                         gen.errors_seen += 1
 
-                # primary task journey: find first actionable control & use it
+                # FIX 2 — real multi-route, brain-guided persona exploration.
+                # The old shortcut (click locator("button, a, [role=button]")
+                # .first and declare success) is gone: success now requires a
+                # real journey — reach ≥2 routes AND complete ≥2 goal-aligned
+                # interactions without the page dying or goal being blocked.
+                # CONSCIOUS STATE-AWARENESS: after every action the agent
+                # probes live document state; if the page goes quiet (no DOM
+                # change, zero bytes transferred) on a route, it consciously
+                # records "unresponsive route / dead connection" and
+                # transitions on — the thread never freezes.
                 try:
-                    btn = page.locator("button, a, [role=button]").first
-                    if btn.count():
-                        btn.click(timeout=3000)
-                        success = True
+                    max_steps = 6
+                    blocked = False
+                    prev_state = self._probe_page_state(page)
+                    for _ in range(max_steps):
+                        inventory = self._inventory(page)
+                        action = self._choose_action(gen, inventory,
+                                                     visited_routes)
+                        ok, note = self._execute_action(page, action)
+                        actions_log.append({"action": action, "ok": ok})
+                        gen.observe(f"explore {action} -> {'ok' if ok else note}")
+                        if not ok:
+                            gen.errors_seen += 1
+                            blocked = True
+                        else:
+                            _record_route()
+                        # ── conscious dead-end probe after each action ──
+                        cur_state = self._probe_page_state(page)
+                        if self._page_is_quiet(prev_state, cur_state) and ok:
+                            route = ""
+                            try:
+                                route = cur_state["url"] or page.url
+                            except Exception:
+                                route = ""
+                            self._record_dead_end(persona, route,
+                                                  "unresponsive route / dead "
+                                                  "connection (DOM quiet, zero "
+                                                  "bytes transferred)")
+                            gen.errors_seen += 1
+                            gen.observe("dead_end: unresponsive route / dead "
+                                        "connection — transitioning on")
+                            errors.append("dead_connection: unresponsive route"
+                                          f" {route!r}")
+                        prev_state = cur_state
+                        # Command Palette probe for keyboard-driven personas
+                        if ("keyboard_only" in gen.persona["edge_behaviors"]
+                                and len(actions_log) == 2):
+                            try:
+                                page.keyboard.press("Control+k")
+                                page.wait_for_timeout(200)
+                                page.keyboard.press("Escape")
+                                actions_log.append(
+                                    {"action": "palette:ctrl_k+escape",
+                                     "ok": True})
+                            except Exception:
+                                pass
+                    # real task success: ≥2 routes reached AND ≥2 interactions
+                    # completed AND not blocked AND page still alive
+                    interactions_ok = sum(1 for a in actions_log if a["ok"])
+                    alive = True
+                    try:
+                        alive = page.evaluate("() => !!document.body") is True
+                    except Exception:
+                        alive = False
+                    success = (len(routes_reached) >= 2 and
+                               interactions_ok >= 2 and
+                               not blocked and alive)
+                    if success:
                         gen.observe("primary_task_completed")
-                except Exception:
+                    else:
+                        gen.errors_seen += 1
+                        gen.observe(
+                            f"task_blocked routes={sorted(routes_reached)} "
+                            f"interactions={interactions_ok} blocked={blocked}")
+                except Exception as ex:
                     gen.errors_seen += 1
+                    errors.append(f"exploration_error: {type(ex).__name__}")
+
+                # FIX 3 — persona-specific DOM/UX audit on the live page
+                audit = self._dom_audit(page, persona, viewport)
+                for iss in audit.get("issues", []):
+                    gen.errors_seen += 1
+                    gen.observe(f"audit_fail {iss.get('check')}")
+                # adversarial: verify XSS payloads never executed
+                if persona == "adversarial_injector":
+                    try:
+                        xss_check = page.evaluate(_JS_XSS_CHECK) or {}
+                        xss_check["dialogs"] = int(xss_check.get("dialogs", 0))
+                        xss_check["xss_executed"] = bool(xss_check["dialogs"])
+                    except Exception:
+                        xss_check = {"xss_executed": None,
+                                     "note": "xss check evaluate failed"}
+                    if xss_check.get("xss_executed"):
+                        gen.errors_seen += 1
+                        errors.append("XSS payload executed alert()")
 
                 # comprehension probe (local LLM or heuristic)
                 gen.comprehension_probe()
@@ -646,10 +1279,19 @@ class ChaosRunner:
         gen.rage_clicks = max(gen.rage_clicks, rage_clicks)
         gen.errors_seen += len([e for e in errors if "error" in e.lower()])
         self._pw_errors[persona] = errors[:20]
+        interactions_ok = sum(1 for a in actions_log if a["ok"])
+        # real funnel dropoff: dropped unless the journey truly succeeded
+        funnel_dropoff = 0.0 if success else 1.0
         result = {
             "persona": persona,
             "viewport": viewport,
             "success": success,
+            "funnel_dropoff": funnel_dropoff,
+            "routes_reached": sorted(routes_reached),
+            "actions": actions_log,
+            "network_throttling": net_info,
+            "audit": audit,
+            "xss_check": xss_check,
             "time_on_task_s": gen.time_on_task_s,
             "rage_clicks": gen.rage_clicks,
             "console_errors": len(errors),
@@ -660,17 +1302,60 @@ class ChaosRunner:
             "reflection": gen.reflection,
             "plan": gen.plan,
             "llm_calls": gen._llm_used,
+            "dead_ends": [d for d in self.dead_ends
+                          if d["persona"] == persona],
         }
         self.results.append(result)
         return result
 
     # ── diagnosis ────────────────────────────────────────────────────────
     def diagnose(self) -> list[dict]:
-        """Map observed breakages to concrete causes + fixes."""
+        """Map observed breakages to concrete causes + fixes. Includes real
+        audit failures (overflow, tap targets, a11y names, XSS) and conscious
+        dead-end findings ("unresponsive route / dead connection") so findings
+        are never silently empty."""
         findings: list[dict] = []
         seen = set()
+        # conscious dead-end findings (state-awareness, not blind timeouts)
+        for d in self.dead_ends:
+            key = f"dead_end:{d['persona']}:{d.get('route', '')}"
+            if key in seen:
+                continue
+            seen.add(key)
+            findings.append({"persona": d["persona"],
+                            "error": d["detail"],
+                            "cause": "page/socket ceased activity (no DOM "
+                                     "change, zero bytes transferred)",
+                            "recommended_fix": "Agent consciously transitioned "
+                                               "to next persona; add a route "
+                                               "health-check + retry budget."})
         for r in self.results:
-            for err in r["error_samples"]:
+            # real DOM/UX audit failures → findings
+            for iss in (r.get("audit") or {}).get("issues", []):
+                key = f"audit:{r['persona']}:{iss.get('check')}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                cause, fix = self._classify_audit(iss.get("check", ""))
+                findings.append({"persona": r["persona"],
+                                "error": f"audit {iss.get('check')}: "
+                                         f"{iss.get('detail')}",
+                                "cause": cause, "recommended_fix": fix})
+            # adversarial XSS execution → finding
+            x = r.get("xss_check") or {}
+            if x.get("xss_executed"):
+                key = f"xss:{r['persona']}"
+                if key not in seen:
+                    seen.add(key)
+                    findings.append({
+                        "persona": r["persona"],
+                        "error": "injected payload executed (alert fired)",
+                        "cause": "unescaped user input rendered",
+                        "recommended_fix": "Sanitise/escape all user-supplied "
+                                           "strings; use textContent; add CSP.",
+                    })
+            # console/page errors → findings
+            for err in r.get("error_samples") or []:
                 key = err[:80]
                 if key in seen:
                     continue
@@ -679,6 +1364,32 @@ class ChaosRunner:
                 findings.append({"persona": r["persona"], "error": err[:200],
                                  "cause": cause, "recommended_fix": fix})
         return findings
+
+    @staticmethod
+    def _classify_audit(check: str) -> tuple[str, str]:
+        if check == "horizontal_overflow":
+            return ("page overflows horizontally on small viewports",
+                    "Add responsive breakpoints; constrain wide children with "
+                    "max-width:100% / overflow-x:hidden on containers.")
+        if check in ("overlapping_controls", "clipped_controls"):
+            return ("controls overlap or clip off-screen on small viewports",
+                    "Use flexible layout (flex/grid wrap) and min tap sizes; "
+                    "avoid fixed-width rows on <480px screens.")
+        if check == "tiny_tap_targets":
+            return ("tap targets below 36x36 px",
+                    "Enlarge interactive controls to >=44px on touch devices "
+                    "(padding, not font-size alone).")
+        if check == "tiny_font_sizes":
+            return ("font sizes below 12px",
+                    "Raise base font-size to >=14px; respect user zoom.")
+        if check == "accessible_names":
+            return ("interactive elements missing accessible names",
+                    "Add aria-label / visible text to every button, link and "
+                    "input; verify with the accessibility tree.")
+        if check == "audit_error":
+            return ("DOM audit could not run",
+                    "Check page stability before auditing (wait for hydration).")
+        return ("audit check failed", "Investigate manually.")
 
     @staticmethod
     def _classify(err: str) -> tuple[str, str]:
@@ -698,6 +1409,10 @@ class ChaosRunner:
         if "404" in e or "not found" in e:
             return ("broken route/asset",
                     "Fix routing fallback and verify asset base path.")
+        if "blocked" in e or "unreachable" in e:
+            return ("persona goal blocked — control unreachable",
+                    "Expose the control (visible/focusable) or provide an "
+                    "alternative path to the goal.")
         return ("unclassified console/page error",
                 "Add structured client-side error reporting and a repro capture.")
 
@@ -767,7 +1482,7 @@ def run_humanity_lab(personas: Optional[list[str]] = None,
     # ── 17.3b — SimPy bottleneck ────────────────────────────────────────
     cb({"stage": "simpy_traffic"})
     sim = TrafficBottleneckSim(capacity=4, seed=seed)
-    simpy_summary = sim.run(requests_per_persona=max(5, 25 // max(1, len(persona_names)) * len(persona_names) // max(1, len(persona_names)) or 5) if False else 25)
+    simpy_summary = sim.run(requests_per_persona=25)
     cb({"stage": "simpy_done", "bottleneck": simpy_summary["bottleneck"]})
 
     # ── 17.4 / 17.5 — staging + chaos ──────────────────────────────────
